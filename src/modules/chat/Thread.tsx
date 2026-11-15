@@ -6,8 +6,10 @@ import { useStore } from "@/shared/store";
 import { ChainOfThoughtTrace, type ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { booting, discard, live, resend, retry, speak, useBusy } from "./conversation";
+import { linkMentions } from "./mention";
 import { Markdown } from "@/shared/ui/markdown";
 import { MAX, chatStore, selectCurrent, setEditing, setReplyTo, type Msg } from "./store";
+import { showFile } from "@/modules/workspace";
 
 const clock = (at: number) =>
   new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
@@ -103,6 +105,22 @@ export function Thread() {
   );
 }
 
+function UserText({ text, files }: { text: string; files?: string[] }) {
+  return (
+    <div className="msg-bubble">
+      {linkMentions(text, files ?? []).map((part, i) =>
+        part.path ? (
+          <button key={i} type="button" className="msg-file" aria-label={`Open ${part.text.slice(1)} in the file system`} onClick={() => showFile(part.path!)}>
+            {part.text}
+          </button>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </div>
+  );
+}
+
 function Message({ message, quote, editing, busy, canRetry }: { message: Msg; quote?: Msg; editing: boolean; busy: boolean; canRetry: boolean }) {
   const [text, setText] = useState(message.text);
 
@@ -159,6 +177,8 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
           <div className="msg-bubble md">
             <Markdown text={message.text} />
           </div>
+        ) : message.role === "user" ? (
+          <UserText text={message.text} files={message.files} />
         ) : (
           <div className="msg-bubble">{message.text}</div>
         )

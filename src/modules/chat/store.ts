@@ -18,6 +18,8 @@ export interface Msg {
   ms?: number;
   /** "boot": Arcanus's introduction, its trace the boot log. "command": a terminal command or its output, kept out of the model's context. */
   kind?: "boot" | "command";
+  /** Full paths of files attached with @. The names in `text` open these. */
+  files?: string[];
 }
 
 export interface Chat {
@@ -84,21 +86,22 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
         id: item.id,
         title: typeof item.title === "string" && item.title.trim() ? item.title.slice(0, 40) : "Untitled",
         role: typeof item.role === "string" ? item.role : undefined,
-        messages: item.messages.flatMap((m: Partial<Msg>): Msg[] =>
-          m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string" && typeof m.id === "string"
-            ? [
-                {
-                  id: m.id,
-                  role: m.role,
-                  text: m.text.slice(0, MAX * 4),
-                  at: typeof m.at === "number" ? m.at : Date.now(),
-                  replyToId: typeof m.replyToId === "string" ? m.replyToId : undefined,
-                  trace: asTrace(m.trace),
-                  kind: m.kind === "boot" || m.kind === "command" ? m.kind : undefined,
-                },
-              ]
-            : []
-        ),
+        messages: item.messages.flatMap((m: Partial<Msg>): Msg[] => {
+          if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.text !== "string" || typeof m.id !== "string") return [];
+          const files = Array.isArray(m.files) ? m.files.filter((f): f is string => typeof f === "string").slice(0, 32) : [];
+          return [
+            {
+              id: m.id,
+              role: m.role,
+              text: m.text.slice(0, MAX * 4),
+              at: typeof m.at === "number" ? m.at : Date.now(),
+              replyToId: typeof m.replyToId === "string" ? m.replyToId : undefined,
+              trace: asTrace(m.trace),
+              kind: m.kind === "boot" || m.kind === "command" ? m.kind : undefined,
+              files: files.length ? files : undefined,
+            },
+          ];
+        }),
       });
     }
     if (chats.length) {

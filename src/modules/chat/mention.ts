@@ -32,6 +32,33 @@ export function withoutMention(draft: string, cursor = draft.length): { text: st
   return { text, cursor: Math.min(at, text.length) };
 }
 
+export type MentionPart = { text: string; path?: string };
+
+/** Split `@filename` into a link when that file was attached. An email (`me@home`) stays plain text. */
+export function linkMentions(text: string, files: readonly string[]): MentionPart[] {
+  const byName = new Map<string, string>();
+  for (const path of files) {
+    const name = path.split("/").pop() ?? path;
+    if (!byName.has(name)) byName.set(name, path);
+  }
+  const names = [...byName.keys()].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!names.length || !text) return [{ text }];
+  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(^|\\s)@(${escaped.join("|")})(?![\\w.-])`, "g");
+  const parts: MentionPart[] = [];
+  let at = 0;
+  for (const hit of text.matchAll(re)) {
+    const lead = hit[1] ?? "";
+    const name = hit[2] ?? "";
+    const start = (hit.index ?? 0) + lead.length;
+    if (start > at) parts.push({ text: text.slice(at, start) });
+    parts.push({ text: `@${name}`, path: byName.get(name) });
+    at = start + 1 + name.length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts.length ? parts : [{ text }];
+}
+
 /** Up to eight files for the menu: the name first, then the path, open files first when @ is still bare. */
 export function rankFiles(paths: string[], query: string, open: readonly string[] = []): string[] {
   const q = query.toLowerCase();

@@ -537,6 +537,21 @@ textarea.field {
   color: #f4fbff;
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.72);
 }
+.msg-file {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: rgba(111, 224, 255, 0.45);
+  cursor: pointer;
+}
+.msg-file:hover {
+  color: var(--accent-hot);
+  text-decoration-color: var(--accent-hot);
+}
 .md {
   white-space: normal;
   display: flex;

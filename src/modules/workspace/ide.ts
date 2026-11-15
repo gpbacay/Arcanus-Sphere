@@ -157,6 +157,14 @@ export async function openFile(at: string) {
   showCenter();
 }
 
+/** Select a file in the Operating System and open it. A missing file still shows its folder. */
+export function showFile(at: string) {
+  const path = tidy(at);
+  const folder = path.split("/").slice(0, -1).join("/");
+  ide.set({ selected: path, into: folder });
+  void openFile(path).catch(() => openDir(folder));
+}
+
 /** Show a folder in the Operating System. */
 export function openDir(dir: string) {
   ide.set({ dir: tidy(dir), active: "" });

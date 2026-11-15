@@ -87,7 +87,7 @@ export function detach(...ids: string[]) {
   });
 }
 
-/** A new or deleted conversation starts with no attachment chips. Open files stay quiet so their chips do not return. */
+/** Drop the attachment chips. Open files stay quiet so their chips do not return. */
 export function releaseHeld() {
   const front = ide.state.focus ? ide.state.activeRight : ide.state.active;
   const id = shownAt(pane.state, "artifacts") ? pane.state.artifact : "";
@@ -96,7 +96,13 @@ export function releaseHeld() {
   if (pane.state.pinned) pin(null);
 }
 
-const hushed = (path: string) => held.state.quiet.includes(path);
+/** This reply's chips, copied before send clears them. Null outside a reply. */
+let shot: { files: string[]; quiet: string[]; pinned: typeof pane.state.pinned } | null = null;
+const filesNow = () => shot?.files ?? held.state.files;
+const quietNow = () => shot?.quiet ?? held.state.quiet;
+const pinnedNow = () => (shot ? shot.pinned : pane.state.pinned);
+
+const hushed = (path: string) => quietNow().includes(path);
 
 // ponytail: 2400 characters of an attached file, sent with the question. A spoken turn can still cut it to its own budget.
 const ATTACH_BODY = 2400;
@@ -114,10 +120,11 @@ const ABOUT_ATTACHED = /\b(?:this|that|these|those|attached)\b|\bthe files?\b/i;
 
 /** The question names an attached file, or points at one ("this", "that"). */
 function aboutAttached(text: string) {
-  if (!held.state.files.length) return false;
+  const files = filesNow();
+  if (!files.length) return false;
   if (ABOUT_ATTACHED.test(text)) return true;
   const q = text.toLowerCase();
-  return held.state.files.some((path) => {
+  return files.some((path) => {
     const base = (path.split("/").pop() ?? "").toLowerCase();
     const stem = base.replace(/\.[^.]+$/, "").replace(/[-_.]+/g, " ").trim();
     return Boolean((base && q.includes(base)) || (stem.length > 2 && q.includes(stem)));
@@ -127,7 +134,7 @@ function aboutAttached(text: string) {
 /** What @ attached, read from the editor when the file is open so unsaved edits ride along. */
 async function attachedSections() {
   const sections: { label: string; text: string; priority: number }[] = [];
-  for (const path of held.state.files) {
+  for (const path of filesNow()) {
     const tab = ide.state.tabs.find((t) => t.path === path);
     // An open tab whose text is still "" has not loaded; the file on disk is the one the user attached.
     const raw = (tab?.text?.trim() ? tab.text : "") || (await readFile(path).catch(() => "")) || "";
@@ -151,7 +158,7 @@ async function deskNow(skip: string[] = []): Promise<ReturnType<typeof deskSecti
   const id = shownAt(pane.state, "artifacts") ? pane.state.artifact : "";
   const html = /\.html?$/i.test(id) ? id : "";
   const repeated = new Set(skip);
-  const closed = new Set(held.state.quiet);
+  const closed = new Set(quietNow());
   const open: DeskFile[] = tabs
     .filter((t) => !closed.has(t.path))
     .map((t) => ({ path: t.path, text: repeated.has(t.path) ? "" : t.text, active: t.path === front }));
@@ -169,10 +176,10 @@ async function deskNow(skip: string[] = []): Promise<ReturnType<typeof deskSecti
 
 /** Paths and the running artifact a question can be about, so it is not sent to the web. */
 function deskRef() {
-  const pinned = pane.state.pinned;
+  const pinned = pinnedNow();
   const id = shownAt(pane.state, "artifacts") ? pane.state.artifact : "";
   return {
-    paths: [...ide.state.tabs.map((t) => t.path), ...held.state.files, ...(pinned && !pinned.href ? [pinned.label] : [])],
+    paths: [...ide.state.tabs.map((t) => t.path), ...filesNow(), ...(pinned && !pinned.href ? [pinned.label] : [])],
     artifact: /\.html?$/i.test(id) ? id : "",
   };
 }
@@ -186,7 +193,7 @@ const conversed = (prior: Msg[]) => prior.filter((m) => !m.kind && m.text && !re
  * that. Small, and laid out so SmolLM2 reads only the new turn. `from` is the thought the context is built for.
  */
 async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Promise<Built> {
-  const [notes, guard, desk, handed] = await Promise.all([memories().catch(() => []), guardrails().catch(() => ""), deskNow(held.state.files), attachedSections()]);
+  const [notes, guard, desk, handed] = await Promise.all([memories().catch(() => []), guardrails().catch(() => ""), deskNow(filesNow()), attachedSections()]);
   const recalled = recallNotes(user.text, notes);
   const own = plan.facts?.length && !plan.source ? plan.facts : [];
   const ownBlock = own.length ? `${own.map((f) => `- ${f}`).join("\n")}\n\n${ONLY_ASKED}` : "";
@@ -207,7 +214,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
   const results = report.map(reportLine);
   const source = recalled.length ? thought("retrieve", `Recalled ${recalled.length} of your notes`, { parents: [from], results: recalled.map((n) => n.id) }) : null;
   const attached = handed.length
-    ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: held.state.files.map(shortPath) })
+    ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: filesNow().map(shortPath) })
     : null;
   const context = thought("aggregate", "Gathered what SmolLM2 will read", { parents: [from, source, attached], detail: description, results });
   // Only its own facts are evidence: a recalled note may have nothing to do with the question.
@@ -217,14 +224,14 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
 /** What a typed reply is written from. `from` is the thought the context is built for. */
 async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | undefined, from: string): Promise<Built> {
   const text = ask(user, skill);
-  const pinned = pane.state.pinned;
+  const pinned = pinnedNow();
   // The user's books, for plain chat only: a skill, Arcanus's own facts or the web already say what to answer from.
   const [guard, rules, notes, passages, desk, handed] = await Promise.all([
     guardrails().catch(() => ""),
     instructions().catch(() => ""),
     memories().catch(() => []),
     !skill && plan.route === "chat" && !plan.facts ? recallPassages(text).catch(() => []) : [],
-    deskNow([...(pinned && !pinned.href ? [pinned.label] : []), ...held.state.files]),
+    deskNow([...(pinned && !pinned.href ? [pinned.label] : []), ...filesNow()]),
     attachedSections(),
   ]);
   const recalled = recallNotes(text, notes);
@@ -236,7 +243,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     passages.length ? thought("retrieve", `Found ${passages.length} passages in your books`, { parents: [from], results: [...new Set(passages.map((p) => p.book))] }) : null,
     recalled.length ? thought("retrieve", `Recalled ${recalled.length} of your notes`, { parents: [from], results: recalled.map((n) => n.id) }) : null,
     pinned ? thought("retrieve", "Reading what you're showing me", { parents: [from], results: [pinned.label] }) : null,
-    handed.length ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: held.state.files.map(shortPath) }) : null,
+    handed.length ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: filesNow().map(shortPath) }) : null,
     linked.length ? thought("retrieve", `Followed [[links]] to ${linked.length} notes`, { parents: [from], results: linked.map((n) => n.path) }) : null,
   ];
   const facts = factsBlock(plan.facts ?? [], plan.source);
@@ -507,6 +514,7 @@ function moment() {
 }
 
 async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(chatId)) {
+  shot = { files: [...(user.files ?? held.state.files)], quiet: [...held.state.quiet], pinned: pane.state.pinned };
   stopGreeting();
   interrupted(); // whatever was still running belonged to the reply this one replaces
   const spoken = viaVoice;
@@ -991,9 +999,11 @@ export function send(text: string) {
     command(current.id, trimmed);
     return true;
   }
+  const files = held.state.files.length ? [...held.state.files] : undefined;
   if (!power.state.on) {
-    push(current.id, { id: crypto.randomUUID(), role: "user", text: trimmed, at: Date.now(), kind: "command" });
+    push(current.id, { id: crypto.randomUUID(), role: "user", text: trimmed, at: Date.now(), kind: "command", files });
     push(current.id, { id: crypto.randomUUID(), role: "assistant", text: "Arcanus is off. /run starts it.", at: Date.now(), kind: "command" });
+    releaseHeld();
     return true;
   }
   if (busy()) return false;
@@ -1006,7 +1016,9 @@ export function send(text: string) {
     text: trimmed,
     at: Date.now(),
     replyToId: replyTo?.id,
+    files,
   });
+  releaseHeld();
   return true;
 }
 

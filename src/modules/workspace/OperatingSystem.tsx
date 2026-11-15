@@ -217,7 +217,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
         { label: "Up one folder", kbd: "Alt+↑", off: !dir, run: () => showExplorer(parent(dir)) },
         { label: "Refresh", run: () => setFresh((n) => n + 1) },
         null,
-        { label: name || "Root", run: () => openDir("") },
+        kind !== "home" && { label: name || "Root", run: () => openDir("") },
         { label: "Arcanus home", run: () => openDir(HOME) },
         hasSource && { label: "My source", run: () => openDir(SOURCE) },
         hasSource && { label: "This PC", run: () => openDir(PC) },
