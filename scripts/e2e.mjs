@@ -115,6 +115,26 @@ try {
   if (!/\b60\b/.test(sum.reply)) throw new Error(`Wrong sum: ${sum.reply}`);
   log("math:", sum.reply);
 
+  // Arcanus manages its artifacts like plugins, without the language model: makes, turns off and on, renames, deletes.
+  const tab = (name) => `document.getElementById("artifact-tab-${name}")`;
+  const made = await ask("Make a new artifact called e2e clock");
+  if (!/Made the e2e clock artifact/.test(made.reply)) throw new Error(`No artifact made: ${made.reply}`);
+  await until("the new artifact's tab, chosen", () => page(`${tab("e2e-clock.html")}?.getAttribute("aria-selected") === "true"`));
+  await ask("hide the e2e clock artifact");
+  await until("the artifact turned off", () => page(`!${tab("e2e-clock.html")}`));
+  await ask("open the e2e clock artifact");
+  await until("the artifact back on, chosen", () => page(`${tab("e2e-clock.html")}?.getAttribute("aria-selected") === "true"`));
+  await ask("rename the e2e clock artifact to Big Clock");
+  await until("the tab renamed", () => page(`${tab("e2e-clock.html")}?.textContent === "Big Clock"`));
+  await page(`window.confirm = () => true`);
+  await ask("delete the Big Clock artifact");
+  await until("the artifact deleted", () => page(`!${tab("e2e-clock.html")}`));
+  const shippedOff = await ask("delete the world map");
+  if (!/turned it off instead/.test(shippedOff.reply)) throw new Error(`A shipped artifact was not kept: ${shippedOff.reply}`);
+  await ask("turn on the world map");
+  await until("the world map back", () => page(`!!${tab("world-map.html")}`));
+  log("artifacts: made, turned off and on, renamed, deleted; a shipped one only turned off");
+
   // Written by SmolLM2.
   const written = await ask("Why is the sky blue?");
   const speed = written.trace.match(/First word in [\d.]+ s[^·]*· \d+ tokens at [\d.]+ tok\/s/)?.[0];

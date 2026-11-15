@@ -8,14 +8,14 @@ import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
 import { browse, browserUrl, commandTool, isSite, mergeCall, search, SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, openApp, operate } from "@/modules/device";
-import { lore, searchFiles, shortPath, sourceAction, sourceCommand } from "@/modules/workspace";
+import { artifacts, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeFile, restoreArtifact, retitleArtifact, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact } from "@/modules/workspace";
 import { coordinates, gps, MAP, noFixReason, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
-import { openArtifact } from "@/shared/pane";
+import { openArtifact, openPane } from "@/shared/pane";
 import { plainText } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { ASK_WEB, fileSearch, ORIGIN, ROUTES, tripAsk, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, fileSearch, matchArtifact, ORIGIN, ROUTES, tripAsk, type ArtifactCommand, type Route } from "./routes";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -77,6 +77,67 @@ const FEATURES = /\bwhat (?:can|could) (?:you|arcanus) do\b|\b(?:your|arcanus'?s
 async function argumentsFor(text: string, tool: Tool, arc: { name: string; arguments: Record<string, unknown> } | null) {
   if (arc?.name === tool.name) return arc.arguments;
   return tool.mcp ? toolArguments(text, tool) : {};
+}
+
+/**
+ * Manage the artifacts like plugins: list, open, make, edit, rename, turn off and on, delete, restore. Done here, not
+ * by the language model; deleting one of yours and restoring a shipped one ask you first.
+ */
+async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
+  const step = (label: string, results?: string[]) => ({ label, description: "My artifacts, not the language model", results });
+  const all = (await artifacts(true)).map((a) => ({ ...a, title: a.text.match(/<title>([^<]*)<\/title>/i)?.[1].trim() || a.name.replace(/\.html?$/i, "") }));
+  const on = all.filter((a) => !a.off).map((a) => a.title);
+  const off = all.filter((a) => a.off).map((a) => a.title);
+  const listed = `My artifacts: ${on.join(", ") || "none"}.${off.length ? ` Turned off: ${off.join(", ")}.` : ""}`;
+  if (c.kind === "list") {
+    openPane("artifacts");
+    return { step: step("Listed my artifacts", [...on, ...off.map((t) => `${t} (off)`)]), reply: listed };
+  }
+  if (c.kind === "new") {
+    const { name, path } = await newArtifact(c.name);
+    openArtifact(name);
+    return { step: step("Made an artifact", [path]), reply: `Made the ${c.name} artifact and opened it. Say "edit the ${c.name} artifact" to write its code.` };
+  }
+  const a = matchArtifact(c.name, all);
+  if (!a) return { step: step("Looked through my artifacts", on), reply: `I have no artifact called ${c.name}. ${listed}` };
+  const mine = !BUILT_IN_ARTIFACTS.includes(a.name);
+  switch (c.kind) {
+    case "open":
+      if (a.off) await switchArtifact(a.name, true);
+      openArtifact(a.name);
+      return { step: step("Opened an artifact", [a.name]), reply: a.off ? `${a.title} was turned off. I turned it on and opened it.` : `Opened ${a.title}.` };
+    case "edit":
+      if (!a.path) return { step: step("No file to edit"), reply: `${a.title} is running from the copy I ship, because my files couldn't be opened, so there is no file to edit.` };
+      await openFile(a.path);
+      return { step: step("Opened an artifact's code", [a.path]), reply: `Opened the code of ${a.title} in my editor.` };
+    case "rename":
+      await retitleArtifact(a, c.to);
+      return { step: step("Renamed an artifact", [`${a.title} → ${c.to}`]), reply: `Renamed ${a.title} to ${c.to}.` };
+    case "disable":
+      if (a.off) return { step: step("Already off", [a.name]), reply: `${a.title} is already turned off.` };
+      await switchArtifact(a.name, false);
+      return { step: step("Turned an artifact off", [a.name]), reply: `Turned ${a.title} off. Its file stays; say "turn on the ${a.title} artifact" to bring it back.` };
+    case "enable":
+      if (a.off) await switchArtifact(a.name, true);
+      openArtifact(a.name);
+      return { step: step("Turned an artifact on", [a.name]), reply: a.off ? `Turned ${a.title} on and opened it.` : `${a.title} is already on. I opened it.` };
+    case "restore":
+      if (mine) return { step: step("Nothing to restore", [a.name]), reply: `${a.title} is one of yours, not one I ship, so there is no original to restore.` };
+      if (!window.confirm(`Replace ${a.name} with the one Arcanus ships? Your edits to it are lost.`)) return { step: step("Left as it is", [a.name]), reply: `I left ${a.title} as it is.` };
+      if (a.off) await removeFile(a.path);
+      await restoreArtifact(a.name);
+      openArtifact(a.name);
+      return { step: step("Restored an artifact", [a.name]), reply: `Restored ${a.title} as I ship it.` };
+    case "delete":
+      // A shipped one would be copied back in at the next start, so it is turned off instead.
+      if (!mine) {
+        if (!a.off) await switchArtifact(a.name, false);
+        return { step: step("Turned an artifact off", [a.name]), reply: `I ship ${a.title}, so I turned it off instead of deleting it. Say "turn on the ${a.title} artifact" to bring it back.` };
+      }
+      if (!window.confirm(`Delete the ${a.title} artifact (${a.name})? This can't be undone.`)) return { step: step("Kept", [a.name]), reply: `I kept ${a.title}.` };
+      await removeFile(a.path);
+      return { step: step("Deleted an artifact", [a.name]), reply: `Deleted ${a.title}.` };
+  }
 }
 
 export const CHAT: Skill = route("chat");
@@ -171,6 +232,18 @@ export const SKILLS: Skill[] = [
         step: { label: "Calculated", description: "Answered without the language model", results: [`${expression} = ${result}`] },
         reply: result.startsWith("Error") ? result : `${expression} = ${result}`,
       };
+    },
+  },
+  {
+    ...route("artifact"),
+    async run(text) {
+      const command = artifactCommand(text);
+      if (!command) return null;
+      try {
+        return await manageArtifact(command);
+      } catch (err) {
+        return { step: { label: "My artifacts", description: errorText(err) }, reply: `I couldn't do that with my artifacts: ${errorText(err)}` };
+      }
     },
   },
   {

@@ -102,6 +102,13 @@ for (const text of ["open your source code", "open page.tsx", "what branch are y
   assert.equal((await decide(routerMemory(), text)).route, "source", text);
 }
 assert.notEqual((await decide(routerMemory(), "who wrote your code")).route, "source");
+// Managing its artifacts is claimed before the web, the source and apps; other "open" requests are not.
+for (const text of ["open the world map", "list your artifacts", "make a new artifact called clock", "edit the search engine", "hide the graph of thought", "delete the clock artifact"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "artifact", text);
+}
+for (const text of ["open github", "open page.tsx", "launch spotify", "what is an artifact"]) {
+  assert.notEqual((await decide(routerMemory(), text)).route, "artifact", text);
+}
 // Where you and Arcanus are is claimed; "where are you from" and other "where" questions are not.
 for (const text of ["where am I", "where are you right now", "what's my current location", "what are your coordinates", "what city am I in", "where in the world are we"]) {
   assert.equal((await decide(routerMemory(), text)).route, "location", text);

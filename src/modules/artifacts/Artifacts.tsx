@@ -42,6 +42,7 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
   const back = useStore(pane, (s) => s.artifactBack);
   const version = useStore(workspace, (s) => s.version); // a file saved, added or deleted: the tabs are read again
   const [files, setFiles] = useState<Artifact[] | null>(null);
+  const [readAt, setReadAt] = useState(-1); // the version the files were read at
   const [ready, setReady] = useState(false);
   useEffect(() => {
     restoreArtifactTab();
@@ -49,9 +50,15 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
   }, []);
   useEffect(() => {
     let live = true;
-    void artifacts().then((found) => live && setFiles(found));
+    void artifacts().then((found) => {
+      if (!live) return;
+      setFiles(found);
+      setReadAt(version);
+    });
     return () => void (live = false);
   }, [version]);
+  // An artifact just made or turned on is chosen before its file is read: until then, the choice stands.
+  const current = ready && files !== null && readAt === version;
 
   // What Arcanus ships comes first, then its built-in pages, then the artifacts you or Arcanus added.
   const mine = (files ?? []).map(fileTab);
@@ -61,15 +68,15 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
   const active = tabs.find((t) => t.id === chosen) ?? tabs.find((t) => t.id === back) ?? (ready && files ? tabs[0] : undefined);
   const ids = tabs.map((t) => t.id).join("\n");
   useEffect(() => {
-    if (!ready || !files || !chosen || ids.split("\n").includes(chosen)) return;
+    if (!current || !chosen || ids.split("\n").includes(chosen)) return;
     const fallback = pane.state.artifactBack;
     if (fallback && ids.split("\n").includes(fallback)) pickArtifact(fallback);
-  }, [ready, files, chosen, ids]);
+  }, [current, chosen, ids]);
   // The first tab can be on screen before a click stores it. The reply's context reads that stored id.
   const shown = active?.id ?? "";
   useEffect(() => {
-    if (shown && shown !== pane.state.artifact) pickArtifact(shown);
-  }, [shown]);
+    if (current && shown && shown !== pane.state.artifact) pickArtifact(shown);
+  }, [current, shown]);
   const file = active?.file;
 
   function arrows(e: KeyboardEvent) {

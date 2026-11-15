@@ -546,7 +546,9 @@ export async function saveArtifact(title: string, text: string) {
 const ARTIFACTS = `${HOME}/artifacts`;
 /** The artifacts Arcanus ships (public/artifacts/). Each is copied into .arcanus/artifacts, where it is yours to edit. */
 export const BUILT_IN_ARTIFACTS = ["graph-of-thought.html", "search-engine.html", "world-map.html"];
-export type Artifact = { name: string; path: string; text: string };
+/** `off`: turned off, kept as <name>.off, so it has no tab and a shipped one isn't copied back in. */
+export type Artifact = { name: string; path: string; text: string; off?: boolean };
+const OFF = ".off";
 
 const shipped = async (name: string) => {
   const res = await fetch(`/artifacts/${name}`);
@@ -566,6 +568,7 @@ export async function restoreArtifact(name: string) {
 /** Copy a shipped artifact in when it is missing, or when the copy is still the one shipped before: a new version
  *  of Arcanus brings its new page, and a page you edited is never overwritten. */
 async function seedArtifact(name: string) {
+  if ((await read(`${ARTIFACTS}/${name}${OFF}`)) !== null) return; // turned off: it stays off
   const [mine, theirs] = [await read(`${ARTIFACTS}/${name}`), await shipped(name)];
   if (mine === theirs) return;
   if (mine === null || print(mine) === localStorage.getItem(printKey(name))) await restoreArtifact(name);
@@ -573,20 +576,71 @@ async function seedArtifact(name: string) {
 
 /** The artifacts: every .html page in .arcanus/artifacts. A shipped one that isn't there (these files couldn't be
  *  opened, or it was deleted) runs from the copy Arcanus ships, with no path: there is no file to edit. */
-export async function artifacts(): Promise<Artifact[]> {
+export async function artifacts(withOff = false): Promise<Artifact[]> {
   const found: Artifact[] = [];
+  const off = new Set<string>();
   for (const entry of await list(ARTIFACTS).catch(() => [])) {
-    if (entry.kind !== "file" || !/\.html?$/i.test(entry.name)) continue;
+    const name = entry.name.replace(/\.off$/i, "");
+    if (entry.kind !== "file" || !/\.html?$/i.test(name)) continue;
+    const isOff = name !== entry.name;
+    if (isOff) off.add(name);
+    if (isOff && !withOff) continue;
     const path = `${ARTIFACTS}/${entry.name}`;
     const text = await read(path).catch(() => null);
-    if (text) found.push({ name: entry.name, path, text });
+    if (text) found.push({ name, path, text, ...(isOff ? { off: true } : {}) });
   }
   for (const name of BUILT_IN_ARTIFACTS) {
-    if (found.some((a) => a.name === name)) continue;
+    if (off.has(name) || found.some((a) => a.name === name)) continue;
     const text = await shipped(name).catch(() => null);
     if (text) found.push({ name, path: "", text });
   }
   return found;
+}
+
+// Arcanus manages its artifacts like plugins: makes one, renames it, turns it off and on, deletes it
+// (artifacts/command.ts reads the messages that ask; brain/skills.ts carries them out).
+
+const plain = (title: string) => title.replace(/[<>]/g, "").trim(); // the tab reads <title> as it is written
+const starter = (title: string) => `<!--
+  ${title}: an Arcanus artifact. Arcanus runs it sealed in its Artifacts pane (see graph-of-thought.html), and it
+  reaches Arcanus only through the bridge (the full list is in src/modules/artifacts/bridge.ts):
+    arcanus.on("mind" | "search" | "gps", (data) => …)
+    await arcanus.call(name, ...args)
+-->
+<title>${title}</title>
+<meta name="description" content="An artifact Arcanus made. Edit its code to make it yours.">
+<style>
+  main { display: grid; place-items: center; min-height: 100%; padding: 24px; box-sizing: border-box; text-align: center; }
+  h1 { margin: 0 0 8px; font-size: 18px; color: var(--accent); }
+  p { margin: 0; color: var(--text-muted); }
+</style>
+<main><div><h1>${title}</h1><p>A new artifact. Say "edit the ${title} artifact" to open its code.</p></div></main>
+`;
+
+/** A new artifact from the starter page. Returns its file name and path. */
+export async function newArtifact(title: string) {
+  const id = slug(title);
+  if (!id) throw new Error("An artifact needs a name made of letters or numbers.");
+  const name = `${id}.html`;
+  const path = `${ARTIFACTS}/${name}`;
+  if (BUILT_IN_ARTIFACTS.includes(name) || (await read(path)) !== null || (await read(path + OFF)) !== null) throw new Error(`I already have an artifact called ${name}.`);
+  await write(path, starter(plain(title)));
+  return { name, path };
+}
+
+/** Turn an artifact off (its tab goes; its file stays, as <name>.off) or back on. */
+export async function switchArtifact(name: string, on: boolean) {
+  const path = `${ARTIFACTS}/${name}`;
+  if (on) return rename(path + OFF, path);
+  if ((await read(path)) === null) await write(path + OFF, await shipped(name)); // a shipped one running without its file
+  else await rename(path, path + OFF);
+}
+
+/** Give an artifact a new name: its <title>, which names its tab. A shipped one keeps the change, as any edit. */
+export async function retitleArtifact(artifact: Artifact, title: string) {
+  const tag = `<title>${plain(title)}</title>`;
+  const text = /<title>[^<]*<\/title>/i.test(artifact.text) ? artifact.text.replace(/<title>[^<]*<\/title>/i, () => tag) : `${tag}\n${artifact.text}`;
+  await write(artifact.path || `${ARTIFACTS}/${artifact.name}`, text);
 }
 
 /** Write .arcanus/skills/<name>/SKILL.md. Returns the skill's name and path. */

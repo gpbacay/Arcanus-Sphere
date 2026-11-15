@@ -23,6 +23,10 @@ export { tripAsk };
 import { deviceCommand } from "../device/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: workspace/command.ts is pure
 import { sourceCommand } from "../workspace/command.ts";
+// eslint-disable-next-line no-restricted-imports -- as above: artifacts/command.ts is pure
+import { artifactCommand, matchArtifact, type ArtifactCommand } from "../artifacts/command.ts";
+
+export { artifactCommand, matchArtifact, type ArtifactCommand };
 
 export type Route = {
   route: string;
@@ -182,6 +186,18 @@ export const ROUTES: Route[] = [
     },
   },
   {
+    // Before source, device and web, so "open the world map" is its artifact, not a site, and "edit the clock artifact"
+    // is not a file of its source.
+    route: "artifact",
+    description: "Asks Arcanus to list, open, make, edit, rename, turn off or on, delete or restore one of its artifacts",
+    // No seeds, and no vote, like source: artifactCommand() reads every request it can carry out.
+    seeds: [],
+    claim(text) {
+      const command = artifactCommand(text);
+      return command ? `asked to ${command.kind} ${command.kind === "list" ? "my artifacts" : "an artifact"}` : undefined;
+    },
+  },
+  {
     // Before device and web, so "open your source code" and "open page.tsx" are Arcanus's own files, not an app or a site.
     route: "source",
     description: "Asks Arcanus to open, search or commit its own source code, or for its git status or history",
@@ -283,7 +299,7 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   let route = claim?.route ?? (voted.label && voted.confidence >= SURE ? voted.label : "chat");
   // Seeds hold numbers ("what is 12 * 7"), so any "12" votes math. Math with nothing to compute is chat.
   if (route === "math" && !findExpression(text)) route = "chat";
-  if ((route === "device" || route === "source" || route === "location" || route === "connection" || route === "files") && !claim) route = "chat";
+  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files") && !claim) route = "chat";
   const unmatched = !voted.neighbors.length;
   const aboutSelf = route === "chat" && TO_YOU.test(text) && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
   return { route, claimed: claim?.why, label: voted.label, confidence: voted.confidence, aboutSelf, neighbors: voted.neighbors };
