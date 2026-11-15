@@ -189,16 +189,34 @@ export async function read(path: string): Promise<string | null> {
 export async function write(path: string, text: string) {
   const disk = onDisk(path);
   if (disk) await disk.on.write(disk.at, text);
-  else {
-    const names = parts(path);
-    const name = names.pop();
-    if (!name) throw new Error("A file needs a name.");
-    const handle = await (await dirAt(names, true)).getFileHandle(name, { create: true });
-    const out = await handle.createWritable();
-    await out.write(text);
-    await out.close();
-  }
+  else await writeBytes(path, new TextEncoder().encode(text), false);
   changed();
+}
+
+/** A file's bytes, or null when it isn't there. Images in .arcanus/ar are stored this way. */
+export async function readBytes(path: string): Promise<Uint8Array | null> {
+  const names = parts(path);
+  const name = names.pop();
+  if (!name) return null;
+  try {
+    const file = await (await (await dirAt(names, false)).getFileHandle(name)).getFile();
+    return new Uint8Array(await file.arrayBuffer());
+  } catch (err) {
+    if (missing(err)) return null;
+    throw err;
+  }
+}
+
+/** Write bytes into a browser folder. `notify`: the Operating System reads the files again. */
+export async function writeBytes(path: string, bytes: Uint8Array, notify = true) {
+  const names = parts(path);
+  const name = names.pop();
+  if (!name) throw new Error("A file needs a name.");
+  const handle = await (await dirAt(names, true)).getFileHandle(name, { create: true });
+  const out = await handle.createWritable();
+  await out.write(new Blob([bytes]));
+  await out.close();
+  if (notify) changed();
 }
 
 export async function makeFolder(path: string) {
