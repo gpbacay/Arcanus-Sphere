@@ -195,10 +195,15 @@ async function resolvePlace(query: string, at: { lat: number; lon: number }, rou
   return localFound(query, at, route);
 }
 
+/** "Toril, Davao City", not the region and the country after it. */
+const shortPlace = (name: string, detail: string) => {
+  const city = detail.split(",")[0]?.trim() ?? "";
+  return city && city.toLowerCase() !== name.toLowerCase() ? `${name}, ${city}` : name;
+};
+
 /**
- * Open the way `ask` describes: this device to a place, or one place to another. Draws it on the world map and
- * returns the sentence to speak. A failed lookup does not draw.
- * ponytail: without roads, 40 km/h driving and 5 km/h walking. Replace when a second router is worth it.
+ * Open the way `ask` describes: this device to a place, or one place to another. Draws the road on the world map
+ * and returns only the part that was asked. No road geometry, no line: a straight line is not the way.
  */
 export async function showWay(ask: TripAsk): Promise<string> {
   const fix = await locate();
@@ -210,20 +215,20 @@ export async function showWay(ask: TripAsk): Promise<string> {
       trip.set({ current: null });
       return `I couldn't find ${ask.from} near you.`;
     }
-    from = { name: origin.detail ? `${origin.name}, ${origin.detail}` : origin.name, lat: origin.lat, lon: origin.lon };
+    from = { name: shortPlace(origin.name, origin.detail), lat: origin.lat, lon: origin.lon };
   }
   const dest = await resolvePlace(ask.to, from, true, ask.mode);
   if (!dest) {
     trip.set({ current: null });
     return `I couldn't find ${ask.to} near you${navigator.onLine ? "" : ", and the cities I keep offline don't have it"}.`;
   }
-  const to = dest.detail ? `${dest.name}, ${dest.detail}` : dest.name;
-  const km = dest.km ?? distanceKm(from.lat, from.lon, dest.lat, dest.lon);
-  const road = Boolean(dest.road && dest.minutes != null);
-  const minutes = road ? dest.minutes! : (km / (ask.mode === "foot" ? 5 : 40)) * 60;
-  const line = dest.line && dest.line.length > 1 ? dest.line : ([[from.lon, from.lat], [dest.lon, dest.lat]] as [number, number][]);
-  const said = wayReply({ to, from: from.name, km, minutes, road, others: dest.others, mode: ask.mode });
-  trip.set({ current: { from, to: { name: to, lat: dest.lat, lon: dest.lon }, line, label: said.label, reply: said.reply } });
+  const to = shortPlace(dest.name, dest.detail);
+  if (!dest.road || dest.minutes == null || !dest.line || dest.line.length < 2) {
+    trip.set({ current: null });
+    return `I couldn't read the roads to ${to}.`;
+  }
+  const said = wayReply({ to, from: from.name, km: dest.km ?? distanceKm(from.lat, from.lon, dest.lat, dest.lon), minutes: dest.minutes, mode: ask.mode, part: ask.part });
+  trip.set({ current: { from, to: { name: to, lat: dest.lat, lon: dest.lon }, line: dest.line, label: said.label, reply: said.reply } });
   return said.reply;
 }
 

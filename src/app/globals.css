@@ -317,8 +317,10 @@ body {
 .panel-head {
   position: relative;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0;
+  min-height: 48px;
   padding: 6px 6px 6px 12px;
   border: 1px solid rgba(150, 215, 245, 0.32);
   border-radius: var(--r);
@@ -2804,10 +2806,11 @@ textarea.field {
     padding-bottom: env(safe-area-inset-bottom);
   }
   .panel-head {
+    flex-shrink: 0;
     flex-wrap: nowrap;
+    min-height: 48px;
     padding-left: 10px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    overflow: visible;
   }
   /* One page at a time: the others stay open underneath, so closing the Operating System leaves the editor. */
   .side-pane[data-at]:not([data-front]),
@@ -3159,7 +3162,7 @@ button.md-wiki:hover {
   color: var(--accent-hot);
 }
 
-/* The graph of notes: dots and lines on the pane's glass. Lit: the note open or pointed at, and the notes beside it. */
+/* The knowledge graph: squares for folders, dots for files, a solid line for what a folder holds, a dashed line for a [[link]]. Lit: the file open or pointed at, and what it connects to. */
 .note-graph {
   position: relative;
   display: flex;
@@ -3191,6 +3194,9 @@ button.md-wiki:hover {
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
+.note-graph line[data-link] {
+  stroke-dasharray: 3 2;
+}
 .note-graph circle {
   fill: var(--text-muted);
   transition: fill 0.15s var(--ease);
@@ -3205,6 +3211,13 @@ button.md-wiki:hover {
   cursor: pointer;
   outline: none;
 }
+.note-graph rect {
+  fill: var(--accent);
+  fill-opacity: 0.28;
+  stroke: var(--accent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
 .note-graph g[data-missing] circle {
   fill: none;
   stroke: var(--text-faint);
@@ -3217,15 +3230,20 @@ button.md-wiki:hover {
 .note-graph line[data-near] {
   stroke: var(--accent);
 }
-.note-graph g[data-near] circle {
+.note-graph g[data-near] circle,
+.note-graph g[data-near] rect {
   fill: var(--accent);
+  fill-opacity: 1;
 }
 .note-graph g[data-near] text {
   fill: var(--text);
 }
 .note-graph g[data-current] circle,
-.note-graph g:focus-visible circle {
+.note-graph g[data-current] rect,
+.note-graph g:focus-visible circle,
+.note-graph g:focus-visible rect {
   fill: var(--accent-hot);
+  fill-opacity: 1;
   filter: drop-shadow(0 0 4px var(--accent));
 }
 

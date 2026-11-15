@@ -39,12 +39,12 @@ assert.deepEqual(steady(here, sharper), sharper);
 assert.deepEqual(steady(null, here), here);
 
 // "How far from me is Toril" is the way there. "Where is Paris" and "take me to a site" are not.
-assert.deepEqual(tripAsk("How far from me is Toril?"), { from: null, to: "Toril", mode: "driving" });
-assert.deepEqual(tripAsk("how far is Toril from me"), { from: null, to: "Toril", mode: "driving" });
-assert.deepEqual(tripAsk("how long will it take for me to travel to Toril"), { from: null, to: "Toril", mode: "driving" });
-assert.deepEqual(tripAsk("how long will it take to walk to Toril"), { from: null, to: "Toril", mode: "foot" });
-assert.deepEqual(tripAsk("directions from Digos to Toril"), { from: "Digos", to: "Toril", mode: "driving" });
-assert.deepEqual(tripAsk("how far is Toril from Davao"), { from: "Davao", to: "Toril", mode: "driving" });
+assert.deepEqual(tripAsk("How far from me is Toril?"), { from: null, to: "Toril", mode: "driving", part: "far" });
+assert.deepEqual(tripAsk("how far is Toril from me"), { from: null, to: "Toril", mode: "driving", part: "far" });
+assert.deepEqual(tripAsk("how long will it take for me to travel to Toril"), { from: null, to: "Toril", mode: "driving", part: "long" });
+assert.deepEqual(tripAsk("how long will it take to walk to Toril"), { from: null, to: "Toril", mode: "foot", part: "long" });
+assert.deepEqual(tripAsk("directions from Digos to Toril"), { from: "Digos", to: "Toril", mode: "driving", part: "way" });
+assert.deepEqual(tripAsk("how far is Toril from Davao"), { from: "Davao", to: "Toril", mode: "driving", part: "far" });
 assert.equal(tripAsk("where is paris"), null);
 assert.equal(tripAsk("how far is the moon"), null);
 assert.equal(tripAsk("take me to wikipedia"), null);
@@ -70,8 +70,9 @@ assert.equal(closestCalled(cities, "Davao", 6.95, 125.47)?.place[1], "Davao del 
 assert.equal(closestCalled(cities, "Davao", 6.95, 125.47)?.others, 1);
 assert.equal(closestCalled(cities, "Toril", 6.95, 125.47), null);
 
-const said = wayReply({ to: "Toril, Davao City, Philippines", from: "you", km: 8.36, minutes: 9.2, road: true, others: 3, mode: "driving" });
-assert.equal(said.reply, "Toril, Davao City, Philippines is 8.4 km from you, about 9 minutes by road. I opened the world map and drew the way. I chose Toril, the closest of 4 places named Toril to you.");
-assert.equal(said.label, "8.4 km · 9 minutes by road · Toril, Davao City, Philippines");
+const said = wayReply({ to: "Toril, Davao City", from: "you", km: 8.36, minutes: 9.2, mode: "driving", part: "far" });
+assert.equal(said.reply, "Toril, Davao City is 8.4 km from you.");
+assert.equal(wayReply({ to: "Toril, Davao City", from: "you", km: 8.36, minutes: 9.2, mode: "driving", part: "long" }).reply, "9 minutes by road.");
+assert.equal(wayReply({ to: "Toril, Davao City", from: "you", km: 8.36, minutes: 9.2, mode: "driving", part: "way" }).reply, "Toril, Davao City is 8.4 km from you, 9 minutes by road.");
 
 console.log("geo ok");

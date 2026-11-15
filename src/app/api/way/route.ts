@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     const place = { name: hit.name, detail: hit.detail, lat: hit.lat, lon: hit.lon, others };
     if (!route) return reply(place);
     try {
-      const road = await fetch(`https://router.project-osrm.org/route/v1/${profile}/${lon},${lat};${hit.lon},${hit.lat}?overview=simplified&geometries=geojson`, {
+      const road = await fetch(`https://router.project-osrm.org/route/v1/${profile}/${lon},${lat};${hit.lon},${hit.lat}?overview=full&geometries=geojson&steps=false`, {
         signal: AbortSignal.timeout(8_000),
       });
       const path = road.ok ? (await road.json()).routes?.[0] : null;

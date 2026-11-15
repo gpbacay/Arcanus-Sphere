@@ -1,14 +1,18 @@
 "use client";
 
-// The graph view, as Obsidian has it: every note a dot, every [[link]] a line, linked notes pulled together. The note
-// open in the editor is lit; pointing at a dot lights it and the notes beside it. Click a dot to open its note (a dot
-// for a note not written yet makes it). Drag to move around, the wheel to zoom.
+// The graph view: every folder a square, every file a dot, a line from a folder to what is inside it, and a dashed
+// line where a note's [[link]] points at another note. The file open in the editor is lit; pointing at a node lights
+// it and what it connects to. Click a file to open it, a folder to show it, a missing note to make it. Drag to move
+// around, the wheel to zoom.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStore } from "@/shared/store";
 import { workspace } from "./fs";
-import { openFile } from "./ide";
+import { openDir, openFile } from "./ide";
 import { layout, neighbors, type Graph } from "./links";
 import { noteGraph, openNote } from "./notes";
+
+/** A folder's own child: the path is under it with nothing between. */
+const holds = (parent: string, child: string) => child.startsWith(`${parent}/`) && !child.slice(parent.length + 1).includes("/");
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -27,7 +31,7 @@ export function NoteGraph({ current }: { current: string }) {
     return () => void (live = false);
   }, [version]);
 
-  const at = useMemo(() => (graph ? layout(graph) : new Map<string, { x: number; y: number }>()), [graph]);
+  const at = useMemo(() => (graph ? layout(graph, graph.nodes.length > 180 ? 40 : 300) : new Map<string, { x: number; y: number }>()), [graph]);
   const degree = useMemo(() => {
     const d = new Map<string, number>();
     for (const [a, b] of graph?.edges ?? []) for (const id of [a, b]) d.set(id, (d.get(id) ?? 0) + 1);
@@ -63,32 +67,32 @@ export function NoteGraph({ current }: { current: string }) {
   }, [fit, graph]);
 
   if (error) return <p className="pane-note" role="alert">{error}</p>;
-  if (!graph) return <p className="pane-note">Reading your notes…</p>;
-  if (!graph.nodes.length)
-    return (
-      <p className="pane-note">
-        No notes yet. Write <code>[[a note&apos;s name]]</code> in a markdown file to link it to another; each note shows here as a dot, each link as a line.
-      </p>
-    );
+  if (!graph) return <p className="pane-note">Reading the files…</p>;
+  if (!graph.nodes.length) return <p className="pane-note">No files yet.</p>;
 
   const lit = hover ?? current;
   const near = new Set(lit ? [lit, ...neighbors(lit, graph), ...graph.edges.filter(([a]) => a === lit).map(([, b]) => b)] : []);
   const open = (id: string) => {
-    if (!id.startsWith("?")) return void openFile(id).catch((err) => setError(errorText(err)));
+    const node = graph.nodes.find((n) => n.id === id);
+    if (node?.dir) return void openDir(id);
+    if (!node?.missing) return void openFile(id).catch((err) => setError(errorText(err)));
     const from = graph.edges.find(([, b]) => b === id)?.[0] ?? "";
-    void openNote(graph.nodes.find((n) => n.id === id)!.name, from).catch((err) => setError(errorText(err)));
+    void openNote(node.name, from).catch((err) => setError(errorText(err)));
   };
+  const folders = graph.nodes.filter((n) => n.dir).length;
+  const files = graph.nodes.filter((n) => !n.dir && !n.missing).length;
+  const links = graph.edges.filter(([a, b]) => !holds(a, b)).length;
 
   return (
     <div className="note-graph">
       <p className="note-graph-sum">
-        {graph.nodes.filter((n) => !n.missing).length} notes · {graph.edges.length} links
+        {folders} folders · {files} files · {links} links
       </p>
       <svg
         ref={svg}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         role="group"
-        aria-label="Graph of your notes and the links between them"
+        aria-label="Graph of folders, the files inside them, and the links between notes"
         data-lit={lit || undefined}
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY, moved: false };
@@ -115,21 +119,23 @@ export function NoteGraph({ current }: { current: string }) {
       >
         {graph.edges.map(([a, b]) => {
           const [p, q] = [at.get(a)!, at.get(b)!];
-          return <line key={`${a}>${b}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} data-near={(a === lit || b === lit) || undefined} />;
+          return <line key={`${a}>${b}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} data-link={holds(a, b) ? undefined : true} data-near={(a === lit || b === lit) || undefined} />;
         })}
         {graph.nodes.map((n) => {
           const p = at.get(n.id)!;
+          const span = 6 + Math.sqrt(degree.get(n.id) ?? 0) * 2;
           return (
             <g
               key={n.id}
               data-note={n.id}
+              data-dir={n.dir || undefined}
               data-missing={n.missing || undefined}
               data-near={near.has(n.id) || undefined}
               data-current={n.id === current || undefined}
               transform={`translate(${p.x} ${p.y})`}
               role="button"
               tabIndex={0}
-              aria-label={n.missing ? `${n.name}, not written yet: make it` : `Open ${n.name}`}
+              aria-label={n.dir ? `Open folder ${n.name}` : n.missing ? `${n.name}, not written yet: make it` : `Open ${n.name}`}
               onPointerEnter={() => setHover(n.id)}
               onPointerLeave={() => setHover(null)}
               onFocus={() => setHover(n.id)}
@@ -137,8 +143,8 @@ export function NoteGraph({ current }: { current: string }) {
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(n.id))}
             >
               <title>{n.missing ? `${n.name} (not written yet)` : n.id}</title>
-              <circle r={5 + Math.sqrt(degree.get(n.id) ?? 0) * 2.5} />
-              <text y={20}>{n.name}</text>
+              {n.dir ? <rect x={-span} y={-span} width={span * 2} height={span * 2} rx={2} /> : <circle r={span} />}
+              <text y={span + 14}>{n.name}</text>
             </g>
           );
         })}

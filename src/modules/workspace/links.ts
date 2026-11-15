@@ -3,8 +3,8 @@
 // no React, so links.check.ts runs it in Node. notes.ts reads the files; NoteGraph.tsx draws what this works out.
 
 export type Note = { path: string; text: string };
-/** A file, or a link's target no file answers yet (`missing`: clicking it makes the file). */
-export type Node = { id: string; name: string; missing?: boolean };
+/** A file or folder, or a link's target no file answers yet (`missing`: clicking it makes the file). `dir`: a folder. */
+export type Node = { id: string; name: string; missing?: boolean; dir?: boolean };
 export type Graph = { nodes: Node[]; edges: [from: string, to: string][] };
 
 const WIKI = /\[\[([^\]|#\n]*)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g;
@@ -52,6 +52,43 @@ export function linkGraph(notes: Note[]): Graph {
     }
   }
   return { nodes: [...nodes, ...ghosts.values()], edges };
+}
+
+/**
+ * Folders, the files inside them, and the [[links]] between notes. A folder's edge is to each file and folder
+ * directly under it. A link that is not that parent-child line is a note pointing at another.
+ * ponytail: parents are the path up to the last slash, so an empty folder only appears when it is passed in `dirs`.
+ */
+export function fileGraph(dirs: string[], files: string[], notes: Note[] = []): Graph {
+  const nodes = new Map<string, Node>();
+  const edges: Graph["edges"] = [];
+  const put = (id: string, dir = false) => {
+    const prev = nodes.get(id);
+    if (!prev) nodes.set(id, { id, name: id.split("/").pop() || id, ...(dir ? { dir: true } : {}) });
+    else if (dir) prev.dir = true;
+  };
+  const hang = (id: string) => {
+    const i = id.lastIndexOf("/");
+    if (i <= 0) return;
+    const parent = id.slice(0, i);
+    put(parent, true);
+    if (!edges.some(([a, b]) => a === parent && b === id)) edges.push([parent, id]);
+  };
+  for (const dir of dirs) {
+    put(dir, true);
+    hang(dir);
+  }
+  for (const file of files) {
+    put(file);
+    hang(file);
+  }
+  // A [[link]] resolves against every markdown file in the tree, not only the notes whose text we were given.
+  const text = new Map(notes.map((n) => [n.path, n.text]));
+  for (const path of files) if (/\.(md|markdown)$/i.test(path)) text.set(path, text.get(path) ?? "");
+  const linked = linkGraph([...text].map(([path, body]) => ({ path, text: body })));
+  for (const node of linked.nodes) if (!nodes.has(node.id)) nodes.set(node.id, node);
+  for (const [a, b] of linked.edges) if (!edges.some(([x, y]) => x === a && y === b)) edges.push([a, b]);
+  return { nodes: [...nodes.values()], edges };
 }
 
 /** What a note links to, then what links to it: the notes beside it in the graph. */

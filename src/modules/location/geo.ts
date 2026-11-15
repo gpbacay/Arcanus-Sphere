@@ -59,8 +59,9 @@ export const coordinates = (fix: Fix) => `latitude ${fix.lat.toFixed(4)}, longit
 
 /** A place a geocoder returned. `kind` is the OSM value (town, village, street). `detail` is the city and country. */
 export type Hit = { name: string; lat: number; lon: number; kind: string; detail: string };
-/** What "how far from me is Toril" asks for. `from` is null when the start is this device. */
-export type TripAsk = { from: string | null; to: string; mode: "driving" | "foot" };
+/** What "how far from me is Toril" asks for. `from` is null when the start is this device.
+ *  `part`: far is the distance only, long is the time only, way is both. */
+export type TripAsk = { from: string | null; to: string; mode: "driving" | "foot"; part: "far" | "long" | "way" };
 
 const ME = String.raw`(?:me|here|us)`;
 const NOT_PLACE = /^(?:it|that|this|there|moon|sun|earth|sky|too far|far|long|away)$/i;
@@ -76,7 +77,7 @@ function asPlace(raw: string): string | null {
   return name;
 }
 
-const trip = (from: string | null, to: string | null, mode: TripAsk["mode"]): TripAsk | null => (to ? { from, to, mode } : null);
+const trip = (from: string | null, to: string | null, mode: TripAsk["mode"], part: TripAsk["part"]): TripAsk | null => (to ? { from, to, mode, part } : null);
 
 /**
  * A question about the way somewhere, or null. "How far from me is Toril", "how long to get to Toril",
@@ -85,20 +86,21 @@ const trip = (from: string | null, to: string | null, mode: TripAsk["mode"]): Tr
 export function tripAsk(text: string): TripAsk | null {
   const t = asked(text);
   const mode: TripAsk["mode"] = /\bwalk(?:ing)?\b/i.test(t) ? "foot" : "driving";
+  const part: TripAsk["part"] = /^how far\b/i.test(t) ? "far" : /^how long\b/i.test(t) ? "long" : "way";
   let m = t.match(new RegExp(String.raw`^how far(?: away)? from ${ME}(?: is| to) (.+)$`, "i"));
-  if (m) return trip(null, asPlace(m[1]), mode);
+  if (m) return trip(null, asPlace(m[1]), mode, part);
   m = t.match(new RegExp(String.raw`^how far(?: away)? is (.+?) from ${ME}$`, "i"));
-  if (m) return trip(null, asPlace(m[1]), mode);
+  if (m) return trip(null, asPlace(m[1]), mode, part);
   m = t.match(/^how far(?: away)? (?:am i|are we) from (.+)$/i);
-  if (m) return trip(null, asPlace(m[1]), mode);
+  if (m) return trip(null, asPlace(m[1]), mode, part);
   m = t.match(/^how long(?: will it take| does it take| would it take)?(?: for me)? to (?:get to |travel to |drive to |walk to |go to |reach )(.+)$/i);
-  if (m) return trip(null, asPlace(m[1]), mode);
+  if (m) return trip(null, asPlace(m[1]), mode, part);
   m = t.match(/^(?:show me the way to |(?:show me |get |give me )?directions to |how (?:do i|can i) get to )(.+)$/i);
-  if (m) return trip(null, asPlace(m[1]), mode);
+  if (m) return trip(null, asPlace(m[1]), mode, part);
   const between = (origin: string, dest: string) => {
     const me = new RegExp(String.raw`^${ME}$`, "i").test(origin.trim());
     const from = me ? null : asPlace(origin);
-    return me || from ? trip(from, asPlace(dest), mode) : null;
+    return me || from ? trip(from, asPlace(dest), mode, part) : null;
   };
   m = t.match(/^(?:directions|route) from (.+?) to (.+)$/i);
   if (m) return between(m[1], m[2]);
@@ -109,7 +111,7 @@ export function tripAsk(text: string): TripAsk | null {
   m = t.match(/^from (.+?) to (.+)$/i);
   if (m) return between(m[1], m[2]);
   m = t.match(/^how far(?: away)? is (.+)$/i);
-  if (m && !/\bfrom\b/i.test(m[1])) return trip(null, asPlace(m[1]), mode);
+  if (m && !/\bfrom\b/i.test(m[1])) return trip(null, asPlace(m[1]), mode, part);
   return null;
 }
 
@@ -168,18 +170,14 @@ export function formatSpan(minutes: number) {
   return rest ? `${hours} ${rest} minute${rest === 1 ? "" : "s"}` : hours;
 }
 
-/** The spoken answer, and the short line the map's card shows. The two are the same numbers. */
-export function wayReply(o: { to: string; from: string; km: number; minutes: number; road: boolean; others: number; mode: TripAsk["mode"] }) {
-  const called = o.to.split(",")[0];
-  const which = o.others > 0 ? ` I chose ${called}, the closest of ${o.others + 1} places named ${called} to ${o.from === "you" ? "you" : o.from}.` : "";
+/** The spoken answer: only the part that was asked. The map shows the same sentence. */
+export function wayReply(o: { to: string; from: string; km: number; minutes: number; mode: TripAsk["mode"]; part: TripAsk["part"] }) {
   const dist = formatKm(o.km);
   const time = formatSpan(o.minutes);
   const how = o.mode === "foot" ? "on foot" : "by road";
-  const reply = o.road
-    ? `${o.to} is ${dist} from ${o.from}, about ${time} ${how}. I opened the world map and drew the way.${which}`
-    : `${o.to} is ${dist} from ${o.from} in a straight line, roughly ${time} ${o.mode === "foot" ? "on foot" : "if the road runs that way"}. I couldn't read the roads, so the line on the map is straight.${which}`;
-  const label = `${dist} · ${time} ${o.road ? how : "straight line"} · ${o.to}`;
-  return { reply, label };
+  const reply =
+    o.part === "far" ? `${o.to} is ${dist} from ${o.from}.` : o.part === "long" ? `${time} ${how}.` : `${o.to} is ${dist} from ${o.from}, ${time} ${how}.`;
+  return { reply, label: reply };
 }
 
 /**

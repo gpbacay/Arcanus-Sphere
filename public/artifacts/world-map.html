@@ -77,64 +77,40 @@
     animation: pulse 1.2s ease-in-out infinite;
   }
 
-  /* —— The card: the reading, and the map's two tools. No title: the map is not always about you. —— */
-  .card {
+  /* Text and the two tools sit on the map. Nothing wraps them. */
+  .map-read,
+  #locate,
+  #layers {
     position: absolute;
-    left: var(--gap);
-    right: var(--gap);
-    bottom: var(--gap);
     z-index: 3;
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    column-gap: 2px;
-    row-gap: 4px;
-    align-items: center;
-    padding: 8px 8px 10px 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r);
-    background: var(--glass-sheen), var(--glass);
-    backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-shadow);
-  }
-  .card p {
-    grid-column: 1 / -1;
+    bottom: 12px;
     margin: 0;
   }
-  .card .state {
-    grid-column: 1;
-    grid-row: 1;
+  .map-read {
+    left: 12px;
+    right: 96px;
+    font-size: 13px;
+    text-shadow: 0 1px 2px #000, 0 0 8px #000;
+    pointer-events: none;
   }
-  .card .icon-btn {
-    grid-row: 1;
-  }
-  .state {
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .state[data-live]::before {
-    content: "";
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 8px var(--accent);
-  }
-  .place {
-    font-size: 13.5px;
-  }
-  .coords {
-    font: 11.5px var(--font-mono);
-    color: var(--text-muted);
-  }
-  .offline {
+  #offline {
+    bottom: 32px;
     font-size: 11.5px;
     color: var(--think);
   }
   .way {
-    font-size: 13px;
     color: #e8c56a;
+  }
+  #locate,
+  #layers {
+    background: rgba(2, 6, 12, 0.72);
+    border: 1px solid var(--line-strong);
+  }
+  #layers {
+    right: 12px;
+  }
+  #locate {
+    right: 46px;
   }
   /* The place at the end of a way. MapLibre sets transform on this element, so the dot itself is not rotated. */
   .dest {
@@ -211,15 +187,12 @@
 <div id="map"></div>
 <p class="note-full" id="loading">Opening the map…</p>
 
-<section class="card" aria-live="polite">
-  <p class="state" id="state"></p>
-  <button type="button" class="icon-btn" id="locate" data-icon="locate-fixed"></button>
-  <button type="button" class="icon-btn" id="layers" popovertarget="layers-menu" aria-label="Map layers" title="Map layers" data-icon="layers"></button>
-  <p class="place" id="place" hidden></p>
-  <p class="way" id="way" hidden></p>
-  <p class="coords" id="coords" hidden></p>
-  <p class="offline" id="offline" hidden>Offline · the world outline and any places you viewed before still show</p>
-</section>
+<p class="map-read" id="state" hidden></p>
+<p class="map-read" id="place" hidden></p>
+<p class="map-read way" id="way" hidden></p>
+<p class="map-read" id="offline" hidden>Offline · places you viewed before still show</p>
+<button type="button" class="icon-btn" id="locate" data-icon="locate-fixed"></button>
+<button type="button" class="icon-btn" id="layers" popovertarget="layers-menu" aria-label="Map layers" title="Map layers" data-icon="layers"></button>
 
 <div class="menu" id="layers-menu" popover role="menu" aria-label="Map layers"></div>
 
@@ -305,6 +278,7 @@
       dest = null;
     }
     $("way").hidden = !line.length;
+    $("place").hidden = $("state").hidden = line.length > 0;
     if (!line.length || !current.to) return;
     $("way").textContent = current.label || "";
     const pin = document.createElement("div");
@@ -312,37 +286,27 @@
     dest = new maplibregl.Marker({ element: pin }).setLngLat([current.to.lon, current.to.lat]).addTo(map);
     follow = false;
     const bounds = line.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(line[0], line[0]));
-    map.fitBounds(bounds, { padding: { top: 36, bottom: 168, left: 28, right: 48 }, duration: 800, maxZoom: 15 });
+    map.fitBounds(bounds, { padding: { top: 36, bottom: 56, left: 28, right: 48 }, duration: 800, maxZoom: 15 });
   }
-
-  const ago = (ms) => {
-    const s = Math.max(0, Math.round(ms / 1000));
-    return s < 10 ? "just now" : s < 90 ? `${s} seconds ago` : s < 5400 ? `${Math.round(s / 60)} minutes ago` : `${Math.round(s / 3600)} hours ago`;
-  };
 
   function draw() {
     const { fix, status, error, prompting, place } = g;
     const live = status === "live" && !!fix; // the watch is running: a device that stays put gets no new readings
-    $("state").textContent =
+    const note =
       status === "denied"
         ? "Location blocked · allow it in the browser's site settings"
         : prompting
-          ? "Allow location access in your browser's prompt to show where you are"
+          ? "Allow location access in your browser's prompt"
           : status === "asking" && !fix
-            ? "Finding this device…"
-            : !fix
-              ? status === "unavailable"
-                ? `No position${error ? ` · ${error}` : ""}`
-                : "Location not shared yet"
-              : live
-                ? "Live · from this device's location"
-                : `Last known · ${ago(Date.now() - fix.at)}`;
-    $("state").toggleAttribute("data-live", live);
-    $("place").hidden = $("coords").hidden = !fix;
-    if (fix) {
-      $("place").textContent = place ?? "";
-      $("coords").textContent = `latitude ${fix.lat.toFixed(4)}, longitude ${fix.lon.toFixed(4)} · ±${Math.round(fix.accuracy)} m`;
-    }
+            ? "Finding a position…"
+            : !fix && status === "unavailable"
+              ? `No position${error ? ` · ${error}` : ""}`
+              : "";
+    const routed = !$("way").hidden;
+    $("state").hidden = routed || !note;
+    $("state").textContent = note;
+    $("place").hidden = routed || !fix || !place;
+    if (fix && place) $("place").textContent = place;
     $("offline").hidden = navigator.onLine;
     const label = fix ? "Center on me and find my position again" : "Use my location";
     $("locate").setAttribute("aria-label", label);
@@ -398,7 +362,6 @@
 
   addEventListener("online", draw);
   addEventListener("offline", draw);
-  setInterval(draw, 15_000); // "last known, N minutes ago" stays true
 
   arcanus.on("gps", (state) => {
     g = state;

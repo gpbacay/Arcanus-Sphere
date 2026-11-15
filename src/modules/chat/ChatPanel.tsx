@@ -68,7 +68,7 @@ function useStatusText(mood: Mood) {
       : mood === "speaking"
         ? "Speaking"
         : model === "ready"
-          ? online ? "Ready · runs on this device" : "Offline · still runs on this device"
+          ? online ? "Active" : "Offline"
           : model === "error"
             ? online ? "SmolLM2 didn't load · time, math and facts still work" : "Offline · connect once so the models can download"
             : online ? "Loading models · you can send now" : "Offline · loading models from this device";
