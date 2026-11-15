@@ -4,6 +4,7 @@
 //   GET /api/way?q=Digos&lat=6.95&lon=125.47&route=0    that place only, so a second call can start the road there
 // Photon ranks by the point. Of what comes back, the closest place with that name wins (geo pickHit). The road is
 // OSRM's. Same gate as the web relay: only Arcanus's own page, via the x-arcanus header.
+// eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { pickHit, type Hit } from "@/modules/location/geo";
 
 export const dynamic = "force-dynamic";

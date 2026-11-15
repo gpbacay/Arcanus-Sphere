@@ -19,6 +19,16 @@ const eslintConfig = [
       "build/**",
       "next-env.d.ts",
       "src/modules/brain/arcane/**", // vendored ARCANE sources, kept byte-for-byte
+      // Copied from node_modules at install (scripts/copy-*.mjs), minified, not ours to lint.
+      "public/external/**",
+      "public/ort/**",
+      "public/maplibre/**",
+      // Editor skills (impeccable), copied in per tool; not part of the app.
+      ".claude/**",
+      ".cursor/**",
+      ".gemini/**",
+      ".opencode/**",
+      ".qoder/**",
     ],
   },
   // Module boundaries (modular monolith): a module is reached only through its public API, src/modules/<name>/index.ts.
