@@ -15,8 +15,9 @@ import { loadOrb, ORB_BLOOM, type OrbInputs } from "./orb";
  * World tracking: drag the orb to move it along surfaces, tap a surface to put it there, pinch to resize, twist to
  * turn. Tap the orb to lock it where it is: no drag or surface tap moves it until you tap the orb (or anywhere) again.
  *
- * Image tracking: the same orb, hidden until the camera sees the experience's picture, then held on that picture.
- * The picture lies on XY with Z coming out of it; the orb sits one radius out along that Z, at 42% of the picture's width.
+ * Image tracking: the same orb, hidden until the camera sees the experience's picture, then parented to that
+ * picture's pose (position, quaternion, scale), the way an image target holds a model. The picture lies on XY
+ * with Z coming out of it; the orb sits one radius out along that Z, at 42% of the picture's width.
  */
 
 type Hit = { type: string; position: { x: number; y: number; z: number } };
@@ -80,14 +81,20 @@ export type ArEvents = { onReady: () => void; onError: (message: string) => void
 
 export type ArMode = { kind: "world" } | { kind: "image"; imageUrl: string };
 
-type ImagePose = { name?: string; position?: { x: number; y: number; z: number }; rotation?: { x: number; y: number; z: number; w: number }; scale?: number };
+type ImagePose = {
+  name?: string;
+  position?: { x: number; y: number; z: number };
+  rotation?: { x: number; y: number; z: number; w: number };
+  scale?: number;
+  /** Image width in anchor units. The engine's `scale` is the long edge; width is `scale * scaledWidth`. */
+  scaledWidth?: number;
+};
 
 const IMAGE_FILL = 0.42; // the orb's diameter as a share of the target picture's width
 
 /** Starts the camera and the orb inside `container`. Resolves to a function that stops everything. */
 export async function startAr(container: HTMLElement, { onReady, onError, onLock, onSeen }: ArEvents, inputs: OrbInputs = {}, mode: ArMode = { kind: "world" }): Promise<() => void> {
   const [xr8, orb, target] = await Promise.all([loadEngine(), loadOrb(inputs), mode.kind === "image" ? imageTargetData(mode.imageUrl) : Promise.resolve(null)]);
-  if (target) orb.root.visible = false;
 
   const canvas = document.createElement("canvas");
   container.appendChild(canvas);
@@ -97,11 +104,21 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
   const dome = new THREE.Mesh(new THREE.SphereGeometry(REST, 32, 16), new THREE.MeshBasicMaterial({ visible: false }));
   const rig = new THREE.Group();
   rig.add(dome, orb.root);
-  rig.scale.setScalar(SCALE_START);
+  // Image tracking: the anchor is the picture. The rig is a child, so the picture's quaternion turns the orb.
+  // Hidden until a pose arrives. The power animation sets orb.root.visible itself, which would show the orb at the
+  // origin (a screen-stuck glow) if that flag were the only gate.
+  const anchor = new THREE.Group();
+  anchor.add(rig);
+  if (target) {
+    const local = IMAGE_FILL / (2 * REST);
+    rig.position.set(0, 0, REST * local);
+    rig.scale.setScalar(local);
+    anchor.visible = false;
+  } else rig.scale.setScalar(SCALE_START);
   // The orb is drawn on black with the studio's bloom, then added onto the camera. Drawing it straight on the
   // feed (or as flat gold) loses the halo and the hot core.
   const bloomScene = new THREE.Scene();
-  bloomScene.add(rig);
+  bloomScene.add(anchor);
   const glowMat = new THREE.RawShaderMaterial({
     uniforms: { tDiffuse: { value: null }, uOpacity: { value: ORB_OPACITY } },
     vertexShader: /* glsl */ `
@@ -296,30 +313,27 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
   // left from a previous run in this tab (the engine object survives the page).
   xr8.XrController.configure(target ? { disableWorldTracking: true, imageTargetData: [target] } : { disableWorldTracking: false, imageTargetData: [] });
 
-  // The picture's pose, copied onto the orb. Z comes out of the picture, so the orb stands on it toward the camera.
+  // The picture's pose, copied onto the anchor. The orb is already one radius out along the anchor's local Z.
   let seen = false;
-  const pose = new THREE.Quaternion();
-  const spot = new THREE.Vector3();
-  const normal = new THREE.Vector3();
   const hold = (detail: ImagePose) => {
     if (!target || detail.name !== target.name || !detail.position || !detail.rotation) return;
-    const width = typeof detail.scale === "number" && Number.isFinite(detail.scale) && detail.scale > 0 ? detail.scale : 1;
-    const rigScale = (IMAGE_FILL * width) / (2 * REST);
-    pose.set(detail.rotation.x, detail.rotation.y, detail.rotation.z, detail.rotation.w);
-    spot.set(detail.position.x, detail.position.y, detail.position.z);
-    normal.set(0, 0, 1).applyQuaternion(pose);
-    rig.position.copy(spot).addScaledVector(normal, REST * rigScale);
-    rig.quaternion.copy(pose);
-    rig.scale.setScalar(Math.max(rigScale, 0.0001));
-    if (orb.root.visible) return;
-    orb.root.visible = true;
+    const { x, y, z, w } = detail.rotation;
+    if (![detail.position.x, detail.position.y, detail.position.z, x, y, z, w].every((n) => typeof n === "number" && Number.isFinite(n))) return;
+    const edge = typeof detail.scale === "number" && Number.isFinite(detail.scale) && detail.scale > 0 ? detail.scale : 1;
+    const span = edge * (typeof detail.scaledWidth === "number" && detail.scaledWidth > 0 ? detail.scaledWidth : 1);
+    anchor.position.set(detail.position.x, detail.position.y, detail.position.z);
+    anchor.quaternion.set(x, y, z, w);
+    anchor.scale.setScalar(Math.max(span, 0.0001));
+    anchor.updateMatrixWorld(true);
+    if (anchor.visible) return;
+    anchor.visible = true;
     if (seen) return;
     seen = true;
     onSeen?.(true);
   };
   const release = () => {
-    if (!orb.root.visible) return;
-    orb.root.visible = false;
+    if (!anchor.visible) return;
+    anchor.visible = false;
     if (!seen) return;
     seen = false;
     onSeen?.(false);
@@ -330,8 +344,11 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
       // Before the engine draws anything: bloom the orb on black, then the engine draws the camera and lays that plate
       // over it. The plate comes first so the canvas is drawn in one go: a phone's GPU pays to leave and come back to it.
       onRender: () => {
-        glow.visible = orb.root.visible; // switched off: nothing to bloom, nothing to add onto the camera
-        if (!composer || !renderer || !glow.visible) return;
+        // Anchor hidden: the picture is not in frame. orb.root.visible is the power switch, not the tracker.
+        glow.visible = anchor.visible && orb.root.visible;
+        if (!composer || !renderer || !camera || !glow.visible) return;
+        camera.updateMatrixWorld();
+        anchor.updateMatrixWorld(true);
         const clearColor = renderer.autoClearColor;
         const clearDepth = renderer.autoClearDepth;
         // The camera pass turns color clearing off. The bloom plate still has to start from black each frame.
