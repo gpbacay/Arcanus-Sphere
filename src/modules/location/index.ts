@@ -221,7 +221,7 @@ export async function showWay(ask: TripAsk): Promise<string> {
   const km = dest.km ?? distanceKm(from.lat, from.lon, dest.lat, dest.lon);
   const road = Boolean(dest.road && dest.minutes != null);
   const minutes = road ? dest.minutes! : (km / (ask.mode === "foot" ? 5 : 40)) * 60;
-  const line = dest.line && dest.line.length > 1 ? dest.line : [[from.lon, from.lat], [dest.lon, dest.lat]];
+  const line = dest.line && dest.line.length > 1 ? dest.line : ([[from.lon, from.lat], [dest.lon, dest.lat]] as [number, number][]);
   const said = wayReply({ to, from: from.name, km, minutes, road, others: dest.others, mode: ask.mode });
   trip.set({ current: { from, to: { name: to, lat: dest.lat, lon: dest.lon }, line, label: said.label, reply: said.reply } });
   return said.reply;
