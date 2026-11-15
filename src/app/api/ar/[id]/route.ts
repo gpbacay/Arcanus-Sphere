@@ -2,6 +2,7 @@
 //   GET    /api/ar/:id                 -> the experience, with its target image (a data URL) when it has one
 //   PATCH  /api/ar/:id  form: name?, image?  -> the experience
 //   DELETE /api/ar/:id
+// eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { deleteExperience, readExperience, updateExperience } from "@/modules/sphere/experience-store";
 import { arAllowed, arFail, arImage, arJson } from "../http";
 

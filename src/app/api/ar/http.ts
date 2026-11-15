@@ -1,5 +1,6 @@
 // Shared by the AR experience routes. The phone that scans the QR is this same app, so it may call them;
 // another site in the browser may not (it cannot set this header without a preflight these routes never answer).
+// eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { MAX_IMAGE_BYTES } from "@/modules/sphere/experience";
 
 const HEADERS = { "cache-control": "no-store" };

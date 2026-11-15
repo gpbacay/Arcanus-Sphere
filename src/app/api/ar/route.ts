@@ -1,7 +1,9 @@
 // The AR experiences on this computer.
 //   GET  /api/ar                          -> { experiences }
 //   POST /api/ar   form: name, type, image?  -> the new experience
+// eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { createExperience, listExperiences } from "@/modules/sphere/experience-store";
+// eslint-disable-next-line no-restricted-imports -- as above: experience.ts is pure, and a value from the client barrel is not usable here
 import type { ExperienceType } from "@/modules/sphere/experience";
 import { arAllowed, arFail, arImage, arJson } from "./http";
 

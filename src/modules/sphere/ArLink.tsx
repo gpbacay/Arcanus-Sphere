@@ -286,7 +286,7 @@ export default function ArLink() {
               void create();
             }}
           >
-            <p id="ar-kind-label">What should the phone's camera do?</p>
+            <p id="ar-kind-label">What should the phone&apos;s camera do?</p>
             <div className="ar-types" role="group" aria-labelledby="ar-kind-label">
               {KINDS.map((kind) => (
                 <button key={kind.type} type="button" className="ar-type" aria-pressed={draftType === kind.type} onClick={() => setDraftType(kind.type)}>

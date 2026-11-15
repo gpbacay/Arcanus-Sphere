@@ -8,9 +8,7 @@ import { ArChat, cancelGreet, greet, hydrateChats, useBusy } from "@/modules/cha
 import { listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { offlineReady } from "@/modules/offline";
-import { ArView, type ArSession } from "@/modules/sphere";
-import { WORLD_ID, validExperienceId } from "@/modules/sphere/experience";
-import { readExperience } from "@/modules/sphere/experiences";
+import { ArView, readExperience, WORLD_ID, validExperienceId, type ArSession } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
 import { bootInTurn, useStore } from "@/shared/store";
 
