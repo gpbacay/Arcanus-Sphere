@@ -7,6 +7,7 @@ import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, keep
 import { listen } from "@/modules/listen";
 import { llm, modelSize, MODELS, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
+import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
 import { isEcho, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { FILE_COMMANDS, HOME, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, workspace, type Skill } from "@/modules/workspace";
@@ -168,7 +169,8 @@ async function deskNow(skip: string[] = []): Promise<ReturnType<typeof deskSecti
     const path = tab?.path ?? `${HOME}/artifacts/${html}`;
     if (!closed.has(path)) {
       const text = repeated.has(path) ? "" : (tab?.text ?? (await readFile(path).catch(() => "")) ?? "");
-      artifact = { name: html, text };
+      const note = html === MAP ? mapContext() : "";
+      artifact = { name: html, text: note ? `${note}\n\n${text}` : text };
     }
   }
   return deskSections(open, artifact);

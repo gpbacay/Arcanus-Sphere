@@ -8,7 +8,7 @@
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", and "live" (after arcanus.call("live.watch"))
 //   await arcanus.call(name, ...args)       calls: the CALLS below
 import maplibrePkg from "maplibre-gl/package.json";
-import { askLocation, gps, nearPlace, placeName, recalibrate } from "@/modules/location";
+import { askLocation, gps, nearPlace, placeName, recalibrate, trip } from "@/modules/location";
 import { clearMind, mind, processes } from "@/modules/mind";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, go, live, liveInput, liveNav, liveResize, readLive, reload, step, watchLive } from "@/modules/web";
@@ -44,6 +44,8 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
       };
     },
   },
+  // The way drawn on the world map: from, to, the line, and the short label. Null until a distance is asked.
+  trip: { stores: [trip], read: () => ({ current: trip.state.current }) },
   // This device's position (modules/location), and the place it is in or near.
   gps: {
     stores: [gps],

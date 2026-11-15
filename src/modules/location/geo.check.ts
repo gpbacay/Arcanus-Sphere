@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ago, distanceKm, nearest, placeName, steady, whereLine, type Place } from "./geo.ts";
+import { ago, closestCalled, distanceKm, nearest, pickHit, placeName, steady, tripAsk, wayReply, whereLine, type Hit, type Place } from "./geo.ts";
 
 // London to Paris is about 344 km.
 assert.ok(Math.abs(distanceKm(51.5074, -0.1278, 48.8566, 2.3522) - 344) < 2);
@@ -37,5 +37,41 @@ assert.deepEqual(steady(here, walked), walked);
 const sharper = { lat: 7.0732, lon: 125.6127, accuracy: 8, at: 4 };
 assert.deepEqual(steady(here, sharper), sharper);
 assert.deepEqual(steady(null, here), here);
+
+// "How far from me is Toril" is the way there. "Where is Paris" and "take me to a site" are not.
+assert.deepEqual(tripAsk("How far from me is Toril?"), { from: null, to: "Toril", mode: "driving" });
+assert.deepEqual(tripAsk("how far is Toril from me"), { from: null, to: "Toril", mode: "driving" });
+assert.deepEqual(tripAsk("how long will it take for me to travel to Toril"), { from: null, to: "Toril", mode: "driving" });
+assert.deepEqual(tripAsk("how long will it take to walk to Toril"), { from: null, to: "Toril", mode: "foot" });
+assert.deepEqual(tripAsk("directions from Digos to Toril"), { from: "Digos", to: "Toril", mode: "driving" });
+assert.deepEqual(tripAsk("how far is Toril from Davao"), { from: "Davao", to: "Toril", mode: "driving" });
+assert.equal(tripAsk("where is paris"), null);
+assert.equal(tripAsk("how far is the moon"), null);
+assert.equal(tripAsk("take me to wikipedia"), null);
+assert.equal(tripAsk("what time is it in paris"), null);
+
+const torils: Hit[] = [
+  { name: "Toril Street", lat: 6.96, lon: 125.47, kind: "residential", detail: "Davao City" },
+  { name: "Toril", lat: 7.0188, lon: 125.4974, kind: "town", detail: "Davao City, Philippines" },
+  { name: "Toril", lat: 6.1675, lon: 124.8123, kind: "hamlet", detail: "T'Boli, Philippines" },
+  { name: "Toril", lat: 7.1317, lon: 125.7182, kind: "village", detail: "Samal, Philippines" },
+  { name: "Toril District", lat: 7.0269, lon: 125.4092, kind: "administrative", detail: "Davao City" },
+];
+// Inawayan. The street is nearest, and loses: a place named Toril wins, and of those the closest.
+const chosen = pickHit(torils, "Toril", 6.9551, 125.4723);
+assert.equal(chosen?.hit.detail, "Davao City, Philippines");
+assert.equal(chosen?.others, 2);
+
+const cities: Place[] = [
+  ["Davao", "Davao del Sur", "Philippines", 7.11, 125.63, 1],
+  ["Davao", "Davao Oriental", "Philippines", 7.5, 126.2, 1],
+];
+assert.equal(closestCalled(cities, "Davao", 6.95, 125.47)?.place[1], "Davao del Sur");
+assert.equal(closestCalled(cities, "Davao", 6.95, 125.47)?.others, 1);
+assert.equal(closestCalled(cities, "Toril", 6.95, 125.47), null);
+
+const said = wayReply({ to: "Toril, Davao City, Philippines", from: "you", km: 8.36, minutes: 9.2, road: true, others: 3, mode: "driving" });
+assert.equal(said.reply, "Toril, Davao City, Philippines is 8.4 km from you, about 9 minutes by road. I opened the world map and drew the way. I chose Toril, the closest of 4 places named Toril to you.");
+assert.equal(said.label, "8.4 km · 9 minutes by road · Toril, Davao City, Philippines");
 
 console.log("geo ok");

@@ -9,13 +9,13 @@ import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool
 import { browse, browserUrl, commandTool, isSite, mergeCall, search, SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, openApp, operate } from "@/modules/device";
 import { lore, searchFiles, shortPath, sourceAction, sourceCommand } from "@/modules/workspace";
-import { coordinates, gps, MAP, noFixReason, whereabouts } from "@/modules/location";
+import { coordinates, gps, MAP, noFixReason, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
 import { openArtifact } from "@/shared/pane";
 import { plainText } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { ASK_WEB, fileSearch, ORIGIN, ROUTES, type Route } from "./routes";
+import { ASK_WEB, fileSearch, ORIGIN, ROUTES, tripAsk, type Route } from "./routes";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -143,8 +143,14 @@ export const SKILLS: Skill[] = [
   {
     ...route("location"),
     async run(text) {
-      // From this device's GPS, said as it is: a small model would garble coordinates. Arcanus runs here, so "where are
-      // you" is the same place.
+      // From this device's GPS, said as it is: a small model would garble coordinates and minutes. Arcanus runs here,
+      // so "where are you" is the same place, and "how far is Toril" is the way from here.
+      const ask = tripAsk(text);
+      if (ask) {
+        openArtifact(MAP);
+        const reply = await showWay(ask);
+        return { step: { label: "Drew the way", description: ask.from ? `${ask.from} → ${ask.to}` : `you → ${ask.to}` }, reply };
+      }
       const self = /\b(?:where (?:in the world )?are you|your (?:current |live |exact |gps )?(?:location|position|coordinates|whereabouts)|what (?:city|town|country|place) are you in)\b/i.test(text);
       openArtifact(MAP); // the map shows where, opened if it wasn't
       const line = await whereabouts(self);

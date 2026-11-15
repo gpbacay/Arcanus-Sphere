@@ -8,6 +8,7 @@
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at } | null, status, error, prompting, place }
+    arcanus.on("trip", (t) => …)   t.current: { from, to, line, label } or null. The way Arcanus drew, from you to a place.
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
     arcanus.call("lib", "maplibre")       MapLibre's code, its worker and its stylesheet, as text
     arcanus.call("fetch", url)            a map tile from the tile servers, or /geo/countries.json, as bytes
@@ -16,7 +17,7 @@
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
 <title>World map</title>
-<meta name="description" content="Where you and Arcanus are, live from this device's location, on streets or satellite." />
+<meta name="description" content="Where you and Arcanus are, live from this device's location, and the way to a place, on streets or satellite." />
 <style>
   * {
     box-sizing: border-box;
@@ -132,6 +133,19 @@
     font-size: 11.5px;
     color: var(--think);
   }
+  .way {
+    font-size: 13px;
+    color: #e8c56a;
+  }
+  /* The place at the end of a way. MapLibre sets transform on this element, so the dot itself is not rotated. */
+  .dest {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #e8c56a;
+    box-shadow: 0 0 12px #e8c56a;
+  }
 
   /* —— The layers menu: a popover over the map, above its button —— */
   .menu {
@@ -206,6 +220,7 @@
   </div>
   <p class="state" id="state"></p>
   <p class="place" id="place" hidden></p>
+  <p class="way" id="way" hidden></p>
   <p class="coords" id="coords" hidden></p>
   <p class="offline" id="offline" hidden>Offline · the world outline and any places you viewed before still show</p>
 </section>
@@ -239,6 +254,7 @@
     projection: { type: "globe" },
     sources: {
       world: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Natural Earth" },
+      trip: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       osm: {
         type: "raster",
         tiles: ["arcanus://tile.openstreetmap.org/{z}/{x}/{y}.png"],
@@ -269,15 +285,39 @@
       { id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } },
       { id: "labels", type: "raster", source: "labels", layout: { visibility: "none" } },
       { id: "borders", type: "line", source: "world", paint: { "line-color": "#6fe0ff", "line-opacity": 0.35, "line-width": 0.7 } },
+      { id: "way-line", type: "line", source: "trip", paint: { "line-color": "#e8c56a", "line-width": 3.5, "line-opacity": 0.95 } },
     ],
   };
 
   let map = null;
+  let maplibregl = null;
   let me = null;
+  let dest = null;
+  let way = null; // the way Arcanus drew, kept until the map itself is ready
   let g = { fix: null, status: "off" }; // the last position Arcanus sent
   let view = "map";
   let follow = true; // keep the dot centred until you pan away
   let locating = false;
+
+  /** The line from where you are to the place, and a dot at the end. An empty way clears both. */
+  function showWay(current) {
+    if (!map || !map.getSource("trip")) return;
+    const line = current && current.line && current.line.length > 1 ? current.line : [];
+    map.getSource("trip").setData(line.length ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } } : { type: "FeatureCollection", features: [] });
+    if (dest) {
+      dest.remove();
+      dest = null;
+    }
+    $("way").hidden = !line.length;
+    if (!line.length || !current.to) return;
+    $("way").textContent = current.label || "";
+    const pin = document.createElement("div");
+    pin.className = "dest";
+    dest = new maplibregl.Marker({ element: pin }).setLngLat([current.to.lon, current.to.lat]).addTo(map);
+    follow = false;
+    const bounds = line.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(line[0], line[0]));
+    map.fitBounds(bounds, { padding: { top: 36, bottom: 168, left: 28, right: 48 }, duration: 800, maxZoom: 15 });
+  }
 
   const ago = (ms) => {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -369,6 +409,10 @@
     draw();
     place(g.fix, false);
   });
+  arcanus.on("trip", (state) => {
+    way = state.current;
+    showWay(way);
+  });
 
   // MapLibre is handed in as text: it can't be fetched from in here.
   async function open() {
@@ -377,7 +421,7 @@
     style.textContent = css;
     document.head.append(style);
     const blob = new Blob([code], { type: "text/javascript" });
-    const maplibregl = await import(URL.createObjectURL(blob));
+    maplibregl = await import(URL.createObjectURL(blob));
     // A data: URL, not a blob: one: in a frame with no origin, Chrome won't start a module worker from a blob.
     const dataUrl = await new Promise((done) => {
       const reader = new FileReader();
@@ -398,7 +442,10 @@
     me = new maplibregl.Marker({ element: dot });
     $("loading").remove();
     const world = arcanus.call("fetch", "/geo/countries.json").then((bytes) => JSON.parse(new TextDecoder().decode(bytes)));
-    map.once("load", () => world.then((data) => map.getSource("world").setData(data)).catch(() => {}));
+    map.once("load", () => {
+      world.then((data) => map.getSource("world").setData(data)).catch(() => {});
+      showWay(way);
+    });
     place(g.fix, false);
   }
 

@@ -15,6 +15,10 @@
 import { Hippocampus, type Neighbor } from "./arcane/hippocampus.mjs";
 import { Occipital } from "./arcane/occipital.mjs";
 import { findExpression, numerals, spoken } from "./tools.ts"; // with its extension, so Node runs routing.check.ts
+// eslint-disable-next-line no-restricted-imports -- as above: location/geo.ts is pure
+import { tripAsk } from "../location/geo.ts";
+
+export { tripAsk };
 // eslint-disable-next-line no-restricted-imports -- Node runs routing.check.ts and can't resolve "@/"; command.ts is pure
 import { deviceCommand } from "../device/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: workspace/command.ts is pure
@@ -146,12 +150,12 @@ export const ROUTES: Route[] = [
   },
   {
     route: "location",
-    description: "Asks where the user or Arcanus is: the live position, city, country or coordinates",
-    // No seeds, and no vote, like device: WHERE reads every such question, and seeds would pull "where" questions
-    // about other things ("where are my notes kept") off their routes.
+    description: "Asks where the user or Arcanus is, or how far a place is and the way there on the world map",
+    // No seeds, and no vote, like device: WHERE and tripAsk read every such question. Seeds would pull "where"
+    // questions about other things ("where are my notes kept") off their routes.
     seeds: [],
     claim(text) {
-      return WHERE.test(text) ? "asked where we are" : undefined;
+      return tripAsk(text) ? "asked the way" : WHERE.test(text) ? "asked where we are" : undefined;
     },
   },
   {

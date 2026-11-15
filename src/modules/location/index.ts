@@ -6,12 +6,24 @@
 // fix is kept per account so a later visit still knows it, and places are named from public/geo/places.json.
 import { scopedKey } from "@/modules/account";
 import { Store } from "@/shared/store";
-import { nearest, steady, whereLine, type Fix, type Near, type Place } from "./geo";
+import { closestCalled, distanceKm, nearest, steady, wayReply, whereLine, type Fix, type Near, type Place, type TripAsk } from "./geo";
 
 export { coordinates, placeName, type Fix, type Near } from "./geo";
 
 /** The world map's tab: its file in .arcanus/artifacts/. */
 export const MAP = "world-map.html";
+
+/** The way last drawn on the world map. The bridge sends `current` to the map; the chat reads `reply` as context. */
+export type MapWay = {
+  from: { name: string; lat: number; lon: number };
+  to: { name: string; lat: number; lon: number };
+  line: [number, number][];
+  label: string;
+  reply: string;
+};
+export const trip = new Store<{ current: MapWay | null }>({ current: null });
+/** One line for the reply's context while the world map is the artifact on screen. */
+export const mapContext = () => (trip.state.current ? `Way drawn on the world map: ${trip.state.current.reply}` : "");
 
 /** off: not asked yet · asking: waiting for the first fix · live: fixes coming in · denied / unavailable: no fix. */
 export type GpsStatus = "off" | "asking" | "live" | "denied" | "unavailable";
@@ -150,5 +162,68 @@ export function noFixReason() {
   if (status === "denied") return "I can't see where we are: location access is blocked for this site. Allow it in the browser's site settings, then ask me again.";
   if (status === "unavailable") return `I can't get a position from this device right now${error ? ` (${error})` : ""}.`;
   return "I couldn't get a position from this device in time. Try again in a moment.";
+}
+
+type Found = { name: string; detail: string; lat: number; lon: number; others: number; line?: [number, number][] | null; km?: number | null; minutes?: number | null; road?: boolean };
+
+const named = (place: Place) => [place[1] !== place[0] ? place[1] : "", place[2]].filter(Boolean).join(", ");
+
+/** A place from the cities shipped with Arcanus, the one closest to a position. Straight line, no roads. */
+async function localFound(query: string, at: { lat: number; lon: number }, route: boolean): Promise<Found | null> {
+  const all = await loadPlaces().catch(() => [] as Place[]);
+  const hit = closestCalled(all, query, at.lat, at.lon);
+  if (!hit) return null;
+  const [, , , lat, lon] = hit.place;
+  return { name: hit.place[0], detail: named(hit.place), lat, lon, others: hit.others, line: route ? [[at.lon, at.lat], [lon, lat]] : null, km: route ? distanceKm(at.lat, at.lon, lat, lon) : null, minutes: null, road: false };
+}
+
+/**
+ * The place, and when `route` the road from `at` to it. Online, /api/way searches near `at` and picks the closest
+ * match (Toril in Davao, not a Toril on another continent). Offline, the cities Arcanus ships.
+ */
+async function resolvePlace(query: string, at: { lat: number; lon: number }, route: boolean, mode: TripAsk["mode"]): Promise<Found | null> {
+  if (navigator.onLine) {
+    try {
+      const params = new URLSearchParams({ q: query, lat: String(at.lat), lon: String(at.lon), profile: mode, ...(route ? {} : { route: "0" }) });
+      const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
+      if (res.ok) return (await res.json()) as Found;
+      if (res.status === 404) return null;
+    } catch {
+      /* the cities below */
+    }
+  }
+  return localFound(query, at, route);
+}
+
+/**
+ * Open the way `ask` describes: this device to a place, or one place to another. Draws it on the world map and
+ * returns the sentence to speak. A failed lookup does not draw.
+ * ponytail: without roads, 40 km/h driving and 5 km/h walking. Replace when a second router is worth it.
+ */
+export async function showWay(ask: TripAsk): Promise<string> {
+  const fix = await locate();
+  if (!fix) return noFixReason();
+  let from = { name: "you", lat: fix.lat, lon: fix.lon };
+  if (ask.from) {
+    const origin = await resolvePlace(ask.from, fix, false, ask.mode);
+    if (!origin) {
+      trip.set({ current: null });
+      return `I couldn't find ${ask.from} near you.`;
+    }
+    from = { name: origin.detail ? `${origin.name}, ${origin.detail}` : origin.name, lat: origin.lat, lon: origin.lon };
+  }
+  const dest = await resolvePlace(ask.to, from, true, ask.mode);
+  if (!dest) {
+    trip.set({ current: null });
+    return `I couldn't find ${ask.to} near you${navigator.onLine ? "" : ", and the cities I keep offline don't have it"}.`;
+  }
+  const to = dest.detail ? `${dest.name}, ${dest.detail}` : dest.name;
+  const km = dest.km ?? distanceKm(from.lat, from.lon, dest.lat, dest.lon);
+  const road = Boolean(dest.road && dest.minutes != null);
+  const minutes = road ? dest.minutes! : (km / (ask.mode === "foot" ? 5 : 40)) * 60;
+  const line = dest.line && dest.line.length > 1 ? dest.line : [[from.lon, from.lat], [dest.lon, dest.lat]];
+  const said = wayReply({ to, from: from.name, km, minutes, road, others: dest.others, mode: ask.mode });
+  trip.set({ current: { from, to: { name: to, lat: dest.lat, lon: dest.lon }, line, label: said.label, reply: said.reply } });
+  return said.reply;
 }
 

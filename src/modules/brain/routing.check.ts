@@ -106,9 +106,14 @@ assert.notEqual((await decide(routerMemory(), "who wrote your code")).route, "so
 for (const text of ["where am I", "where are you right now", "what's my current location", "what are your coordinates", "what city am I in", "where in the world are we"]) {
   assert.equal((await decide(routerMemory(), text)).route, "location", text);
 }
-for (const text of ["where are you from", "where are my notes kept", "where is paris"]) {
+for (const text of ["where are you from", "where are my notes kept", "where is paris", "how far is the moon", "take me to wikipedia"]) {
   assert.notEqual((await decide(routerMemory(), text)).route, "location", text);
 }
+for (const text of ["how far from me is Toril", "how far is Toril from me", "how long will it take to get to Toril", "directions from Digos to Toril", "how do I get to the park"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "location", text);
+}
+assert.equal((await decide(routerMemory(), "take me to wikipedia")).route, "web");
+assert.equal((await decide(routerMemory(), "what time is it in paris")).route, "time");
 // Its origin and name are claimed by about, however they are asked.
 for (const text of ["why you are named arcanus?", "why are you called arcanus", "where do you come from", "what does your name mean", "who created you", "what is arcane"]) {
   assert.equal((await decide(routerMemory(), text)).route, "about", text);
