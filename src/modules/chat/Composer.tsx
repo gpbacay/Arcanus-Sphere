@@ -8,7 +8,7 @@ import { pane, pin, shownAt } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { COMMANDS, attach, detach, held, send, stop, talk, useBusy } from "./conversation";
-import { mentionQuery, rankFiles, withoutMention } from "./mention";
+import { mentionQuery, rankFiles, withMention } from "./mention";
 import { Icon } from "./parts";
 import { MAX, chatStore, setReplyTo } from "./store";
 
@@ -85,7 +85,7 @@ export function Composer() {
 
   function takeFile(path: string) {
     attach(path);
-    const next = withoutMention(draft, cursor);
+    const next = withMention(draft, path.split("/").pop() ?? path, cursor);
     setDraft(next.text);
     setCursor(next.cursor);
     setActive(0);

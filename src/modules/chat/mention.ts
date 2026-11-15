@@ -9,6 +9,17 @@ export function mentionQuery(draft: string, cursor = draft.length): string | nul
   return m ? m[1] : null;
 }
 
+/** Replace the @query at the caret with `@name`. The caret stays just after it. */
+export function withMention(draft: string, name: string, cursor = draft.length): { text: string; cursor: number } {
+  const upto = draft.slice(0, cursor);
+  const m = upto.match(MENTION);
+  if (!m || m.index === undefined) return { text: draft, cursor };
+  const at = m.index + (upto[m.index] === "@" ? 0 : 1);
+  const token = `@${name}`;
+  const text = draft.slice(0, at) + token + draft.slice(cursor);
+  return { text, cursor: at + token.length };
+}
+
 /** Remove that @name. The caret stays where the name was. */
 export function withoutMention(draft: string, cursor = draft.length): { text: string; cursor: number } {
   const upto = draft.slice(0, cursor);
