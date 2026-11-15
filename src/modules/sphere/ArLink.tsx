@@ -3,7 +3,7 @@
 import { Box, Pencil, Plus, ScanLine, Trash2, View } from "lucide-react";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
 import { experienceName, MAX_IMAGE_BYTES, WORLD_EXPERIENCE, WORLD_ID, type Experience, type ExperienceType } from "./experience";
 import { createSavedExperience, deleteSavedExperience, listSavedExperiences, readExperience, updateSavedExperience } from "./experiences";
@@ -57,8 +57,6 @@ export default function ArLink() {
   const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState(false);
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const fileRef = useRef<HTMLInputElement>(null);
-  const fileFor = useRef<"draft" | string>("draft");
   const asked = useRef(new Set<string>());
   const skipBlur = useRef(false);
   const renaming = useRef(false);
@@ -137,17 +135,24 @@ export default function ArLink() {
     // still typing
   }
 
+  // The pane is glass (backdrop-filter). Chrome will not open a file dialog for an input inside that,
+  // so the input is made on document.body, in this click, and thrown away after.
   const pickFile = (target: "draft" | string) => {
-    fileFor.current = target;
-    fileRef.current?.click();
-  };
-
-  const onFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    if (fileFor.current === "draft") remember(file);
-    else void replaceImage(fileFor.current, file);
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/jpeg,image/png,image/webp";
+    input.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0";
+    document.body.appendChild(input);
+    const done = () => input.remove();
+    input.addEventListener("cancel", done);
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      done();
+      if (!file) return;
+      if (target === "draft") remember(file);
+      else void replaceImage(target, file);
+    });
+    input.click();
   };
 
   const remember = (file: File | null) => {
@@ -277,7 +282,6 @@ export default function ArLink() {
         )}
       </header>
       <div className="pane-body ar-link">
-        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={onFile} />
         {creating ? (
           <form
             className="ar-create"
