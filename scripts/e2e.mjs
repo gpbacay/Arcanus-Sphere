@@ -133,6 +133,9 @@ try {
   if (!/turned it off instead/.test(shippedOff.reply)) throw new Error(`A shipped artifact was not kept: ${shippedOff.reply}`);
   await ask("turn on the world map");
   await until("the world map back", () => page(`!!${tab("world-map.html")}`));
+  // Closed again, as the other steps run: an open pane redraws with every word and slows SmolLM2 past the timeout here.
+  await click('[aria-label="Close Artifacts"]');
+  await until("the Artifacts pane closed", () => page(`!document.querySelector(".artifacts-pane:not([hidden])")`));
   log("artifacts: made, turned off and on, renamed, deleted; a shipped one only turned off");
 
   // Written by SmolLM2.

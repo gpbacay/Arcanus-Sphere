@@ -17,7 +17,7 @@
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
 <title>World map</title>
-<meta name="description" content="Where you and Arcanus are, live from this device's location, and the way to a place, on streets or satellite." />
+<meta name="description" content="This device on the map, and the way between places, on streets or satellite." />
 <style>
   * {
     box-sizing: border-box;
@@ -77,16 +77,18 @@
     animation: pulse 1.2s ease-in-out infinite;
   }
 
-  /* —— The card: where you are, and the map's two tools —— */
+  /* —— The card: the reading, and the map's two tools. No title: the map is not always about you. —— */
   .card {
     position: absolute;
     left: var(--gap);
     right: var(--gap);
     bottom: var(--gap);
     z-index: 3;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    column-gap: 2px;
+    row-gap: 4px;
+    align-items: center;
     padding: 8px 8px 10px 12px;
     border: 1px solid var(--line-strong);
     border-radius: var(--r);
@@ -95,18 +97,15 @@
     box-shadow: var(--glass-shadow);
   }
   .card p {
+    grid-column: 1 / -1;
     margin: 0;
   }
-  .card-head {
-    display: flex;
-    align-items: center;
-    gap: 2px;
+  .card .state {
+    grid-column: 1;
+    grid-row: 1;
   }
-  .card-head h3 {
-    flex: 1;
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
+  .card .icon-btn {
+    grid-row: 1;
   }
   .state {
     font-size: 12px;
@@ -213,12 +212,9 @@
 <p class="note-full" id="loading">Opening the map…</p>
 
 <section class="card" aria-live="polite">
-  <div class="card-head">
-    <h3>You and Arcanus</h3>
-    <button type="button" class="icon-btn" id="locate" data-icon="locate-fixed"></button>
-    <button type="button" class="icon-btn" id="layers" popovertarget="layers-menu" aria-label="Map layers" title="Map layers" data-icon="layers"></button>
-  </div>
   <p class="state" id="state"></p>
+  <button type="button" class="icon-btn" id="locate" data-icon="locate-fixed"></button>
+  <button type="button" class="icon-btn" id="layers" popovertarget="layers-menu" aria-label="Map layers" title="Map layers" data-icon="layers"></button>
   <p class="place" id="place" hidden></p>
   <p class="way" id="way" hidden></p>
   <p class="coords" id="coords" hidden></p>
