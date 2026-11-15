@@ -17,6 +17,11 @@ function reject(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
 }
 
+// Vercel has no home directory and no durable disk (the mkdir error is ENOENT on /home/sbx_user…). The browser keeps the picture.
+function hosted() {
+  if (process.env.VERCEL) reject(501, "This server can't store files.");
+}
+
 function isRow(value: unknown): value is StoredExperience {
   if (!value || typeof value !== "object") return false;
   const row = value as StoredExperience;
@@ -35,14 +40,21 @@ async function readIndex(): Promise<StoredExperience[]> {
 
 /** Write via a temp file so a reader never sees a half-written index or image. Rename over the old file only if it is in the way. */
 async function place(file: string, data: Buffer | string) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, data);
   try {
-    await fs.rename(tmp, file);
-  } catch {
-    await fs.rm(file, { force: true });
-    await fs.rename(tmp, file);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(tmp, data);
+    try {
+      await fs.rename(tmp, file);
+    } catch {
+      await fs.rm(file, { force: true });
+      await fs.rename(tmp, file);
+    }
+  } catch (err) {
+    if (err && typeof err === "object" && "status" in err) throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EACCES" || code === "EROFS" || code === "EPERM") reject(501, "This server can't store files.");
+    throw err;
   }
 }
 
@@ -81,6 +93,7 @@ export function readExperience(id: string): Promise<StoredExperience & { image: 
 
 export function createExperience(input: { name: string; type: ExperienceType; image?: Buffer }): Promise<StoredExperience> {
   return lock(async () => {
+    hosted();
     const name = experienceName(input.name);
     if (!name) reject(400, "Give it a name, up to 60 characters.");
     if (input.type !== "world" && input.type !== "image") reject(400, "Choose world tracking or image tracking.");
@@ -107,6 +120,7 @@ export function createExperience(input: { name: string; type: ExperienceType; im
 
 export function updateExperience(id: string, input: { name?: string; image?: Buffer }): Promise<StoredExperience> {
   return lock(async () => {
+    hosted();
     if (!validExperienceId(id)) reject(404, "That experience is not on this computer.");
     const items = await readIndex();
     const index = items.findIndex((item) => item.id === id);
@@ -133,6 +147,7 @@ export function updateExperience(id: string, input: { name?: string; image?: Buf
 
 export function deleteExperience(id: string): Promise<void> {
   return lock(async () => {
+    hosted();
     if (!validExperienceId(id)) reject(404, "That experience is not on this computer.");
     const items = await readIndex();
     const next = items.filter((item) => item.id !== id);
