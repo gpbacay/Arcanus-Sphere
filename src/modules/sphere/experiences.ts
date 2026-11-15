@@ -89,7 +89,7 @@ function asDataUrl(bytes: Uint8Array, mime: string): Promise<string> {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error("Could not read the image."));
-    reader.readAsDataURL(new Blob([bytes], { type: mime }));
+    reader.readAsDataURL(new Blob([new Uint8Array(bytes)], { type: mime }));
   });
 }
 

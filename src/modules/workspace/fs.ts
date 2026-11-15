@@ -214,7 +214,7 @@ export async function writeBytes(path: string, bytes: Uint8Array, notify = true)
   if (!name) throw new Error("A file needs a name.");
   const handle = await (await dirAt(names, true)).getFileHandle(name, { create: true });
   const out = await handle.createWritable();
-  await out.write(new Blob([bytes]));
+  await out.write(new Uint8Array(bytes));
   await out.close();
   if (notify) changed();
 }
