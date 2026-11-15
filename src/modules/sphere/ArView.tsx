@@ -8,7 +8,7 @@ import { startAr, type ArMode } from "./ar";
 export type ArSession = { kind: "world"; title: string } | { kind: "image"; title: string; imageUrl: string };
 
 /** The AR page: a camera view with Arcanus's orb. The camera only starts after a tap. */
-export default function ArView({ session = null, problem = "", analyser = null, activity = 0, children }: { session?: ArSession | null; problem?: string; analyser?: AnalyserNode | null; activity?: number; children?: ReactNode }) {
+export default function ArView({ session = null, problem = "", analyser = null, activity = 0, onGesture, onProjected, children }: { session?: ArSession | null; problem?: string; analyser?: AnalyserNode | null; activity?: number; onGesture?: () => void; onProjected?: () => void; children?: ReactNode }) {
   // The orb reads these every frame, so they live in refs: a new voice or busy state never restarts the camera.
   const analyserRef = useRef(analyser);
   const activityRef = useRef(activity);
@@ -24,6 +24,7 @@ export default function ArView({ session = null, problem = "", analyser = null, 
   const [hint, setHint] = useState(true);
   const [locked, setLocked] = useState(false);
   const [seen, setSeen] = useState(false);
+  const [placed, setPlaced] = useState(false); // image tracking: the orb has been on the picture at least once this camera run
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
@@ -35,6 +36,11 @@ export default function ArView({ session = null, problem = "", analyser = null, 
       hideStage();
     };
   }, []);
+
+  useEffect(() => {
+    setSeen(false);
+    setPlaced(false);
+  }, [session]);
 
   useEffect(() => {
     if (phase !== "running") return;
@@ -57,10 +63,21 @@ export default function ArView({ session = null, problem = "", analyser = null, 
       return fail("AR needs a secure (HTTPS) connection and a camera. Open this page over HTTPS on your phone.");
     }
     setSeen(false);
+    setPlaced(false);
     setPhase("starting");
     const mode: ArMode = current.kind === "image" ? { kind: "image", imageUrl: current.imageUrl } : { kind: "world" };
     try {
-      const stop = await startAr(mount.current!, { onReady: () => (showStage(), setPhase("running")), onError: fail, onLock: setLocked, onSeen: setSeen }, { analyser: () => analyserRef.current, boost: () => activityRef.current }, mode);
+      const stop = await startAr(mount.current!, {
+        onReady: () => (showStage(), setPhase("running")),
+        onError: fail,
+        onLock: setLocked,
+        onSeen: (value) => {
+          setSeen(value);
+          if (!value) return;
+          setPlaced(true);
+          onProjected?.();
+        },
+      }, { analyser: () => analyserRef.current, boost: () => activityRef.current }, mode);
       if (alive.current) stopRef.current = stop;
       else stop();
     } catch (cause) {
@@ -100,7 +117,7 @@ export default function ArView({ session = null, problem = "", analyser = null, 
           ) : (
             hint && <p className="ar-hint">Tap a surface to place the orb · drag it to move · tap it to lock it in place · pinch to resize · twist to turn</p>
           )}
-          {children}
+          {(session.kind !== "image" || placed) && children}
         </>
       ) : (
         <div className="ar-card" role="dialog" aria-label="Start AR">
@@ -112,7 +129,7 @@ export default function ArView({ session = null, problem = "", analyser = null, 
           ) : (
             <p>Allow the camera, then move your phone slowly so it can find the floor. The orb appears in front of you.</p>
           )}
-          <button type="button" className="btn btn-primary" disabled={phase === "starting"} onClick={start}>
+          <button type="button" className="btn btn-primary" disabled={phase === "starting"} onClick={() => (onGesture?.(), void start())}>
             {phase === "starting" ? "Starting…" : phase === "error" ? "Try again" : "Start AR"}
           </button>
         </div>

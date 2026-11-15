@@ -1,7 +1,7 @@
 "use client";
 
 // The AR page's composition: the camera view and orb, with Arcanus's chat laid over it. It boots the engines itself,
-// since this page never loads the studio.
+// since this page never loads the studio. Image tracking waits until the orb is on the picture.
 import { useEffect, useState } from "react";
 import { brainEngine } from "@/modules/brain";
 import { ArChat, cancelGreet, greet, hydrateChats, useBusy } from "@/modules/chat";
@@ -19,12 +19,14 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
   const busy = useBusy();
   const [session, setSession] = useState<ArSession | null>(null);
   const [problem, setProblem] = useState("");
+  const [projected, setProjected] = useState(false);
   const analyser = useStore(voice.state, (s) => s.analyser);
   const speaking = useStore(voice.state, (s) => s.speaking);
 
   useEffect(() => {
     let live = true;
     setProblem("");
+    setProjected(false);
     const id = experienceId ?? "";
     if (!id || id === WORLD_ID) {
       setSession({ kind: "world", title: "Arcanus in your space" });
@@ -62,6 +64,8 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
   }, [experienceId]);
 
   useEffect(() => {
+    // World tracking boots with the page. Image tracking boots once the orb is on the picture, and stays booted if tracking drops.
+    if (!session || (session.kind === "image" && !projected)) return;
     voice.restore();
     let current = true;
     void hydrateChats().then(() => current && greet(ENGINES)); // the boot message goes into a conversation
@@ -70,11 +74,11 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
       current = false;
       cancelGreet();
     };
-  }, []);
+  }, [session, projected]);
 
   // Same inputs as the studio's sphere: the thinking boost only until the voice starts, then the voice drives it.
   return (
-    <ArView session={session} problem={problem} analyser={analyser} activity={busy && !speaking ? 0.55 : 0}>
+    <ArView session={session} problem={problem} analyser={analyser} activity={busy && !speaking ? 0.55 : 0} onGesture={() => voice.unlock()} onProjected={() => setProjected(true)}>
       <ArChat />
     </ArView>
   );
