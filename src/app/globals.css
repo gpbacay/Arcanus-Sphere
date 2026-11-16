@@ -3198,7 +3198,8 @@ button.md-wiki:hover {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
   pointer-events: none;
 }
-/* Names on the sphere: placed by the 3D view as it turns, faded as they pass behind the center. */
+/* Every node's name, just under it: placed by the 3D view as it turns, fainter round the back. A tight dark outline
+   keeps it readable over lines; no glow. */
 .note-graph-labels {
   position: absolute;
   inset: 0;
@@ -3210,13 +3211,18 @@ button.md-wiki:hover {
   top: 0;
   left: 0;
   opacity: 0;
-  font-size: 11.5px;
-  color: #ffb25a;
+  font-size: 10.5px;
+  line-height: 1;
+  color: #e6b88a;
   white-space: nowrap;
-  text-shadow: 0 0 8px rgba(80, 28, 0, 0.95), 0 0 2px #140a04;
+  text-shadow: 0 0 1px #000, 0 1px 1px #000, 0 -1px 1px #000, 1px 0 1px #000, -1px 0 1px #000;
+}
+.note-graph-labels span[data-dir] {
+  color: #ff9a4a;
 }
 .note-graph-labels span[data-near] {
-  color: #ffd7a1;
+  color: #ffe2bd;
+  font-weight: 600;
 }
 .note-graph-labels span[data-current],
 .note-graph-labels span[data-root] {
