@@ -205,7 +205,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
       <ul>
         <li>Hippocampus decides what a message needs.</li>
         <li>The Graph of Thought shows what Arcanus is thinking and doing, live. It is one of its artifacts, beside the Graph Engine, the search engine, the world map and AR.</li>
-        <li>The Graph Engine is a sphere of your folders and files, the root at the center, with Arcanus's Graph of Thought turning on rings around it, reaching for the files it reads as it thinks.</li>
+        <li>The Graph Engine is a sphere of your folders and files, the root at the center, with Arcanus&apos;s Graph of Thought turning on rings around it, reaching for the files it reads as it thinks.</li>
         <li>SmolLM2 writes the reply on this device.</li>
         <li>Paradee speaks it. The sphere reacts to that audio.</li>
         <li>Messages stay here. Models download once and are cached.</li>
