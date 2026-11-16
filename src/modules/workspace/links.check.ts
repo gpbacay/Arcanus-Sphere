@@ -1,6 +1,6 @@
 // Run: node src/modules/workspace/links.check.ts
 import assert from "node:assert/strict";
-import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, linkGraph, neighbors, path, plainLinks, resolve, sphereLayout, wikiLinks } from "./links.ts";
+import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linkGraph, neighbors, path, PER_RING, plainLinks, resolve, sphereLayout, thoughtRings, thoughtTargets, wikiLinks, type ThoughtLike } from "./links.ts";
 
 assert.deepEqual(wikiLinks("See [[Plan]], [[ideas/Sky#Blue|the sky]] and [[Plan]] again."), ["Plan", "ideas/Sky"]);
 assert.deepEqual(wikiLinks("`[[not]]`\n```\n[[nor]]\n```\n<!-- see [[self]] -->"), ["self"]); // code isn't linked; a comment is
@@ -98,5 +98,26 @@ assert.deepEqual(path(tri, "b.md", "y.md"), ["b.md", "a.md", "x.md", "y.md"]);
 assert.deepEqual(path(tree, ".arcanus/self.md", ".arcanus/memory/plan.md"), [".arcanus/self.md", ".arcanus/memory/plan.md"]); // the link, not the folders
 assert.deepEqual(path(tree, ".arcanus/source", ".arcanus/memory"), [".arcanus/source", ".arcanus", ".arcanus/memory"]);
 assert.deepEqual(path(g, "lone.md", "a.md"), []);
+
+
+// The Graph of Thought on rings: a reasoning per ring, newest first; ties to files only while they're needed.
+const files = [".arcanus/self.md", ".arcanus/memory/plan.md", ".arcanus/lore.md"];
+const t = (id: string, parents: string[], at: number, extra: Partial<ThoughtLike> = {}): ThoughtLike => ({ id, operation: "retrieve", content: id, parents, status: "complete", at, ms: 100, ...extra });
+const thoughts: ThoughtLike[] = [
+  t("t1", [], 0, { operation: "wake" }),
+  t("t2", ["t1"], 10),
+  t("t3", [], 1000, { operation: "perceive" }), // a message: a reasoning of its own
+  t("t4", ["t3"], 1010, { results: ["plan.md", "memory/plan", "Monday afternoon"], ms: 50 }),
+  t("t5", ["t3", "t4"], 1100, { operation: "aggregate", status: "active", results: [".arcanus/self.md"] }),
+];
+assert.deepEqual(thoughtTargets(["memory/plan", "self.md", "graph-tester", "a b c"], files), [".arcanus/memory/plan.md", ".arcanus/self.md"]);
+const rings = thoughtRings(thoughts, files, 2000);
+assert.deepEqual(rings.placed.map((p) => `${p.id}@${p.ring}`), ["t3@0", "t4@0", "t5@0", "t1@1", "t2@1"]); // the newest reasoning on the first ring
+assert.equal(rings.placed[1].angle, (2 * Math.PI) / 12);
+assert.deepEqual(rings.edges, [["t3", "t4"], ["t3", "t5"], ["t4", "t5"], ["t1", "t2"]]);
+assert.deepEqual(rings.ties, [{ thought: "t4", node: ".arcanus/memory/plan.md", ends: 1060 + LINGER }, { thought: "t5", node: ".arcanus/self.md", ends: null }]);
+// Settled long enough ago, a thought lets go of its files; one still running keeps hold.
+assert.deepEqual(thoughtRings(thoughts, files, 1060 + LINGER + 1).ties.map((x) => x.thought), ["t5"]);
+assert.equal(thoughtRings(Array.from({ length: 30 }, (_, i) => t(`m${i}`, i ? [`m${i - 1}`] : [], i)), files, 0).placed.length, PER_RING);
 
 console.log("links ok");

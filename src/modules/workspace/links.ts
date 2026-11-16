@@ -506,3 +506,65 @@ export function arc(a: Point, b: Point, step = 0.08): Point[] {
   });
 }
 
+
+// ------------------------------------------------------------------ the Graph of Thought, on rings around the files
+
+/** A thought of the Graph of Thought, as much of one as the rings read (modules/mind's Thought). */
+export type ThoughtLike = { id: string; operation: string; content: string; parents: string[]; status: "active" | "complete" | "failed"; at: number; ms?: number; results?: string[] };
+/** A thought on a ring: which ring, and where round it (radians). */
+export type Placed = { id: string; ring: number; angle: number; operation: string; content: string; status: ThoughtLike["status"] };
+/** A thought reaching for a file. `ends`: when it lets go (ms since epoch); null while the thought is still running. */
+export type Tie = { thought: string; node: string; ends: number | null };
+
+export const RINGS = 3; // the reasonings shown, newest on the first ring
+export const PER_RING = 24; // the latest thoughts of each
+export const LINGER = 8_000; // how long a settled thought keeps hold of the files it read
+
+/** The files a thought's results name, among the graph's nodes: a path, or its end ("self.md", "memory/plan"). */
+export function thoughtTargets(results: string[] = [], ids: string[]): string[] {
+  const found = results.flatMap((r) => {
+    const want = r.trim().replace(/^\/+/, "");
+    if (want.length < 3 || /\s/.test(want)) return [];
+    const hit = ids.find((id) => id === want) ?? ids.find((id) => id.endsWith(`/${want}`) || id.endsWith(`/${want}.md`));
+    return hit ? [hit] : [];
+  });
+  return [...new Set(found)];
+}
+
+/**
+ * The Graph of Thought as rings around the files. Each reasoning (a root thought, a message or a wake, and all that
+ * grew from it) goes on a ring of its own, the newest on the first; its thoughts sit round the ring in the order they
+ * came, its edges are the parents within it. A thought reaches for the files its results name while it runs, and lets
+ * go LINGER after it settles: so the rings connect to the files only while the thinking needs them.
+ */
+export function thoughtRings(thoughts: ThoughtLike[], ids: string[], now: number): { placed: Placed[]; edges: [string, string][]; ties: Tie[] } {
+  const root = new Map<string, string>();
+  const groups = new Map<string, ThoughtLike[]>();
+  for (const t of thoughts) {
+    const up = t.parents.find((p) => root.has(p));
+    const r = up ? root.get(up)! : t.id;
+    root.set(t.id, r);
+    groups.set(r, [...(groups.get(r) ?? []), t]);
+  }
+  const last = (list: ThoughtLike[]) => Math.max(...list.map((t) => t.at + (t.ms ?? 0)));
+  const recent = [...groups.values()].sort((a, b) => last(b) - last(a)).slice(0, RINGS);
+  const placed: Placed[] = [];
+  const ring = new Map<string, number>();
+  recent.forEach((list, i) => {
+    const shown = list.slice(-PER_RING);
+    const step = (2 * Math.PI) / Math.max(shown.length, 12); // a short reasoning fills an arc, not the whole ring
+    shown.forEach((t, j) => {
+      ring.set(t.id, i);
+      placed.push({ id: t.id, ring: i, angle: j * step, operation: t.operation, content: t.content, status: t.status });
+    });
+  });
+  const by = new Map(thoughts.map((t) => [t.id, t]));
+  const edges: [string, string][] = placed.flatMap((p) => by.get(p.id)!.parents.filter((q) => ring.get(q) === p.ring).map((q): [string, string] => [q, p.id]));
+  const ties: Tie[] = placed.flatMap((p) => {
+    const t = by.get(p.id)!;
+    const ends = t.status === "active" ? null : t.at + (t.ms ?? 0) + LINGER;
+    if (ends !== null && ends <= now) return [];
+    return thoughtTargets(t.results, ids).map((node) => ({ thought: t.id, node, ends }));
+  });
+  return { placed, edges, ties };
+}

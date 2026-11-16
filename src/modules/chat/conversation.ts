@@ -253,7 +253,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     pinned ? thought("retrieve", "Reading what you're showing me", { parents: [from], results: [pinned.label] }) : null,
     handed.length ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: filesNow().map(shortPath) }) : null,
     linked.length ? thought("retrieve", `Followed [[links]] to ${linked.length} notes`, { parents: [from], results: linked.map((n) => n.path) }) : null,
-    sits ? thought("retrieve", "Looked up where it sits in the knowledge graph", { parents: [from], results: [sitting] }) : null,
+    sits ? thought("retrieve", "Looked up where it sits in the Graph Engine", { parents: [from], results: [sitting] }) : null,
   ];
   const facts = factsBlock(plan.facts ?? [], plan.source);
   const { sections, report, used } = assemble(

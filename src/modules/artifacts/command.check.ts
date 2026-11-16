@@ -22,6 +22,7 @@ const cases: [string, unknown][] = [
   ["remove clock.html", { kind: "delete", name: "clock.html" }],
   ["restore the world map", { kind: "restore", name: "world map" }],
   ["open the knowledge graph", { kind: "open", name: "knowledge graph" }],
+  ["open the graph engine", { kind: "open", name: "graph engine" }],
   ["rename the clock artifact to Big Clock", { kind: "rename", name: "clock", to: "Big Clock" }],
 ];
 for (const [text, want] of cases) assert.deepEqual(artifactCommand(text), want, text);

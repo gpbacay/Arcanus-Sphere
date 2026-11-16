@@ -201,7 +201,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
       "View",
       [
         { label: "Explorer", run: () => showExplorer() },
-        { label: "Knowledge graph", checked: graphOn, run: () => openArtifact("knowledge-graph") },
+        { label: "Graph Engine", checked: graphOn, run: () => openArtifact("knowledge-graph") },
         hasSource && { label: "Changes", checked: changesOpen, run: () => ide.set({ changesOpen: !changesOpen }) },
         hasSource && { label: "Git Graph", checked: gitGraphOpen, run: () => ide.set({ gitGraphOpen: !gitGraphOpen }) },
         { label: "Terminal", checked: termOpen, run: () => (termOpen ? ide.set({ termOpen: false }) : showTerminal()) },
@@ -336,9 +336,9 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
           <button
             type="button"
             className="icon-btn"
-            aria-label="Knowledge graph"
+            aria-label="Graph Engine"
             aria-pressed={graphOn}
-            title="Knowledge graph: its own artifact, the root folder at the center and every file branching around it"
+            title="Graph Engine: the root folder at the center, every file branching around it, and Arcanus's thinking on rings around them"
             onClick={() => openArtifact("knowledge-graph")}
           >
             <Waypoints size={15} />
@@ -357,7 +357,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
               <li>{hasSource ? <><code>source/</code>: the code Arcanus is running; save a file and it runs a moment later</> : <><code>source/</code>: its source code, when opened at localhost on the computer it runs from</>}</li>
             </ul>
             <p>
-              The knowledge graph is its own artifact: a sphere with the root folder at the center and every folder and file branching out around it. It turns on its own. Drag to look around, the wheel to come closer. A folder&apos;s line runs straight out from its parent. Write <code>[[a note&apos;s name]]</code> or <code>[text](path)</code> in a note to link it; that link is a dashed trace. Code&apos;s imports are solid, a note that only names another is dotted. Point at a file to see the way to it from the one open.
+              The Graph Engine is its own artifact: a sphere with the root folder at the center and every folder and file branching out around it. It turns on its own. Drag to look around, the wheel to come closer. A folder&apos;s line runs straight out from its parent. Write <code>[[a note&apos;s name]]</code> or <code>[text](path)</code> in a note to link it; that link is a dashed trace. Code&apos;s imports are solid, a note that only names another is dotted. Point at a file to see the way to it from the one open.
             </p>
           </Info>
         </div>

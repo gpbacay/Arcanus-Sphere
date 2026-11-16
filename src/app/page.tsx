@@ -28,14 +28,14 @@ import { bootInTurn, useStore } from "@/shared/store";
 const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
 
 // The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the Graph of Thought, the search
-// engine, the world map). The knowledge graph and AR are app code: the graph is a WebGL scene of the open files, and
+// engine, the world map). The Graph Engine and AR are app code: the graph is a WebGL scene of the open files, and
 // the camera can't work in a sealed frame. To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
 const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").then((m) => m.KnowledgeGraph), {
   ssr: false,
-  loading: () => <p className="pane-note">Opening the knowledge graph…</p>,
+  loading: () => <p className="pane-note">Opening the Graph Engine…</p>,
 });
 const PAGES: ArtifactPage[] = [
-  { id: "knowledge-graph", label: "Knowledge graph", icon: Waypoints, view: <KnowledgeGraph /> },
+  { id: "knowledge-graph", label: "Graph Engine", icon: Waypoints, view: <KnowledgeGraph /> }, // the id stays: saved layouts name it
   { id: "ar", label: "View in AR", icon: View, view: <ArLink /> },
 ];
 

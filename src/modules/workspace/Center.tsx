@@ -71,7 +71,7 @@ export function Center({ away = false }: { away?: boolean }) {
   const tabs = useStore(ide, (s) => s.tabs);
 
   if (!tabs.length)
-    return away ? <p className="pane-note">Open a file in the Operating System. The knowledge graph is its own artifact.</p> : null;
+    return away ? <p className="pane-note">Open a file in the Operating System. The Graph Engine is its own artifact.</p> : null;
 
   return (
     <div className="os-center">

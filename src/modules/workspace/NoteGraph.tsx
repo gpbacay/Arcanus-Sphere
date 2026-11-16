@@ -1,18 +1,28 @@
 "use client";
 
-// The knowledge graph, as its own artifact: a sphere, not a globe. The root folder sits on the center point and
-// every folder and file branches outward. The whole tree revolves around that center. Flat and plain: a folder is a
-// cuboctahedron, a file a small ball, every edge a thin line (dashed for a link, dotted for a mention), each node named
-// where it sits. Click a node to open it; click an edge to light the two nodes it joins.
+// The Graph Engine: the files as a sphere, and Arcanus's thinking turning round it. The root folder sits on the center
+// point and every folder and file branches outward; the whole tree revolves around that center. Flat and plain: a
+// folder is a cuboctahedron, a file a small ball, every edge a thin line (dashed for a link, dotted for a mention), each
+// node named where it sits. Click a node to open it; click an edge to light the two nodes it joins; the search finds one.
+//
+// Round it turn the Graph of Thought's rings, built like the orb's outer rings (sphere/orb.ts): bars of gold slices,
+// each on its own tilted axis. Nothing on them is decoration. A ring is one recent reasoning and is only there while it
+// is: its bar runs from its first thought to its last, so its length is how much thinking it took; its thoughts are
+// slices of the bar itself, taller and colored by how they went; an edge that skips back is an arc inside the ring. The
+// rings turn only while Arcanus is thinking, and hold still when it is not. A
+// thought reaches out to the files it reads while it runs, and lets go a few seconds after it settles (links.ts
+// thoughtRings). Click a thought to light the files it used.
 // Drawn while this artifact is the open tab. Capped at 30 frames so it does not starve the models the way a free loop would.
+import { FileText, Folder, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
+import { mind } from "@/modules/mind";
 import { errorText, useStore } from "@/shared/store";
 import { workspace } from "./fs";
 import { ide, openDir, openFile } from "./ide";
-import { communities, coreLayout, graphRoot, hubs, neighbors, path, type Edge, type Graph, type Kind, type Point } from "./links";
+import { coreLayout, graphRoot, neighbors, path, RINGS, thoughtRings, type Edge, type Graph, type Kind, type Placed, type Point, type Tie } from "./links";
 import { noteGraph, openNote } from "./notes";
 
 const GOLD = new THREE.Color("#ff9a2e");
@@ -20,10 +30,22 @@ const HOT = new THREE.Color("#fff1c9");
 const FILE = new THREE.Color("#ffb25a");
 const FOLDER = new THREE.Color("#ff7a18");
 const DIM = new THREE.Color("#6a3814");
+const DARK = new THREE.Color("#140a04");
+const THOUGHT: Record<Placed["status"], THREE.Color> = { active: HOT, complete: new THREE.Color("#ffc27a"), failed: new THREE.Color("#ff6b5a") };
 const name = (id: string) => (id.startsWith("?") ? id.slice(1) : (id.split("/").pop() ?? id));
 const PICK = 12; // px: how near the pointer a node must be to point at it
 const PICK_EDGE = 5; // px: how near an edge
 const FRAME = 1000 / 30;
+const FADE = 2_000; // ms: a thought's hold on a file fades out over its last two seconds
+
+/** The rings, from the inside out (newest reasoning first): radius, tilt (x, z), how fast and which way each turns while thinking. */
+const RING = [
+  { radius: 1.2, tilt: [0.42, 0.12], speed: 0.5 },
+  { radius: 1.34, tilt: [1.15, -0.5], speed: -0.36 },
+  { radius: 1.48, tilt: [-0.75, 0.9], speed: 0.28 },
+] as const;
+const SLICE = 0.075; // radians: one slice of a ring's bar, cut like the orb's
+const OUTER = RING[RING.length - 1].radius;
 
 /** How each kind of edge is drawn: a thin line, dashed where it is a link a note wrote, dotted where it is only a mention. */
 const DRAWN: { kind: Kind; opacity: number; dash?: [number, number] }[] = [
@@ -97,17 +119,27 @@ function toSegment(x: number, y: number, p: { x: number; y: number }, q: { x: nu
   return Math.hypot(x - (p.x + t * dx), y - (p.y + t * dy));
 }
 
+/** A point round a ring, in the ring's own plane. */
+const onRing = (radius: number, angle: number) => new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+
+type Rings = { placed: Placed[]; edges: [string, string][]; ties: Tie[] };
+
 type Stage = {
   render: () => void;
   face: (id: string) => void;
   /** Light `near` and the edges in `lit`, dim the rest; nothing lit when `near` is empty. */
   paint: (near: Set<string>, lit: Edge[], current: string) => void;
+  /** Put the Graph of Thought on the rings. */
+  think: (rings: Rings) => void;
   pick: (x: number, y: number) => string | null;
+  pickThought: (x: number, y: number) => string | null;
   pickEdge: (x: number, y: number) => Edge | null;
   dispose: () => void;
 };
 
-function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: string, size: (id: string) => number, labels: Map<string, HTMLSpanElement>, hold: { current: boolean }): Stage {
+type Labels = { files: Map<string, HTMLSpanElement>; thoughts: Map<string, HTMLSpanElement> };
+
+function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: string, size: (id: string) => number, labels: Labels, hold: { current: boolean }): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
@@ -123,7 +155,7 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
   controls.target.set(0, 0, 0);
   controls.minDistance = 0.45;
   controls.maxDistance = 8;
-  // A light that turns with the camera, so the faces of a folder read from any side, and nothing glows.
+  // A light that turns with the camera, so the faces of a folder or a ring slice read from any side, and nothing glows.
   scene.add(new THREE.AmbientLight(0xffffff, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(0.4, 0.8, 1);
@@ -132,6 +164,8 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
 
   const disposables: { dispose: () => void }[] = [renderer, controls];
   const keep = <T extends { dispose: () => void }>(x: T) => (disposables.push(x), x);
+
+  // ---- the files
 
   const spin = new THREE.Group();
   scene.add(spin);
@@ -172,41 +206,113 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
   });
   const missing = new Set(graph.nodes.filter((n) => n.missing).map((n) => n.id));
 
+  // ---- the rings of thought
+
+  const slice = keep(new THREE.BoxGeometry(1, 1, 1));
+  const sliceMat = keep(new THREE.MeshLambertMaterial({ flatShading: true }));
+  const arcMat = keep(new THREE.LineBasicMaterial({ color: GOLD, transparent: true, opacity: 0.6, depthWrite: false }));
+  const rings = RING.map((r, i) => {
+    const tilt = new THREE.Group();
+    tilt.rotation.set(r.tilt[0], 0, r.tilt[1]);
+    tilt.visible = false; // until a reasoning is on it
+    const turn = new THREE.Group();
+    tilt.add(turn);
+    scene.add(tilt);
+    return { ...r, i, tilt, turn, angle: i * 2.1, bar: null as THREE.InstancedMesh | null, arcs: null as THREE.LineSegments | null };
+  });
+  /**
+   * A ring's bar, and its thoughts as slices of it: from the first thought to the last, a slice every SLICE radians,
+   * and each thought a slice of its own, taller and in its state's color (running, done, failed). Nothing sits on the
+   * bar; the bar is the reasoning.
+   */
+  const barOf = (radius: number, thoughts: Placed[]) => {
+    const laid: { a: number; t?: Placed }[] = [];
+    thoughts.forEach((t, j) => {
+      laid.push({ a: t.angle, t });
+      const next = thoughts[j + 1];
+      if (!next) return;
+      const fill = Math.max(0, Math.round((next.angle - t.angle) / SLICE) - 1);
+      for (let k = 1; k <= fill; k++) laid.push({ a: t.angle + ((next.angle - t.angle) * k) / (fill + 1) });
+    });
+    const width = Math.min(SLICE, thoughts.length > 1 ? thoughts[1].angle - thoughts[0].angle : SLICE) * radius * 0.8;
+    const bar = new THREE.InstancedMesh(slice, sliceMat, laid.length);
+    laid.forEach(({ a, t }, k) => {
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a - Math.PI / 2);
+      const tall = !t ? 0.012 : t.status === "active" ? 0.075 : 0.05; // a thought stands up out of the bar; a running one more
+      bar.setMatrixAt(k, new THREE.Matrix4().compose(onRing(radius, a), q, new THREE.Vector3(width, tall, t ? 0.034 : 0.026)));
+      bar.setColorAt(k, t ? THOUGHT[t.status] : GOLD);
+    });
+    return bar;
+  };
+  /** Where each thought sits: its ring, and its point in the ring's plane. */
+  let beads = new Map<string, { ring: (typeof rings)[number]; local: THREE.Vector3 }>();
+  let ties: Tie[] = [];
+  let thinking = false;
+  const tieLines = new THREE.LineSegments(new THREE.BufferGeometry(), keep(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false })));
+  tieLines.frustumCulled = false;
+  scene.add(tieLines);
+
   let radius = 0.01;
   for (const p of at.values()) radius = Math.max(radius, Math.hypot(p.x, p.y, p.z));
 
   const world = new THREE.Vector3();
   const projected = new THREE.Vector3();
   const toward = new THREE.Vector3();
-  /** Where a point is on the screen, and how far round it faces you: 1 nearest you, -1 farthest. */
-  const screen = (p: Point) => {
-    world.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld);
+  /** Where a point (in world space) is on the screen, and how far round it faces you: 1 nearest you, -1 farthest. */
+  const screenOf = (w: THREE.Vector3, reachOf: number) => {
     toward.copy(camera.position).normalize();
-    projected.copy(world).project(camera);
-    return {
-      x: ((projected.x + 1) / 2) * mount.clientWidth,
-      y: ((1 - projected.y) / 2) * mount.clientHeight,
-      facing: world.dot(toward) / radius,
-    };
+    projected.copy(w).project(camera);
+    return { x: ((projected.x + 1) / 2) * mount.clientWidth, y: ((1 - projected.y) / 2) * mount.clientHeight, facing: w.dot(toward) / reachOf };
+  };
+  const screen = (p: Point) => screenOf(world.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld), radius);
+  const beadAt = (id: string, out = world) => {
+    const b = beads.get(id);
+    return b ? b.ring.turn.localToWorld(out.copy(b.local)) : null;
   };
   let dimmed = false;
   let near = new Set<string>();
+  const place = (el: HTMLElement, s: { x: number; y: number; facing: number }, below: number, faint: boolean) => {
+    el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${below}px)`;
+    const front = 0.35 + 0.65 * Math.max(0, Math.min(1, (s.facing + 1) / 2));
+    el.style.opacity = String(faint ? front * 0.3 : front);
+    el.style.zIndex = String(Math.round((s.facing + 1) * 100));
+  };
   const render = () => {
-    spin.updateMatrixWorld();
+    scene.updateMatrixWorld();
     renderer.render(scene, camera);
-    for (const [id, el] of labels) {
+    // Every name shows; those round the back are fainter, and the unlit fade further while something is lit.
+    for (const [id, el] of labels.files) {
       const p = at.get(id);
-      if (!p) continue;
-      const s = screen(p);
-      const below = id === root ? 14 : 7;
-      el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${below}px)`;
-      // Every name shows; those round the back are fainter, and the unlit fade further while something is lit.
-      const front = 0.35 + 0.65 * Math.max(0, Math.min(1, (s.facing + 1) / 2));
-      el.style.opacity = String(dimmed && !near.has(id) ? front * 0.3 : front);
-      el.style.zIndex = String(Math.round((s.facing + 1) * 100));
+      if (p) place(el, screen(p), id === root ? 14 : 7, dimmed && !near.has(id));
+    }
+    for (const [id, el] of labels.thoughts) {
+      const w = beadAt(id);
+      if (w) place(el, screenOf(w, OUTER), 8, false);
     }
   };
   controls.addEventListener("change", render);
+
+  /** The lines from each thought to the files it holds: rebuilt every frame, since both turn. */
+  const from = new THREE.Vector3();
+  const file = new THREE.Vector3();
+  const reach = (now: number) => {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const c = new THREE.Color();
+    for (const tie of ties) {
+      const strength = tie.ends === null ? 1 : Math.max(0, Math.min(1, (tie.ends - now) / FADE));
+      const p = at.get(tie.node);
+      if (strength <= 0 || !p || !beadAt(tie.thought, from)) continue;
+      file.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld);
+      pos.push(from.x, from.y, from.z, file.x, file.y, file.z);
+      c.copy(DARK).lerp(tie.ends === null ? HOT : GOLD, strength);
+      col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    }
+    tieLines.geometry.dispose();
+    tieLines.geometry = new THREE.BufferGeometry();
+    tieLines.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    tieLines.geometry.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  };
 
   const fit = () => {
     const [w, h] = [mount.clientWidth, mount.clientHeight];
@@ -214,7 +320,7 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     const half = Math.min(camera.fov / 2, (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180) / Math.PI);
-    const distance = (Math.max(radius, 1) + 0.18) / Math.sin((half * Math.PI) / 180);
+    const distance = (OUTER + 0.1) / Math.sin((half * Math.PI) / 180);
     camera.position.setLength(Math.max(distance, 1.4));
     controls.maxDistance = distance * 2.4;
     controls.update();
@@ -234,7 +340,15 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
     const dt = Math.min(0.08, (now - drawn) / 1000);
     drawn = now;
     if (!reduced && !hold.current) spin.rotation.y += dt * 0.18;
+    // The rings turn while Arcanus thinks, and only then: still rings mean it is not thinking.
+    if (!reduced && thinking)
+      for (const r of rings) {
+        r.angle += dt * r.speed;
+        r.turn.rotation.y = r.angle;
+      }
     controls.update();
+    scene.updateMatrixWorld();
+    reach(Date.now());
     render();
   };
   raf = requestAnimationFrame(loop);
@@ -245,8 +359,10 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
       const p = at.get(id);
       if (!p) return;
       world.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld);
-      if (world.length() < 0.05) camera.position.set(0.55, 0.72, 2.15).setLength(camera.position.length());
-      else camera.position.copy(world).setLength(camera.position.length());
+      // Turn to it, keeping the distance: read it before the camera moves, or facing the root would zoom right in.
+      const distance = camera.position.length();
+      if (world.length() < 0.05) camera.position.set(0.55, 0.72, 2.15).setLength(distance);
+      else camera.position.copy(world).setLength(distance);
       controls.update();
       render();
     },
@@ -270,12 +386,60 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
       litLines.geometry = segments(edges, at);
       render();
     },
+    think(model) {
+      beads = new Map();
+      ties = model.ties;
+      thinking = model.placed.some((p) => p.status === "active");
+      for (const r of rings) {
+        r.bar?.removeFromParent();
+        r.bar?.dispose();
+        r.arcs?.removeFromParent();
+        r.arcs?.geometry.dispose();
+        r.bar = null;
+        r.arcs = null;
+        const mine = model.placed.filter((p) => p.ring === r.i);
+        r.tilt.visible = mine.length > 0; // no reasoning, no ring
+        if (!mine.length) continue;
+        // The bar runs from the first thought to the last: the reasoning's length, no more. Its thoughts are its tall slices.
+        r.bar = barOf(r.radius, mine);
+        r.turn.add(r.bar);
+        for (const p of mine) beads.set(p.id, { ring: r, local: onRing(r.radius, p.angle) });
+        // The bar already joins each thought to the one before it. An edge that skips back further (an aggregate
+        // gathering earlier thoughts, a branch) is the only one drawn: an arc inside the ring, clear of the bar.
+        const index = new Map(mine.map((p, k) => [p.id, k]));
+        const pts: THREE.Vector3[] = [];
+        for (const [a, b] of model.edges) {
+          const [ia, ib] = [index.get(a), index.get(b)];
+          if (ia === undefined || ib === undefined || Math.abs(ib - ia) === 1) continue;
+          const [start, end] = [mine[ia].angle, mine[ib].angle];
+          const steps = Math.max(2, Math.ceil(Math.abs(end - start) / 0.08));
+          // Dipping toward the middle as it goes, so the arc reads as a jump over the thoughts between.
+          const along = (k: number) => onRing(r.radius * (0.93 - 0.05 * Math.sin((Math.PI * k) / steps)), start + ((end - start) * k) / steps);
+          for (let k = 1; k <= steps; k++) pts.push(along(k - 1), along(k));
+        }
+        if (pts.length) {
+          r.arcs = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), arcMat);
+          r.turn.add(r.arcs);
+        }
+      }
+      render();
+    },
     pick(x, y) {
       let best: string | null = null;
       let score = PICK;
       for (const [id, p] of at) {
         const s = screen(p);
         const d = Math.hypot(s.x - x, s.y - y) - s.facing; // of two under the pointer, the one in front
+        if (d < score) [best, score] = [id, d];
+      }
+      return best;
+    },
+    pickThought(x, y) {
+      let best: string | null = null;
+      let score = PICK;
+      for (const id of beads.keys()) {
+        const s = screenOf(beadAt(id)!, OUTER);
+        const d = Math.hypot(s.x - x, s.y - y) - s.facing;
         if (d < score) [best, score] = [id, d];
       }
       return best;
@@ -297,6 +461,11 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
       cancelAnimationFrame(raf);
       resize.disconnect();
       litLines.geometry.dispose();
+      tieLines.geometry.dispose();
+      for (const r of rings) {
+        r.bar?.dispose();
+        r.arcs?.geometry.dispose();
+      }
       for (const d of disposables) d.dispose();
       renderer.domElement.remove();
     },
@@ -304,19 +473,43 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
 }
 
 const SAID: Record<Kind, string> = { folder: "holds", link: "links to", import: "imports", mention: "names" };
+const HITS = 8;
+
+/** The nodes a search finds: a name that starts with it first, then one that holds it, then a path that does. */
+function find(graph: Graph, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const rank = (id: string) => {
+    const n = name(id).toLowerCase();
+    return n.startsWith(q) ? 0 : n.includes(q) ? 1 : id.toLowerCase().includes(q) ? 2 : 3;
+  };
+  return graph.nodes
+    .filter((n) => !n.missing && rank(n.id) < 3)
+    .sort((a, b) => rank(a.id) - rank(b.id) || a.id.length - b.id.length)
+    .slice(0, HITS);
+}
 
 export function NoteGraph({ current }: { current: string }) {
   const version = useStore(workspace, (s) => s.version);
+  const thoughts = useStore(mind, (s) => s.thoughts);
   const [graph, setGraph] = useState<Graph | null>(null);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<string | null>(null);
+  const [hoverThought, setHoverThought] = useState<string | null>(null);
   const [overEdge, setOverEdge] = useState(false);
-  // The edge clicked: its two ends stay lit until another click.
+  // The edge clicked: its two ends stay lit until another click. The node found by the search: lit until then too.
   const [chosen, setChosen] = useState<Edge | null>(null);
+  const [found, setFound] = useState<string | null>(null);
+  // The thought clicked on a ring: the files it used stay lit until another click.
+  const [held, setHeld] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hit, setHit] = useState(0);
   const mount = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const stage = useRef<Stage | null>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
-  const names = useRef(new Map<string, HTMLSpanElement>());
+  const labels = useRef<Labels>({ files: new Map(), thoughts: new Map() });
   const hold = useRef(false);
 
   useEffect(() => {
@@ -327,15 +520,14 @@ export function NoteGraph({ current }: { current: string }) {
 
   const at = useMemo(() => (graph ? coreLayout(graph) : new Map<string, Point>()), [graph]);
   const root = useMemo(() => (graph ? graphRoot(graph) : ""), [graph]);
-  const { clusters, top, degree } = useMemo(() => {
-    const group = graph ? communities(graph) : new Map<string, string>();
-    const count = new Map<string, number>();
-    for (const h of group.values()) count.set(h, (count.get(h) ?? 0) + 1);
-    const big = [...count].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const degree = new Map<string, number>();
-    for (const [a, b] of graph?.edges ?? []) for (const id of [a, b]) degree.set(id, (degree.get(id) ?? 0) + 1);
-    return { clusters: big.length, top: graph ? hubs(graph) : [], degree };
+  const degree = useMemo(() => {
+    const d = new Map<string, number>();
+    for (const [a, b] of graph?.edges ?? []) for (const id of [a, b]) d.set(id, (d.get(id) ?? 0) + 1);
+    return d;
   }, [graph]);
+  // Every tie, however old: the stage lets go of each as its time runs out, so this needs no clock.
+  const rings = useMemo(() => thoughtRings(thoughts, graph ? graph.nodes.map((n) => n.id) : [], 0), [thoughts, graph]);
+  const results = useMemo(() => (graph ? find(graph, query) : []), [graph, query]);
 
   useEffect(() => {
     const el = mount.current;
@@ -344,37 +536,44 @@ export function NoteGraph({ current }: { current: string }) {
     const size = (id: string) => (id === root ? 0.045 : (graph.nodes.find((n) => n.id === id)?.dir ? 0.026 : 0.018) + Math.min(Math.sqrt(degree.get(id) ?? 0) * 0.003, 0.012));
     let built: Stage;
     try {
-      built = build(el, graph, at, root, size, names.current, hold);
+      built = build(el, graph, at, root, size, labels.current, hold);
     } catch (err) {
       setError(`The 3D graph needs WebGL, which this browser could not start. ${errorText(err)}`);
       return;
     }
     stage.current = built;
     setChosen(null);
+    setFound(null);
     return () => {
       built.dispose();
       stage.current = null;
     };
   }, [graph, at, degree, root]);
+  useEffect(() => stage.current?.think(rings), [rings, graph]);
 
   const route = useMemo(() => (graph && !chosen && hover && current && hover !== current ? path(graph, current, hover) : []), [graph, chosen, hover, current]);
-  const lit = chosen ? null : (hover ?? (current || null));
-  // What is lit: a chosen edge's two ends; else the node pointed at (or open), what it connects to, and the way to it.
+  const lit = chosen || held ? null : (hover ?? found ?? (current || null));
+  const used = useMemo(() => (held ? rings.ties.filter((t) => t.thought === held).map((t) => t.node) : []), [held, rings]);
+  // What is lit: a chosen edge's two ends; else the node pointed at, found or open, what it connects to, and the way to it.
   const near = useMemo(() => {
     if (chosen) return new Set([chosen[0], chosen[1]]);
+    if (held) return new Set(used);
     return new Set(graph && lit ? [lit, ...route, ...neighbors(lit, graph), ...graph.edges.filter(([a]) => a === lit).map(([, b]) => b)] : []);
-  }, [graph, chosen, lit, route]);
+  }, [graph, chosen, held, used, lit, route]);
 
   useEffect(() => {
     if (!graph) return;
-    hold.current = !!chosen; // a chosen edge holds still, so it can be read
+    hold.current = !!chosen || !!found || !!held; // what was clicked or found holds still, so it can be read
     const steps = new Set(route.slice(1).map((id, i) => `${route[i]}>${id}`));
-    const edges = chosen ? [chosen] : graph.edges.filter(([a, b]) => a === lit || b === lit || steps.has(`${a}>${b}`) || steps.has(`${b}>${a}`));
+    const edges = chosen ? [chosen] : held ? [] : graph.edges.filter(([a, b]) => a === lit || b === lit || steps.has(`${a}>${b}`) || steps.has(`${b}>${a}`));
     stage.current?.paint(near, edges, current);
-  }, [graph, chosen, lit, near, route, current]);
+  }, [graph, chosen, found, held, lit, near, route, current]);
   useEffect(() => {
     if (current) stage.current?.face(current);
   }, [current, graph]);
+  useEffect(() => {
+    if (searching) field.current?.focus();
+  }, [searching]);
 
   if (error) return <p className="pane-note" role="alert">{error}</p>;
   if (!graph) return <p className="pane-note">Reading the files…</p>;
@@ -387,17 +586,30 @@ export function NoteGraph({ current }: { current: string }) {
     const from = graph.edges.find(([, b]) => b === id)?.[0] ?? "";
     void openNote(node.name, from).catch((err) => setError(errorText(err)));
   };
+  /** Go to a node the search found: the sphere turns to it and lights it. Clicking it then opens it. */
+  const go = (id: string) => {
+    setChosen(null);
+    setFound(id);
+    stage.current?.face(id);
+    setSearching(false);
+    setQuery("");
+  };
   const local = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const folders = graph.nodes.filter((n) => n.dir).length;
   const files = graph.nodes.filter((n) => !n.dir && !n.missing).length;
-  const count = (kind: string, one: string, many = `${one}s`) => {
-    const n = graph.edges.filter(([, , k]) => k === kind).length;
-    return n ? ` · ${n} ${n === 1 ? one : many}` : "";
-  };
   const rootName = root ? name(root) : "Root";
+  const shown = Math.min(RINGS, new Set(rings.placed.map((p) => p.ring)).size);
+  const ringsSaid = shown === 0 ? "no thinking yet" : `${shown} ${shown === 1 ? "ring" : "rings"} of Arcanus's recent thinking round it`;
+  // The thoughts named on their rings: those still running, and the one pointed at.
+  const said = rings.placed.filter((p) => p.status === "active" || p.id === hoverThought || p.id === held);
+  const heldThought = rings.placed.find((p) => p.id === held);
+  const short = (p: Placed) => {
+    const text = `${p.operation.replace("_", " ")} · ${p.content}`;
+    return text.length > 56 ? `${text.slice(0, 55)}…` : text;
+  };
 
   return (
     <div className="note-graph">
@@ -405,8 +617,8 @@ export function NoteGraph({ current }: { current: string }) {
         ref={mount}
         className="note-graph-stage"
         role="img"
-        aria-label={graph.nodes.length ? `A sphere of ${files} files and ${folders} folders around ${rootName}. Drag to turn it.` : "A sphere with its center marked. No files yet."}
-        data-pointing={hover || overEdge ? true : undefined}
+        aria-label={`The Graph Engine: a sphere of ${files} files and ${folders} folders around ${rootName}, and ${ringsSaid}. Drag to turn it.`}
+        data-pointing={hover || hoverThought || overEdge ? true : undefined}
         onPointerDown={(e) => {
           hold.current = true;
           press.current = local(e);
@@ -418,26 +630,32 @@ export function NoteGraph({ current }: { current: string }) {
           }
           const p = local(e);
           const id = stage.current?.pick(p.x, p.y) ?? null;
-          const edge = !id && !!stage.current?.pickEdge(p.x, p.y);
-          hold.current = !!id || edge || !!chosen;
+          const thought = id ? null : (stage.current?.pickThought(p.x, p.y) ?? null);
+          const edge = !id && !thought && !!stage.current?.pickEdge(p.x, p.y);
+          hold.current = !!id || edge || !!chosen || !!found || !!held;
           if (id !== hover) setHover(id);
+          if (thought !== hoverThought) setHoverThought(thought);
           if (edge !== overEdge) setOverEdge(edge);
         }}
         onPointerLeave={() => {
-          hold.current = !!chosen;
+          hold.current = !!chosen || !!found || !!held;
           setHover(null);
+          setHoverThought(null);
           setOverEdge(false);
         }}
         onPointerUp={(e) => {
-          hold.current = !!chosen;
+          hold.current = !!chosen || !!found || !!held;
           const from = press.current;
           press.current = null;
           const p = local(e);
           if (!from || Math.hypot(p.x - from.x, p.y - from.y) > 4) return; // a drag, not a click
-          // A node opens; an edge lights the two it joins; empty space lets go of the edge.
+          // A node opens. A thought lights the files it used; an edge, the two it joins. Empty space lets go of all that.
           const id = stage.current?.pick(p.x, p.y);
           if (id) return open(id);
-          setChosen(stage.current?.pickEdge(p.x, p.y) ?? null);
+          const thought = stage.current?.pickThought(p.x, p.y) ?? null;
+          setHeld(thought);
+          setFound(null);
+          setChosen(thought ? null : (stage.current?.pickEdge(p.x, p.y) ?? null));
         }}
         onDoubleClick={() => current && stage.current?.face(current)}
       />
@@ -447,8 +665,8 @@ export function NoteGraph({ current }: { current: string }) {
             <span
               key={n.id}
               ref={(el) => {
-                if (el) names.current.set(n.id, el);
-                else names.current.delete(n.id);
+                if (el) labels.current.files.set(n.id, el);
+                else labels.current.files.delete(n.id);
               }}
               data-dir={n.dir || undefined}
               data-near={near.has(n.id) || undefined}
@@ -459,20 +677,93 @@ export function NoteGraph({ current }: { current: string }) {
             </span>
           ) : null,
         )}
+        {said.map((p) => (
+          <span
+            key={`thought:${p.id}`}
+            ref={(el) => {
+              if (el) labels.current.thoughts.set(p.id, el);
+              else labels.current.thoughts.delete(p.id);
+            }}
+            data-thought={p.status}
+          >
+            {short(p)}
+          </span>
+        ))}
       </div>
-      <p className="note-graph-sum">
-        {graph.nodes.length ? (
-          <>
-            {rootName} at the center · {folders} folders · {files} files{count("link", "link")}{count("import", "import")}{count("mention", "mention")}
-            {clusters ? ` · ${clusters} ${clusters === 1 ? "cluster" : "clusters"}` : ""}
-            {top.length ? <><br />Hubs: {top.map(name).join(", ")}</> : null}
-            {chosen ? <><br />{name(chosen[0])} {SAID[chosen[2]]} {name(chosen[1])} · click empty space to let go</> : null}
-            {route.length > 2 ? <><br />{route.map(name).join(" → ")}</> : null}
-          </>
-        ) : (
-          "The center is here. No files yet."
-        )}
-      </p>
+      <div className="graph-search">
+        <button
+          type="button"
+          className="icon-btn graph-search-btn"
+          aria-label="Find a file or folder"
+          title="Find a file or folder"
+          aria-expanded={searching}
+          onClick={() => {
+            setSearching(!searching);
+            setQuery("");
+          }}
+        >
+          <Search size={15} />
+        </button>
+        {searching ? (
+          <div className="graph-search-box">
+            <input
+              ref={field}
+              type="search"
+              role="combobox"
+              aria-label="Find a file or folder"
+              aria-expanded={results.length > 0}
+              aria-controls="graph-search-hits"
+              aria-activedescendant={results[hit] ? `graph-hit-${hit}` : undefined}
+              placeholder="Find a file or folder"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHit(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") return setSearching(false);
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  if (results.length) setHit((hit + (e.key === "ArrowDown" ? 1 : results.length - 1)) % results.length);
+                }
+                if (e.key === "Enter" && results[hit]) go(results[hit].id);
+              }}
+            />
+            {results.length ? (
+              <ul id="graph-search-hits" role="listbox" aria-label="Files and folders found">
+                {results.map((n, i) => (
+                  <li
+                    key={n.id}
+                    id={`graph-hit-${i}`}
+                    role="option"
+                    aria-selected={i === hit}
+                    onPointerDown={(e) => {
+                      e.preventDefault(); // keep the field's focus
+                      go(n.id);
+                    }}
+                    onPointerEnter={() => setHit(i)}
+                  >
+                    {n.dir ? <Folder size={13} aria-hidden /> : <FileText size={13} aria-hidden />}
+                    <span className="graph-hit-name">{name(n.id)}</span>
+                    <span className="graph-hit-path">{n.id.split("/").slice(0, -1).join("/")}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : query.trim() ? (
+              <p className="graph-search-none">No file or folder called that.</p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {chosen ? (
+        <p className="graph-note">
+          {name(chosen[0])} {SAID[chosen[2]]} {name(chosen[1])}
+        </p>
+      ) : heldThought ? (
+        <p className="graph-note">
+          {short(heldThought)} · {used.length ? `used ${used.map(name).join(", ")}` : "used no files"}
+        </p>
+      ) : null}
       <ul className="note-graph-keys" aria-label="Files and folders in the graph">
         {graph.nodes.map((n) => (
           <li key={n.id}>
@@ -494,7 +785,7 @@ export function NoteGraph({ current }: { current: string }) {
   );
 }
 
-/** The knowledge graph artifact. The file open in the editor, if any, is the one lit. */
+/** The Graph Engine artifact. The file open in the editor, if any, is the one lit. */
 export function KnowledgeGraph() {
   const current = useStore(ide, (s) => s.active);
   return <NoteGraph current={current} />;

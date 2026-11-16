@@ -36,7 +36,7 @@ export function AppNav() {
         type="button"
         className="app-nav-btn"
         aria-label="Artifacts"
-        title="Artifacts: the Graph of Thought, the knowledge graph, the search engine, the world map and AR"
+        title="Artifacts: the Graph of Thought, the Graph Engine, the search engine, the world map and AR"
         aria-expanded={isOpen("artifacts")}
         data-live={thinking || undefined}
         onClick={() => togglePane("artifacts")}
@@ -204,8 +204,8 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
       <p>Arcanus is a local assistant created by Gianne Bacay. It answers in this browser, speaks the reply, and the sphere moves with the voice.</p>
       <ul>
         <li>Hippocampus decides what a message needs.</li>
-        <li>The Graph of Thought shows what Arcanus is thinking and doing, live. It is one of its artifacts, beside the knowledge graph, the search engine, the world map and AR.</li>
-        <li>The knowledge graph is a sphere of your folders and files, the root at the center, in the same orange traces as the orb.</li>
+        <li>The Graph of Thought shows what Arcanus is thinking and doing, live. It is one of its artifacts, beside the Graph Engine, the search engine, the world map and AR.</li>
+        <li>The Graph Engine is a sphere of your folders and files, the root at the center, with Arcanus's Graph of Thought turning on rings around it, reaching for the files it reads as it thinks.</li>
         <li>SmolLM2 writes the reply on this device.</li>
         <li>Paradee speaks it. The sphere reacts to that audio.</li>
         <li>Messages stay here. Models download once and are cached.</li>

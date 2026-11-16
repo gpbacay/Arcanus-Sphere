@@ -99,12 +99,12 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
     return { step: step("Made an artifact", [path]), reply: `Made the ${c.name} artifact and opened it. Say "edit the ${c.name} artifact" to write its code.` };
   }
   const a = matchArtifact(c.name, all);
-  if (!a && c.name.toLowerCase() === "knowledge graph") {
+  if (!a && /^(?:graph engine|knowledge graph)$/i.test(c.name)) {
     if (c.kind === "open" || c.kind === "enable") {
       openArtifact("knowledge-graph");
-      return { step: step("Opened an artifact", ["Knowledge graph"]), reply: "Opened the knowledge graph." };
+      return { step: step("Opened an artifact", ["Graph Engine"]), reply: "Opened the Graph Engine." };
     }
-    return { step: step("Built in", ["Knowledge graph"]), reply: "The knowledge graph is built into Arcanus, beside the other artifacts. It has no file to edit or remove." };
+    return { step: step("Built in", ["Graph Engine"]), reply: "The Graph Engine is built into Arcanus, beside the other artifacts. It has no file to edit or remove." };
   }
   if (!a) return { step: step("Looked through my artifacts", on), reply: `I have no artifact called ${c.name}. ${listed}` };
   const mine = !BUILT_IN_ARTIFACTS.includes(a.name);
