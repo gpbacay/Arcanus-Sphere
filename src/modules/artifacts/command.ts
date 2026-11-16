@@ -16,6 +16,7 @@ const KNOWN: Record<string, string> = {
   "search engine": "search-engine.html",
   "world map": "world-map.html",
   map: "world-map.html",
+  "knowledge graph": "knowledge-graph",
 };
 
 const VERBS: [RegExp, ArtifactCommand["kind"]][] = [

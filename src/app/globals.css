@@ -3162,7 +3162,7 @@ button.md-wiki:hover {
   color: var(--accent-hot);
 }
 
-/* The knowledge graph: a 3D globe (NoteGraph.tsx draws it in WebGL), its name labels over it, and its summary. */
+/* The knowledge graph: a sphere around the root (NoteGraph.tsx draws it in WebGL), its name labels, and its summary. */
 .note-graph {
   position: relative;
   display: flex;
@@ -3175,6 +3175,7 @@ button.md-wiki:hover {
   cursor: grab;
   touch-action: none;
   user-select: none;
+  background: radial-gradient(ellipse at 50% 48%, rgba(255, 140, 40, 0.1), transparent 46%);
 }
 .note-graph-stage:active {
   cursor: grabbing;
@@ -3193,10 +3194,11 @@ button.md-wiki:hover {
   left: 10px;
   margin: 0;
   font-size: 11.5px;
-  color: var(--text-faint);
+  color: #f0c49a;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
   pointer-events: none;
 }
-/* Names on the globe: placed by the 3D view as it turns, faded as they go round the far side. */
+/* Names on the sphere: placed by the 3D view as it turns, faded as they pass behind the center. */
 .note-graph-labels {
   position: absolute;
   inset: 0;
@@ -3209,17 +3211,18 @@ button.md-wiki:hover {
   left: 0;
   opacity: 0;
   font-size: 11.5px;
-  color: var(--text-muted);
+  color: #ffb25a;
   white-space: nowrap;
-  text-shadow: 0 0 3px var(--bg-root), 0 0 6px var(--bg-root);
+  text-shadow: 0 0 8px rgba(80, 28, 0, 0.95), 0 0 2px #140a04;
 }
 .note-graph-labels span[data-near] {
-  color: var(--text);
+  color: #ffd7a1;
 }
-.note-graph-labels span[data-current] {
-  color: var(--accent-hot);
+.note-graph-labels span[data-current],
+.note-graph-labels span[data-root] {
+  color: #fff1c9;
 }
-/* The keyboard's way into the globe: out of sight, but focusable and read aloud. */
+/* The keyboard's way into the sphere: out of sight, but focusable and read aloud. */
 .note-graph-keys {
   position: absolute;
   width: 1px;

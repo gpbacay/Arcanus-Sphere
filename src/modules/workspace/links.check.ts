@@ -1,6 +1,6 @@
 // Run: node src/modules/workspace/links.check.ts
 import assert from "node:assert/strict";
-import { arc, communities, describe, fileGraph, hubs, linkGraph, neighbors, path, plainLinks, resolve, sphereLayout, wikiLinks } from "./links.ts";
+import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, linkGraph, neighbors, path, plainLinks, resolve, sphereLayout, wikiLinks } from "./links.ts";
 
 assert.deepEqual(wikiLinks("See [[Plan]], [[ideas/Sky#Blue|the sky]] and [[Plan]] again."), ["Plan", "ideas/Sky"]);
 assert.deepEqual(wikiLinks("`[[not]]`\n```\n[[nor]]\n```\n<!-- see [[self]] -->"), ["self"]); // code isn't linked; a comment is
@@ -31,6 +31,19 @@ assert.ok(tree.edges.some(([a, b]) => a === ".arcanus/memory" && b === ".arcanus
 assert.ok(tree.edges.some(([a, b]) => a === ".arcanus" && b === ".arcanus/self.md"));
 assert.ok(tree.edges.some(([a, b]) => a === ".arcanus/memory/plan.md" && b === ".arcanus/self.md")); // a [[link]], not a folder
 assert.equal(tree.nodes.find((n) => n.id === ".arcanus/source")?.dir, true);
+const laid = coreLayout(tree);
+const rad = (id: string) => {
+  const p = laid.get(id)!;
+  return Math.hypot(p.x, p.y, p.z);
+};
+assert.equal(graphRoot(tree), ".arcanus");
+assert.deepEqual(laid.get(".arcanus"), { x: 0, y: 0, z: 0 }); // the root folder is the center
+assert.equal(laid.size, tree.nodes.length);
+assert.ok(rad(".arcanus/memory/plan.md") > rad(".arcanus/memory")); // a file sits further out than the folder that holds it
+assert.ok([...laid.values()].every((p) => Math.hypot(p.x, p.y, p.z) <= 1 + 1e-9)); // inside the ball, not pasted on a globe
+assert.deepEqual(coreLayout(tree), laid);
+assert.equal(graphRoot(g), "a.md"); // a missing note is not the center
+assert.deepEqual(coreLayout(g).get("a.md"), { x: 0, y: 0, z: 0 });
 
 const at = sphereLayout(g);
 const d = (p: string, q: string) => Math.hypot(at.get(p)!.x - at.get(q)!.x, at.get(p)!.y - at.get(q)!.y, at.get(p)!.z - at.get(q)!.z);

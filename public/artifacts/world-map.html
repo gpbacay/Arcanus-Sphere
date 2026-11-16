@@ -8,7 +8,9 @@
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at } | null, status, error, prompting, place }
-    arcanus.on("trip", (t) => …)   t.current: { from, to, line, label } or null. The way Arcanus drew, from you to a place.
+    arcanus.on("trip", (t) => …)   t.current: { kind, from, to, line, steps, label } or null. What Arcanus last showed:
+                                   kind "road": the router's way, and its turns in steps ([{ text, km }]);
+                                   "straight": the great circle where no road goes; "place": a place pinned, no line.
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
     arcanus.call("lib", "maplibre")       MapLibre's code, its worker and its stylesheet, as text
     arcanus.call("fetch", url)            a map tile from the tile servers, or /geo/countries.json, as bytes
@@ -17,7 +19,7 @@
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
 <title>World map</title>
-<meta name="description" content="This device on the map, and the way between places, on streets or satellite." />
+<meta name="description" content="This device on the map, places anywhere in the world, and the way between them turn by turn, on streets or satellite." />
 <style>
   * {
     box-sizing: border-box;
@@ -121,6 +123,50 @@
     background: #e8c56a;
     box-shadow: 0 0 12px #e8c56a;
   }
+  /* The start of a way that doesn't start at you. */
+  .origin {
+    width: 12px;
+    height: 12px;
+    border: 2px solid #e8c56a;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  /* —— The turns, every one, from the router —— */
+  .steps {
+    position: absolute;
+    z-index: 3;
+    top: 10px;
+    left: 10px;
+    width: min(340px, calc(100% - 70px));
+    border: 1px solid var(--line-strong);
+    background: rgba(2, 6, 12, 0.84);
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .steps summary {
+    padding: 7px 10px;
+    color: #e8c56a;
+    cursor: pointer;
+  }
+  .steps ol {
+    max-height: 42vh;
+    margin: 0;
+    padding: 2px 10px 8px 32px;
+    overflow: auto;
+  }
+  .steps li {
+    padding: 3px 0;
+    line-height: 1.35;
+  }
+  .steps li::marker {
+    color: var(--text-faint);
+  }
+  .steps .km {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
 
   /* —— The layers menu: a popover over the map, above its button —— */
   .menu {
@@ -190,6 +236,10 @@
 <p class="map-read" id="state" hidden></p>
 <p class="map-read" id="place" hidden></p>
 <p class="map-read way" id="way" hidden></p>
+<details class="steps" id="steps" hidden>
+  <summary id="steps-head"></summary>
+  <ol id="steps-list"></ol>
+</details>
 <p class="map-read" id="offline" hidden>Offline · places you viewed before still show</p>
 <button type="button" class="icon-btn" id="locate" data-icon="locate-fixed"></button>
 <button type="button" class="icon-btn" id="layers" popovertarget="layers-menu" aria-label="Map layers" title="Map layers" data-icon="layers"></button>
@@ -262,31 +312,61 @@
   let maplibregl = null;
   let me = null;
   let dest = null;
+  let origin = null;
   let way = null; // the way Arcanus drew, kept until the map itself is ready
   let g = { fix: null, status: "off" }; // the last position Arcanus sent
   let view = "map";
   let follow = true; // keep the dot centred until you pan away
   let locating = false;
 
-  /** The line from where you are to the place, and a dot at the end. An empty way clears both. */
+  const km = (n) => (n < 1 ? `${Math.max(1, Math.round(n * 1000))} m` : n < 10 ? `${Math.round(n * 10) / 10} km` : `${Math.round(n).toLocaleString("en-US")} km`);
+  const pin = (cls, at) => {
+    const el = document.createElement("div");
+    el.className = cls;
+    return new maplibregl.Marker({ element: el }).setLngLat([at.lon, at.lat]).addTo(map);
+  };
+
+  /** Every turn of a road way, as the router gave it. Hidden for a place or a straight line. */
+  function showSteps(steps) {
+    $("steps").hidden = !steps || !steps.length;
+    if ($("steps").hidden) return;
+    $("steps-head").textContent = `Directions · ${steps.length} steps`;
+    $("steps-list").replaceChildren(
+      ...steps.map((s) => {
+        const li = document.createElement("li");
+        li.textContent = s.text;
+        if (s.km > 0) {
+          const d = document.createElement("span");
+          d.className = "km";
+          d.textContent = `then ${km(s.km)}`;
+          li.append(d);
+        }
+        return li;
+      }),
+    );
+  }
+
+  /** What Arcanus last showed: a road with its turns, a great circle where no road goes (dashed), or a place pinned. Null clears it. */
   function showWay(current) {
     if (!map || !map.getSource("trip")) return;
+    const kind = (current && current.kind) || "road";
     const line = current && current.line && current.line.length > 1 ? current.line : [];
     map.getSource("trip").setData(line.length ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } } : { type: "FeatureCollection", features: [] });
-    if (dest) {
-      dest.remove();
-      dest = null;
-    }
-    $("way").hidden = !line.length;
-    $("place").hidden = $("state").hidden = line.length > 0;
-    if (!line.length || !current.to) return;
+    map.setPaintProperty("way-line", "line-dasharray", kind === "straight" ? [2, 2] : [1, 0]);
+    for (const marker of [dest, origin]) marker?.remove();
+    dest = origin = null;
+    const shown = !!current && !!current.to && (line.length > 0 || kind === "place");
+    $("way").hidden = !shown;
+    $("place").hidden = $("state").hidden = shown;
+    showSteps(shown && kind === "road" ? current.steps : null);
+    if (!shown) return;
     $("way").textContent = current.label || "";
-    const pin = document.createElement("div");
-    pin.className = "dest";
-    dest = new maplibregl.Marker({ element: pin }).setLngLat([current.to.lon, current.to.lat]).addTo(map);
+    dest = pin("dest", current.to);
+    if (current.from && current.from.name !== "you") origin = pin("origin", current.from);
     follow = false;
+    if (kind === "place") return map.flyTo({ center: [current.to.lon, current.to.lat], zoom: 9, duration: 1200 });
     const bounds = line.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(line[0], line[0]));
-    map.fitBounds(bounds, { padding: { top: 36, bottom: 56, left: 28, right: 48 }, duration: 800, maxZoom: 15 });
+    map.fitBounds(bounds, { padding: { top: $("steps").hidden ? 36 : 60, bottom: 56, left: 28, right: 48 }, duration: 800, maxZoom: 15 });
   }
 
   function draw() {

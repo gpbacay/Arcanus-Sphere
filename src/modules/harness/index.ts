@@ -511,7 +511,7 @@ export function deskSections(open: DeskFile[], artifact: DeskArtifact | null): S
 const DEICTIC =
   /\b(?:this|that|current|open|active|showing)\s+(?:file|files|tab|tabs|artifact|artifacts|page|code)\b|\b(?:file|files|tab|tabs|artifact|artifacts|page|code)\s+(?:(?:i|you|we) have\s+)?(?:open|running|showing)\b|\bwhat(?:'s| is| are) (?:open|running|showing)\b|\b(?:in )?the editor\b|\b(?:your|my|arcanus'?s?) (?:own\s+)?files?\b|\brunning artifacts?\b|\b(?:this|the) artifacts?\b/i;
 const FILEISH = /\b(?:file|files|artifact|artifacts|editor|code|tab|tabs|open|running)\b/i;
-const NOT_A_FILE = new Set(["", "editor", "ar"]);
+const NOT_A_FILE = new Set(["", "editor", "ar", "knowledge-graph"]);
 
 function deskNeedles(path: string): string[] {
   const base = (path.split("/").pop() ?? "").toLowerCase();

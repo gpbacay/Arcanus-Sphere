@@ -3,7 +3,8 @@
 // The composition root: the only place that knows every module. Modules talk through their public APIs
 // (src/modules/<name>/index.ts); to add an engine, append it to ENGINES and it gets a line in the chat's boot log.
 // Moonshine (speech to text) is not in this boot: it loads when the mic opens, on the CPU, so it never shares SmolLM2's GPU.
-import { View } from "lucide-react";
+import { View, Waypoints } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Gate } from "@/modules/account";
 import { Artifacts, type ArtifactPage } from "@/modules/artifacts";
@@ -27,9 +28,16 @@ import { bootInTurn, useStore } from "@/shared/store";
 const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
 
 // The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the Graph of Thought, the search
-// engine, the world map). AR is app code: the camera can't work in a sealed frame. To add a page, append it here: it
-// gets a tab in the Artifacts pane, and openArtifact(id) shows it.
-const PAGES: ArtifactPage[] = [{ id: "ar", label: "View in AR", icon: View, view: <ArLink /> }];
+// engine, the world map). The knowledge graph and AR are app code: the graph is a WebGL scene of the open files, and
+// the camera can't work in a sealed frame. To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
+const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").then((m) => m.KnowledgeGraph), {
+  ssr: false,
+  loading: () => <p className="pane-note">Opening the knowledge graph…</p>,
+});
+const PAGES: ArtifactPage[] = [
+  { id: "knowledge-graph", label: "Knowledge graph", icon: Waypoints, view: <KnowledgeGraph /> },
+  { id: "ar", label: "View in AR", icon: View, view: <ArLink /> },
+];
 
 export default function Page() {
   useEffect(() => {

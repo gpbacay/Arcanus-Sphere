@@ -26,9 +26,8 @@ export const ide = new Store({
   /** The tab shown in the right group, and the group a file opened from the explorer or the chat goes into. */
   activeRight: "",
   focus: 0 as Group,
-  /** The panes beside the files (the knowledge graph) and beside the terminal (git's changes and its graph), open to start.
-   *  graphAt: how many left-group files sit to the left of the knowledge graph. */
-  graphOpen: true,
+  /** Git's changes and its graph, open to start. graphOpen stays closed: the knowledge graph is an artifact, not an editor tab. */
+  graphOpen: false,
   graphAt: 0,
   changesOpen: true,
   gitGraphOpen: true,

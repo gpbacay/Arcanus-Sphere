@@ -6,24 +6,29 @@
 // fix is kept per account so a later visit still knows it, and places are named from public/geo/places.json.
 import { scopedKey } from "@/modules/account";
 import { Store } from "@/shared/store";
-import { closestCalled, distanceKm, nearest, steady, wayReply, whereLine, type Fix, type Near, type Place, type TripAsk } from "./geo";
+import { closestCalled, distanceKm, greatCircle, nearest, placeLabel, placeLine, steady, wayReply, whereLine, type Direction, type Fix, type Mode, type Near, type Place, type TripAsk } from "./geo";
 
 export { coordinates, placeName, type Fix, type Near } from "./geo";
 
 /** The world map's tab: its file in .arcanus/artifacts/. */
 export const MAP = "world-map.html";
 
-/** The way last drawn on the world map. The bridge sends `current` to the map; the chat reads `reply` as context. */
+/**
+ * What the world map shows, last asked. The bridge sends `current` to the map; the chat reads `reply` as context.
+ * `kind`: road, the router's way with its turns in `steps` · straight, a great circle where no road goes · place, a pin only.
+ */
 export type MapWay = {
-  from: { name: string; lat: number; lon: number };
+  kind: "road" | "straight" | "place";
+  from: { name: string; lat: number; lon: number } | null;
   to: { name: string; lat: number; lon: number };
   line: [number, number][];
+  steps?: Direction[];
   label: string;
   reply: string;
 };
 export const trip = new Store<{ current: MapWay | null }>({ current: null });
 /** One line for the reply's context while the world map is the artifact on screen. */
-export const mapContext = () => (trip.state.current ? `Way drawn on the world map: ${trip.state.current.reply}` : "");
+export const mapContext = () => (trip.state.current ? `On the world map: ${trip.state.current.reply}` : "");
 
 /** off: not asked yet · asking: waiting for the first fix · live: fixes coming in · denied / unavailable: no fix. */
 export type GpsStatus = "off" | "asking" | "live" | "denied" | "unavailable";
@@ -164,27 +169,43 @@ export function noFixReason() {
   return "I couldn't get a position from this device in time. Try again in a moment.";
 }
 
-type Found = { name: string; detail: string; lat: number; lon: number; others: number; line?: [number, number][] | null; km?: number | null; minutes?: number | null; road?: boolean };
+type At = { lat: number; lon: number };
+/** A place, and when a road was asked for the router's way to it. `why`: why there is no road, when there isn't. */
+type Found = {
+  name: string;
+  detail: string;
+  lat: number;
+  lon: number;
+  also?: string[];
+  line?: [number, number][];
+  km?: number;
+  minutes?: number;
+  steps?: Direction[];
+  ferry?: boolean;
+  road?: boolean;
+  why?: string;
+};
 
 const named = (place: Place) => [place[1] !== place[0] ? place[1] : "", place[2]].filter(Boolean).join(", ");
 
-/** A place from the cities shipped with Arcanus, the one closest to a position. Straight line, no roads. */
-async function localFound(query: string, at: { lat: number; lon: number }, route: boolean): Promise<Found | null> {
+/** A place from the cities shipped with Arcanus: the one closest to `at`, else the biggest of that name. No roads offline. */
+async function localFound(query: string, at: At | null): Promise<Found | null> {
   const all = await loadPlaces().catch(() => [] as Place[]);
-  const hit = closestCalled(all, query, at.lat, at.lon);
+  const hit = closestCalled(all, query, at?.lat, at?.lon);
   if (!hit) return null;
   const [, , , lat, lon] = hit.place;
-  return { name: hit.place[0], detail: named(hit.place), lat, lon, others: hit.others, line: route ? [[at.lon, at.lat], [lon, lat]] : null, km: route ? distanceKm(at.lat, at.lon, lat, lon) : null, minutes: null, road: false };
+  return { name: hit.place[0], detail: named(hit.place), lat, lon, road: false, why: "I can't read the roads offline" };
 }
 
 /**
- * The place, and when `route` the road from `at` to it. Online, /api/way searches near `at` and picks the closest
- * match (Toril in Davao, not a Toril on another continent). Offline, the cities Arcanus ships.
+ * The place a name means, and when `route` the router's way from `at` to it. Online, /api/way: a place with that very
+ * name close to `at`, else the best known in the world (geo choosePlace). Offline, the cities Arcanus ships.
+ * `at` null: no start to measure from or search around, only the world.
  */
-async function resolvePlace(query: string, at: { lat: number; lon: number }, route: boolean, mode: TripAsk["mode"]): Promise<Found | null> {
+async function resolvePlace(query: string, at: At | null, route: boolean, mode: Mode): Promise<Found | null> {
   if (navigator.onLine) {
     try {
-      const params = new URLSearchParams({ q: query, lat: String(at.lat), lon: String(at.lon), profile: mode, ...(route ? {} : { route: "0" }) });
+      const params = new URLSearchParams({ q: query, profile: mode, ...(at ? { lat: String(at.lat), lon: String(at.lon) } : {}), ...(route ? {} : { route: "0" }) });
       const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
       if (res.ok) return (await res.json()) as Found;
       if (res.status === 404) return null;
@@ -192,43 +213,79 @@ async function resolvePlace(query: string, at: { lat: number; lon: number }, rou
       /* the cities below */
     }
   }
-  return localFound(query, at, route);
+  return localFound(query, at);
 }
 
-/** "Toril, Davao City", not the region and the country after it. */
-const shortPlace = (name: string, detail: string) => {
-  const city = detail.split(",")[0]?.trim() ?? "";
-  return city && city.toLowerCase() !== name.toLowerCase() ? `${name}, ${city}` : name;
-};
+/** Near the start, the town and its city say which ("Toril, Davao City"); far off, the region and country do. */
+const FAR_KM = 300;
+const labelOf = (found: Found, at: At | null) => placeLabel(found, !at || distanceKm(at.lat, at.lon, found.lat, found.lon) > FAR_KM);
 
 /**
- * Open the way `ask` describes: this device to a place, or one place to another. Draws the road on the world map
- * and returns only the part that was asked. No road geometry, no line: a straight line is not the way.
+ * Open the way `ask` describes: this device to a place, or one place to another anywhere in the world. Draws the
+ * router's way and its turns on the world map, and returns only the part that was asked. Where no road goes (an
+ * ocean between, or offline) it draws the great circle and says the straight-line distance as one, with no time.
  */
 export async function showWay(ask: TripAsk): Promise<string> {
-  const fix = await locate();
-  if (!fix) return noFixReason();
-  let from = { name: "you", lat: fix.lat, lon: fix.lon };
+  // From you, your position is needed; from a named place, it only helps find that place.
+  const fix = ask.from ? gps.state.fix : await locate();
+  if (!ask.from && !fix) return noFixReason();
+  let from = { name: "you", lat: fix?.lat ?? 0, lon: fix?.lon ?? 0 };
+  let start: At | null = fix;
   if (ask.from) {
     const origin = await resolvePlace(ask.from, fix, false, ask.mode);
     if (!origin) {
       trip.set({ current: null });
-      return `I couldn't find ${ask.from} near you.`;
+      return `I couldn't find a place called ${ask.from}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
     }
-    from = { name: shortPlace(origin.name, origin.detail), lat: origin.lat, lon: origin.lon };
+    from = { name: labelOf(origin, fix), lat: origin.lat, lon: origin.lon };
+    start = from;
   }
-  const dest = await resolvePlace(ask.to, from, true, ask.mode);
+  const dest = await resolvePlace(ask.to, start, true, ask.mode);
   if (!dest) {
     trip.set({ current: null });
-    return `I couldn't find ${ask.to} near you${navigator.onLine ? "" : ", and the cities I keep offline don't have it"}.`;
+    return `I couldn't find a place called ${ask.to}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
   }
-  const to = shortPlace(dest.name, dest.detail);
-  if (!dest.road || dest.minutes == null || !dest.line || dest.line.length < 2) {
-    trip.set({ current: null });
-    return `I couldn't read the roads to ${to}.`;
-  }
-  const said = wayReply({ to, from: from.name, km: dest.km ?? distanceKm(from.lat, from.lon, dest.lat, dest.lon), minutes: dest.minutes, mode: ask.mode, part: ask.part });
-  trip.set({ current: { from, to: { name: to, lat: dest.lat, lon: dest.lon }, line: dest.line, label: said.label, reply: said.reply } });
+  const to = labelOf(dest, start);
+  const straight = distanceKm(from.lat, from.lon, dest.lat, dest.lon);
+  const road = !!dest.road && dest.minutes != null && dest.km != null && !!dest.line && dest.line.length > 1;
+  const said = wayReply({
+    to,
+    from: from.name,
+    straight,
+    km: road ? dest.km : null,
+    minutes: road ? dest.minutes : null,
+    mode: ask.mode,
+    part: ask.part,
+    ferry: dest.ferry,
+    steps: dest.steps,
+    why: dest.why,
+    also: dest.also,
+  });
+  trip.set({
+    current: {
+      kind: road ? "road" : "straight",
+      from,
+      to: { name: to, lat: dest.lat, lon: dest.lon },
+      line: road ? dest.line! : greatCircle(from, dest),
+      steps: road ? dest.steps : undefined,
+      label: said.label,
+      reply: said.reply,
+    },
+  });
   return said.reply;
 }
 
+/**
+ * Where a place in the world is: its region, country and coordinates, and how far it is from you when your position
+ * is known (it isn't waited for: the question is about the place). Pins it on the world map. Null when no place has
+ * that name, so the question goes to the chat instead.
+ */
+export async function showPlace(name: string): Promise<string | null> {
+  const fix = gps.state.fix;
+  const found = await resolvePlace(name, fix, false, "driving");
+  if (!found) return null;
+  const km = fix ? distanceKm(fix.lat, fix.lon, found.lat, found.lon) : null;
+  const reply = placeLine({ ...found, km, also: found.also });
+  trip.set({ current: { kind: "place", from: null, to: { name: labelOf(found, null), lat: found.lat, lon: found.lon }, line: [], label: reply, reply } });
+  return reply;
+}

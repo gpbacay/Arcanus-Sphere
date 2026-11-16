@@ -3,7 +3,7 @@
 // [[note#heading]], [[note|shown as]]) and with markdown's [text](path); code imports other code; a note that names
 // another without linking it is an inferred mention. Over those edges: clusters (communities), the hubs most edges run
 // through, and the shortest path between two files. Pure data, no React, so links.check.ts runs it in Node. notes.ts
-// reads the files; NoteGraph.tsx draws what this works out; a reply reads describe() for the file in front.
+// reads the files; NoteGraph.tsx draws coreLayout (a sphere around the root); a reply reads describe() for the file in front.
 
 export type Note = { path: string; text: string };
 /** A file or folder, or a link's target no file answers yet (`missing`: clicking it makes the file). `dir`: a folder. */
@@ -294,6 +294,145 @@ export function describe(id: string, g: Graph, most = 12): string {
 }
 
 export type Point = { x: number; y: number; z: number };
+
+const PHI = Math.PI * (3 - Math.sqrt(5));
+
+const unit = (x: number, y: number, z: number): Point => {
+  const l = Math.hypot(x, y, z) || 1;
+  return { x: x / l, y: y / l, z: z / l };
+};
+
+/** Two axes perpendicular to `d`, so a child can sit in a cone around its parent. */
+function frame(d: Point): [Point, Point] {
+  const up = Math.abs(d.y) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+  const bx = unit(up.y * d.z - up.z * d.y, up.z * d.x - up.x * d.z, up.x * d.y - up.y * d.x);
+  const by = unit(d.y * bx.z - d.z * bx.y, d.z * bx.x - d.x * bx.z, d.x * bx.y - d.y * bx.x);
+  return [bx, by];
+}
+
+/** Even directions over a whole sphere. `n` of 1 points forward. */
+function fib(i: number, n: number): Point {
+  if (n <= 1) return { x: 0, y: 0, z: 1 };
+  const y = 1 - (2 * (i + 0.5)) / n;
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const t = PHI * i;
+  return { x: Math.cos(t) * r, y, z: Math.sin(t) * r };
+}
+
+/** Direction `i` of `n`, inside a cone of `cone` radians around `d`. */
+function coneDir(d: Point, i: number, n: number, cone: number): Point {
+  const polar = n <= 1 ? 0 : cone * Math.sqrt((i + 0.5) / n);
+  const az = PHI * i;
+  const lx = Math.sin(polar) * Math.cos(az);
+  const ly = Math.sin(polar) * Math.sin(az);
+  const lz = Math.cos(polar);
+  const [bx, by] = frame(d);
+  return unit(bx.x * lx + by.x * ly + d.x * lz, bx.y * lx + by.y * ly + d.y * lz, bx.z * lx + by.z * ly + d.z * lz);
+}
+
+function hashAngle(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (((h >>> 0) % 10000) / 10000) * Math.PI * 2;
+}
+
+/**
+ * The folder the sphere turns around. The unparented directory nearest the top of the tree.
+ * A graph with no folders uses the first real file, so a missing note is never the center.
+ */
+export function graphRoot(g: Graph): string {
+  const child = new Set(g.edges.filter(([, , k]) => k === "folder").map(([, b]) => b));
+  const loose = g.nodes.filter((n) => !child.has(n.id));
+  const before = (a: Node, b: Node) => {
+    if (!!a.dir !== !!b.dir) return a.dir ? -1 : 1;
+    const am = a.missing || a.id.startsWith("?") ? 1 : 0;
+    const bm = b.missing || b.id.startsWith("?") ? 1 : 0;
+    if (am !== bm) return am - bm;
+    const as = a.id.split("/").length - b.id.split("/").length;
+    if (as) return as;
+    if (a.id.length !== b.id.length) return a.id.length - b.id.length;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+  loose.sort(before);
+  return loose[0]?.id ?? "";
+}
+
+/**
+ * Where each node sits: the root at the origin, each folder's children further out along a branch,
+ * the whole tree inside a ball of radius 1. The same files always land the same way.
+ * A node nothing holds (a missing note) sits just outside the file that names it.
+ * ponytail: one walk of the folder tree. A force layout if a vault needs clusters tighter than the tree.
+ */
+export function coreLayout(g: Graph): Map<string, Point> {
+  const at = new Map<string, Point>();
+  const root = graphRoot(g);
+  if (!root) return at;
+  const kids = new Map<string, string[]>();
+  for (const [a, b, k] of g.edges) {
+    if (k !== "folder" || a === b) continue;
+    const list = kids.get(a) ?? [];
+    if (!list.includes(b)) list.push(b);
+    kids.set(a, list);
+  }
+  for (const list of kids.values()) list.sort();
+  const held = new Set(g.edges.filter(([, , k]) => k === "folder").map(([, b]) => b));
+  const rootKids = [...(kids.get(root) ?? [])];
+  // A file with no folder above it branches from the root. A missing note does not: it sits by the file that names it.
+  for (const n of g.nodes) if (n.id !== root && !held.has(n.id) && !n.missing && !n.id.startsWith("?") && !rootKids.includes(n.id)) rootKids.push(n.id);
+  rootKids.sort();
+  kids.set(root, rootKids);
+
+  const depth = new Map<string, number>([[root, 0]]);
+  const queue = [root];
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    const d = depth.get(id)!;
+    for (const k of kids.get(id) ?? []) {
+      if (depth.has(k)) continue;
+      depth.set(k, d + 1);
+      queue.push(k);
+    }
+  }
+  let max = 1;
+  for (const d of depth.values()) if (d > max) max = d;
+
+  const dir = new Map<string, Point>([[root, { x: 0, y: 0, z: 1 }]]);
+  at.set(root, { x: 0, y: 0, z: 0 });
+  const place = (id: string) => {
+    const list = (kids.get(id) ?? []).filter((k) => !at.has(k) && depth.get(k) === (depth.get(id) ?? 0) + 1);
+    const n = list.length;
+    const parent = dir.get(id)!;
+    list.forEach((k, i) => {
+      const d = id === root ? fib(i, n) : coneDir(parent, i, n, Math.min(1.15, 0.34 + 0.14 * Math.sqrt(n)));
+      dir.set(k, d);
+      const shell = (depth.get(k) ?? 1) / max;
+      const wobble = (((i * 17) % 5) - 2) * 0.012;
+      const r = Math.min(1, Math.max(0.32, 0.22 + 0.78 * Math.pow(shell, 0.72) + wobble));
+      at.set(k, { x: d.x * r, y: d.y * r, z: d.z * r });
+      place(k);
+    });
+  };
+  place(root);
+
+  for (const id of g.nodes.map((n) => n.id).filter((id) => !at.has(id)).sort()) {
+    const host = g.edges.find(([a, b]) => (a === id && at.has(b)) || (b === id && at.has(a)));
+    const hid = host ? (at.has(host[0]) ? host[0] : host[1]) : root;
+    const h = at.get(hid) ?? { x: 0, y: 0, z: 0 };
+    const len = Math.hypot(h.x, h.y, h.z);
+    const out = len < 1e-6 ? { x: 0, y: 0, z: 1 } : { x: h.x / len, y: h.y / len, z: h.z / len };
+    const [bx, by] = frame(out);
+    const ang = hashAngle(id);
+    const p = {
+      x: h.x + out.x * 0.22 + (bx.x * Math.cos(ang) + by.x * Math.sin(ang)) * 0.14,
+      y: h.y + out.y * 0.22 + (bx.y * Math.cos(ang) + by.y * Math.sin(ang)) * 0.14,
+      z: h.z + out.z * 0.22 + (bx.z * Math.cos(ang) + by.z * Math.sin(ang)) * 0.14,
+    };
+    const r = Math.hypot(p.x, p.y, p.z) || 1;
+    const cap = Math.min(1, Math.max(r, 0.28));
+    at.set(id, { x: (p.x / r) * cap, y: (p.y / r) * cap, z: (p.z / r) * cap });
+  }
+  return at;
+}
 
 /**
  * Where each node sits: on a sphere of radius 1. A force layout bound to its surface: every node pushes every other

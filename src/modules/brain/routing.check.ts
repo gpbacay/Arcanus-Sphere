@@ -113,10 +113,10 @@ for (const text of ["open github", "open page.tsx", "launch spotify", "what is a
 for (const text of ["where am I", "where are you right now", "what's my current location", "what are your coordinates", "what city am I in", "where in the world are we"]) {
   assert.equal((await decide(routerMemory(), text)).route, "location", text);
 }
-for (const text of ["where are you from", "where are my notes kept", "where is paris", "how far is the moon", "take me to wikipedia"]) {
+for (const text of ["where are you from", "where are my notes kept", "where is your source code", "how far is the moon", "take me to wikipedia"]) {
   assert.notEqual((await decide(routerMemory(), text)).route, "location", text);
 }
-for (const text of ["how far from me is Toril", "how far is Toril from me", "how long will it take to get to Toril", "directions from Digos to Toril", "how do I get to the park"]) {
+for (const text of ["how far from me is Toril", "how far is Toril from me", "how long will it take to get to Toril", "directions from Digos to Toril", "how do I get to the park", "where is paris", "where is Kyoto located", "show me Lagos on the map", "what country is Timbuktu in", "distance between Paris and Berlin", "how long to walk to Toril"]) {
   assert.equal((await decide(routerMemory(), text)).route, "location", text);
 }
 assert.equal((await decide(routerMemory(), "take me to wikipedia")).route, "web");

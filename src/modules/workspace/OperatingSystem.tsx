@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Check, ChevronsDownUp, FilePlus, FolderPlus, House, Monitor, RotateCw, SquareTerminal, Waypoints } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { chatLine, closePane, pin, toggleExpand, usePlace, type Section } from "@/shared/pane";
+import { chatLine, closePane, openArtifact, pin, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Breadcrumb, type Crumb } from "@/shared/ui/breadcrumb";
 import { Grip } from "@/shared/ui/grip";
@@ -12,7 +12,7 @@ import { PopMenu } from "@/shared/ui/pop-menu";
 import { GUARDRAILS, HOME, PC, SOURCE, addBooks, backToHome, canOpenFolder, git, makeFolder, openFolder, reconnect, rename, workspace, write } from "./fs";
 import { Center } from "./Center";
 import { Git } from "./Git";
-import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showCenter, showTerminal, travel } from "./ide";
+import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showTerminal, travel } from "./ide";
 import { source, sourceGit } from "./source";
 import { exec, TerminalPanel } from "./TerminalView";
 import { Tree } from "./Tree";
@@ -90,7 +90,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
   const dir = useStore(ide, (s) => s.dir);
   const tabs = useStore(ide, (s) => s.tabs);
   const active = useStore(ide, (s) => s.active);
-  const graphOpen = useStore(ide, (s) => s.graphOpen);
+  const graphOn = useStore(pane, (s) => s.artifact === "knowledge-graph");
   const changesOpen = useStore(ide, (s) => s.changesOpen);
   const gitGraphOpen = useStore(ide, (s) => s.gitGraphOpen);
   const sideW = useStore(ide, (s) => s.sideW);
@@ -201,7 +201,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
       "View",
       [
         { label: "Explorer", run: () => showExplorer() },
-        { label: "Knowledge graph", checked: graphOpen, run: () => (graphOpen ? ide.set({ graphOpen: false }) : (ide.set({ graphOpen: true, active: "" }), showCenter())) },
+        { label: "Knowledge graph", checked: graphOn, run: () => openArtifact("knowledge-graph") },
         hasSource && { label: "Changes", checked: changesOpen, run: () => ide.set({ changesOpen: !changesOpen }) },
         hasSource && { label: "Git Graph", checked: gitGraphOpen, run: () => ide.set({ gitGraphOpen: !gitGraphOpen }) },
         { label: "Terminal", checked: termOpen, run: () => (termOpen ? ide.set({ termOpen: false }) : showTerminal()) },
@@ -337,9 +337,9 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
             type="button"
             className="icon-btn"
             aria-label="Knowledge graph"
-            aria-pressed={graphOpen && !tab}
-            title={graphOpen && !tab ? "Close the knowledge graph" : "Knowledge graph: folders, files, the links between notes, what code imports, and the clusters they form"}
-            onClick={() => (graphOpen && !tab ? ide.set({ graphOpen: false }) : (ide.set({ graphOpen: true, active: "" }), showCenter()))}
+            aria-pressed={graphOn}
+            title="Knowledge graph: its own artifact, the root folder at the center and every file branching around it"
+            onClick={() => openArtifact("knowledge-graph")}
           >
             <Waypoints size={15} />
           </button>
@@ -357,7 +357,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
               <li>{hasSource ? <><code>source/</code>: the code Arcanus is running; save a file and it runs a moment later</> : <><code>source/</code>: its source code, when opened at localhost on the computer it runs from</>}</li>
             </ul>
             <p>
-              The knowledge graph is a globe of every folder and the files inside it: drag to turn it, the wheel to come closer. Write <code>[[a note&apos;s name]]</code> or <code>[text](path)</code> in a note to link it to another; that link is a dashed line, and Arcanus reads a note&apos;s links with it. Code&apos;s imports are solid lines, a note that only names another is dotted, and files that hang together share a color. Point at a file to see the way to it from the one open.
+              The knowledge graph is its own artifact: a sphere with the root folder at the center and every folder and file branching out around it. It turns on its own. Drag to look around, the wheel to come closer. A folder&apos;s line runs straight out from its parent. Write <code>[[a note&apos;s name]]</code> or <code>[text](path)</code> in a note to link it; that link is a dashed trace. Code&apos;s imports are solid, a note that only names another is dotted. Point at a file to see the way to it from the one open.
             </p>
           </Info>
         </div>

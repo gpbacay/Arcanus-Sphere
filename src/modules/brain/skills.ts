@@ -9,13 +9,13 @@ import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool
 import { browse, browserUrl, commandTool, isSite, mergeCall, search, SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, openApp, operate } from "@/modules/device";
 import { artifacts, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeFile, restoreArtifact, retitleArtifact, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact } from "@/modules/workspace";
-import { coordinates, gps, MAP, noFixReason, showWay, whereabouts } from "@/modules/location";
+import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
 import { openArtifact, openPane } from "@/shared/pane";
 import { plainText } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { artifactCommand, ASK_WEB, fileSearch, matchArtifact, ORIGIN, ROUTES, tripAsk, type ArtifactCommand, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, fileSearch, matchArtifact, ORIGIN, placeAsk, ROUTES, tripAsk, type ArtifactCommand, type Route } from "./routes";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -99,6 +99,13 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
     return { step: step("Made an artifact", [path]), reply: `Made the ${c.name} artifact and opened it. Say "edit the ${c.name} artifact" to write its code.` };
   }
   const a = matchArtifact(c.name, all);
+  if (!a && c.name.toLowerCase() === "knowledge graph") {
+    if (c.kind === "open" || c.kind === "enable") {
+      openArtifact("knowledge-graph");
+      return { step: step("Opened an artifact", ["Knowledge graph"]), reply: "Opened the knowledge graph." };
+    }
+    return { step: step("Built in", ["Knowledge graph"]), reply: "The knowledge graph is built into Arcanus, beside the other artifacts. It has no file to edit or remove." };
+  }
   if (!a) return { step: step("Looked through my artifacts", on), reply: `I have no artifact called ${c.name}. ${listed}` };
   const mine = !BUILT_IN_ARTIFACTS.includes(a.name);
   switch (c.kind) {
@@ -211,6 +218,14 @@ export const SKILLS: Skill[] = [
         openArtifact(MAP);
         const reply = await showWay(ask);
         return { step: { label: "Drew the way", description: ask.from ? `${ask.from} → ${ask.to}` : `you → ${ask.to}` }, reply };
+      }
+      // A place anywhere in the world: pinned on the map and said from the geocoder. No such place: the chat answers.
+      const place = placeAsk(text);
+      if (place) {
+        const reply = await showPlace(place.place);
+        if (!reply) return null;
+        openArtifact(MAP);
+        return { step: { label: "Found the place", description: place.place }, reply };
       }
       const self = /\b(?:where (?:in the world )?are you|your (?:current |live |exact |gps )?(?:location|position|coordinates|whereabouts)|what (?:city|town|country|place) are you in)\b/i.test(text);
       openArtifact(MAP); // the map shows where, opened if it wasn't

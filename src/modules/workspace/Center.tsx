@@ -1,17 +1,16 @@
 "use client";
 
-// The Operating System's center: the open files as tabs, with the knowledge graph among them, and the editor,
-// split in two groups side by side like VS Code's once a file is opened to the right. A tab drags to a new place.
+// The Operating System's center: the open files as tabs, and the editor, split in two groups side by side like VS
+// Code's once a file is opened to the right. A tab drags to a new place. The knowledge graph is its own artifact.
 // In the Operating System when it has the room (expanded, or in the window's center); otherwise an Artifacts tab.
-import { Code, Columns2, Eye, FileCode, Globe, MessageSquareText, Play, Save, Trash2, Waypoints, X } from "lucide-react";
+import { Code, Columns2, Eye, FileCode, Globe, MessageSquareText, Play, Save, Trash2, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type DragEvent } from "react";
 import { pin } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Markdown, WikiLinks } from "@/shared/ui/markdown";
 import { closeFile, discard, editTab, ide, moveTab, openIn, saveTab, show, togglePreview, type Group } from "./ide";
-import { GRAPH, strip } from "./tabs";
-import { NoteGraph } from "./NoteGraph";
+import { strip } from "./tabs";
 import { openNote } from "./notes";
 import { RUNNERS, runFile } from "./TerminalView";
 
@@ -70,10 +69,9 @@ function commentText(body: string) {
 /** The center. With nothing open it is left out of the Operating System, and says how to open something as an artifact. */
 export function Center({ away = false }: { away?: boolean }) {
   const tabs = useStore(ide, (s) => s.tabs);
-  const graphOpen = useStore(ide, (s) => s.graphOpen);
 
-  if (!graphOpen && !tabs.length)
-    return away ? <p className="pane-note">Open a file in the Operating System, or the knowledge graph from its View menu.</p> : null;
+  if (!tabs.length)
+    return away ? <p className="pane-note">Open a file in the Operating System. The knowledge graph is its own artifact.</p> : null;
 
   return (
     <div className="os-center">
@@ -86,19 +84,16 @@ export function Center({ away = false }: { away?: boolean }) {
 /** The tab in hand. Both groups read it from the event, so a drop on the other group can be ignored. */
 let carried: string | null = null;
 
-/** One editor group: its tabs (the left one with the knowledge graph) and the file it shows. Using it gives it the focus.
- *  Drag a tab sideways to move it. */
+/** One editor group: its tabs and the file it shows. Using it gives it the focus. Drag a tab sideways to move it. */
 function EditorGroup({ g }: { g: Group }) {
   const all = useStore(ide, (s) => s.tabs);
   const active = useStore(ide, (s) => (g ? s.activeRight : s.active));
   const focused = useStore(ide, (s) => s.focus === g);
-  const graphOpen = useStore(ide, (s) => s.graphOpen) && g === 0;
-  const graphAt = useStore(ide, (s) => s.graphAt);
   const [error, setError] = useState("");
   const [held, setHeld] = useState<string | null>(null);
   const [drop, setDrop] = useState<string | null | false>(false);
   const tabs = all.filter((t) => t.in.includes(g));
-  const order = strip(all, g, graphAt, graphOpen);
+  const order = strip(all, g, 0, false);
   const tab = tabs.find((t) => t.path === active);
   const act = (run: () => Promise<unknown>) => () => run().catch((err) => setError(errorText(err)));
   const place = (next: string | null | false) => setDrop((d) => (d === next ? d : next));
@@ -149,7 +144,7 @@ function EditorGroup({ g }: { g: Group }) {
       onDragOverCapture={guard}
       onDropCapture={guard}
     >
-      {tabs.length || graphOpen ? (
+      {tabs.length ? (
         <div
           className="tabs"
           role="tablist"
@@ -169,18 +164,6 @@ function EditorGroup({ g }: { g: Group }) {
           {order.map((id) => {
             const mark = drop === id ? "before" : drop === null && id === order.at(-1) ? "after" : undefined;
             const dragging = held === id || undefined;
-            if (id === GRAPH)
-              return (
-                <div key="graph" className="tab" data-active={!tab || undefined} data-dragging={dragging} data-drop={mark} onDragOver={(e) => over(e, id)} onDrop={(e) => dropOn(e, id)}>
-                  <button type="button" role="tab" draggable aria-selected={!tab} title="Your notes and the [[links]] between them. Drag to move" onClick={() => show(0, "")} onDragStart={(e) => start(e, id)} onDragEnd={end}>
-                    <Waypoints size={12} aria-hidden />
-                    <span className="truncate">Knowledge graph</span>
-                  </button>
-                  <button type="button" className="icon-btn" aria-label="Close the knowledge graph" onClick={() => ide.set({ graphOpen: false })}>
-                    <X size={12} />
-                  </button>
-                </div>
-              );
             const t = tabs.find((x) => x.path === id)!;
             return (
               <div key={t.path} className="tab" data-active={t.path === active || undefined} data-dragging={dragging} data-drop={mark} onDragOver={(e) => over(e, id)} onDrop={(e) => dropOn(e, id)}>
@@ -256,8 +239,6 @@ function EditorGroup({ g }: { g: Group }) {
             </button>
           </div>
         </div>
-      ) : graphOpen ? (
-        <NoteGraph current={active} />
       ) : null}
     </section>
   );
