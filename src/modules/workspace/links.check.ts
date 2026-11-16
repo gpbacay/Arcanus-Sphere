@@ -1,6 +1,6 @@
 // Run: node src/modules/workspace/links.check.ts
 import assert from "node:assert/strict";
-import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linkGraph, neighbors, path, PER_RING, plainLinks, resolve, sphereLayout, thoughtRings, thoughtTargets, wikiLinks, type ThoughtLike } from "./links.ts";
+import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linkGraph, neighbors, path, PER_RING, plainLinks, resolve, sphereLayout, thoughtRings, thoughtTargets, tieLanes, tieStarts, tieSweep, wikiLinks, type ThoughtLike } from "./links.ts";
 
 assert.deepEqual(wikiLinks("See [[Plan]], [[ideas/Sky#Blue|the sky]] and [[Plan]] again."), ["Plan", "ideas/Sky"]);
 assert.deepEqual(wikiLinks("`[[not]]`\n```\n[[nor]]\n```\n<!-- see [[self]] -->"), ["self"]); // code isn't linked; a comment is
@@ -119,5 +119,16 @@ assert.deepEqual(rings.ties, [{ thought: "t4", node: ".arcanus/memory/plan.md", 
 // Settled long enough ago, a thought lets go of its files; one still running keeps hold.
 assert.deepEqual(thoughtRings(thoughts, files, 1060 + LINGER + 1).ties.map((x) => x.thought), ["t5"]);
 assert.equal(thoughtRings(Array.from({ length: 30 }, (_, i) => t(`m${i}`, i ? [`m${i - 1}`] : [], i)), files, 0).placed.length, PER_RING);
+// A tie follows the ring's circle to the file's angle, then drops square to it. Short gaps still curve; starts don't share a point.
+const along = tieSweep(0, Math.PI / 2);
+assert.equal(along.from, 0);
+assert.ok(Math.abs(along.sweep - Math.PI / 2) < 1e-9);
+const stub = tieSweep(1, 1);
+assert.ok(Math.abs(stub.sweep) >= 0.35 - 1e-9);
+assert.ok(Math.abs(stub.from + stub.sweep - 1) < 1e-9);
+const starts = tieStarts(0.4, 3);
+assert.ok(starts[0] < starts[1] && starts[1] < starts[2] && starts[0] !== starts[2]);
+const lanes = tieLanes(3);
+assert.ok(lanes[0] > 0 && lanes[0] < lanes[1] && lanes[1] < lanes[2]);
 
 console.log("links ok");

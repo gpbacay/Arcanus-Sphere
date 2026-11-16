@@ -520,6 +520,32 @@ export const RINGS = 3; // the reasonings shown, newest on the first ring
 export const PER_RING = 24; // the latest thoughts of each
 export const LINGER = 8_000; // how long a settled thought keeps hold of the files it read
 
+const wrap = (a: number) => {
+  const turn = Math.PI * 2;
+  return ((a + Math.PI) % turn + turn) % turn - Math.PI;
+};
+
+/**
+ * The arc a tie runs along the ring: the ring's own circle, from the thought to the file's angle, short way round.
+ * A gap shorter than `min` is opened out, so the join is a curve of the ring and the drop still leaves at the file's angle
+ * (90° to the ring's tangent). `from + sweep` is that angle.
+ */
+export function tieSweep(start: number, nodeAngle: number, min = 0.35): { from: number; sweep: number } {
+  let sweep = wrap(nodeAngle - start);
+  if (Math.abs(sweep) < min) sweep = (sweep < 0 ? -1 : 1) * min;
+  return { from: nodeAngle - sweep, sweep };
+}
+
+/** One start per tie, spread along the ring, so ties that share a thought don't leave from one point. */
+export function tieStarts(angle: number, count: number, gap = 0.16): number[] {
+  return Array.from({ length: count }, (_, i) => angle + (i - (count - 1) / 2) * gap);
+}
+
+/** Heights off the ring, one above the next, so the curves stack instead of lying on each other. */
+export function tieLanes(count: number, gap = 0.018): number[] {
+  return Array.from({ length: count }, (_, i) => (i + 1) * gap);
+}
+
 /** The files a thought's results name, among the graph's nodes: a path, or its end ("self.md", "memory/plan"). */
 export function thoughtTargets(results: string[] = [], ids: string[]): string[] {
   const found = results.flatMap((r) => {

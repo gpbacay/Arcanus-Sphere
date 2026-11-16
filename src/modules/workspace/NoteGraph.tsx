@@ -5,13 +5,13 @@
 // folder is a cuboctahedron, a file a small ball, every edge a thin line (dashed for a link, dotted for a mention), each
 // node named where it sits. Click a node to open it; click an edge to light the two nodes it joins; the search finds one.
 //
-// Round it turn the Graph of Thought's rings, built like the orb's outer rings (sphere/orb.ts): bars of gold slices,
-// each on its own tilted axis. Nothing on them is decoration. A ring is one recent reasoning and is only there while it
-// is: its bar runs from its first thought to its last, so its length is how much thinking it took; its thoughts are
-// slices of the bar itself, taller and colored by how they went; an edge that skips back is an arc inside the ring. The
-// rings turn only while Arcanus is thinking, and hold still when it is not. A
-// thought reaches out to the files it reads while it runs, and lets go a few seconds after it settles (links.ts
-// thoughtRings). Click a thought to light the files it used.
+// Round it turn the Graph of Thought's rings, built like the orb's outer rings (sphere/orb.ts), each on its own tilted
+// axis. Nothing on them is decoration. A ring is one recent reasoning and is only there while it is: its bar is a curve
+// of the ring itself, from its first thought to its last, so its length is how much thinking it took; its thoughts are
+// slices standing on that curve, taller and colored by how they went; an edge that skips back is a smaller circle of
+// the same curve. The rings turn only while Arcanus is thinking, and hold still when it is not. A thought reaches a
+// file along that same curve, then a straight line at 90° to it; ties stack off the ring and leave from their own
+// points (links.ts tieSweep). Click a thought to light the files it used.
 // Drawn while this artifact is the open tab. Capped at 30 frames so it does not starve the models the way a free loop would.
 import { FileText, Folder, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +22,7 @@ import { mind } from "@/modules/mind";
 import { errorText, useStore } from "@/shared/store";
 import { workspace } from "./fs";
 import { ide, openDir, openFile } from "./ide";
-import { coreLayout, graphRoot, neighbors, path, RINGS, thoughtRings, type Edge, type Graph, type Kind, type Placed, type Point, type Tie } from "./links";
+import { coreLayout, graphRoot, neighbors, path, RINGS, thoughtRings, tieLanes, tieStarts, tieSweep, type Edge, type Graph, type Kind, type Placed, type Point, type Tie } from "./links";
 import { noteGraph, openNote } from "./notes";
 
 const GOLD = new THREE.Color("#ff9a2e");
@@ -210,6 +210,7 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
 
   const slice = keep(new THREE.BoxGeometry(1, 1, 1));
   const sliceMat = keep(new THREE.MeshLambertMaterial({ flatShading: true }));
+  const curveMat = keep(new THREE.MeshLambertMaterial({ color: GOLD }));
   const arcMat = keep(new THREE.LineBasicMaterial({ color: GOLD, transparent: true, opacity: 0.6, depthWrite: false }));
   const rings = RING.map((r, i) => {
     const tilt = new THREE.Group();
@@ -218,31 +219,28 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
     const turn = new THREE.Group();
     tilt.add(turn);
     scene.add(tilt);
-    return { ...r, i, tilt, turn, angle: i * 2.1, bar: null as THREE.InstancedMesh | null, arcs: null as THREE.LineSegments | null };
+    return { ...r, i, tilt, turn, angle: i * 2.1, bar: null as THREE.InstancedMesh | null, curve: null as THREE.Mesh | null, arcs: null as THREE.LineSegments | null };
   });
-  /**
-   * A ring's bar, and its thoughts as slices of it: from the first thought to the last, a slice every SLICE radians,
-   * and each thought a slice of its own, taller and in its state's color (running, done, failed). Nothing sits on the
-   * bar; the bar is the reasoning.
-   */
+  /** The thoughts of a ring, slices standing on its curve, taller while one is still running. */
   const barOf = (radius: number, thoughts: Placed[]) => {
-    const laid: { a: number; t?: Placed }[] = [];
-    thoughts.forEach((t, j) => {
-      laid.push({ a: t.angle, t });
-      const next = thoughts[j + 1];
-      if (!next) return;
-      const fill = Math.max(0, Math.round((next.angle - t.angle) / SLICE) - 1);
-      for (let k = 1; k <= fill; k++) laid.push({ a: t.angle + ((next.angle - t.angle) * k) / (fill + 1) });
-    });
     const width = Math.min(SLICE, thoughts.length > 1 ? thoughts[1].angle - thoughts[0].angle : SLICE) * radius * 0.8;
-    const bar = new THREE.InstancedMesh(slice, sliceMat, laid.length);
-    laid.forEach(({ a, t }, k) => {
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a - Math.PI / 2);
-      const tall = !t ? 0.012 : t.status === "active" ? 0.075 : 0.05; // a thought stands up out of the bar; a running one more
-      bar.setMatrixAt(k, new THREE.Matrix4().compose(onRing(radius, a), q, new THREE.Vector3(width, tall, t ? 0.034 : 0.026)));
-      bar.setColorAt(k, t ? THOUGHT[t.status] : GOLD);
+    const bar = new THREE.InstancedMesh(slice, sliceMat, thoughts.length);
+    thoughts.forEach((t, k) => {
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t.angle - Math.PI / 2);
+      const tall = t.status === "active" ? 0.075 : 0.05;
+      bar.setMatrixAt(k, new THREE.Matrix4().compose(onRing(radius, t.angle), q, new THREE.Vector3(width, tall, 0.034)));
+      bar.setColorAt(k, THOUGHT[t.status]);
     });
     return bar;
+  };
+  /** The bar between thoughts: an arc of the ring's own circle, from the first thought to the last. */
+  const curveOf = (radius: number, thoughts: Placed[]) => {
+    const span = thoughts[thoughts.length - 1].angle - thoughts[0].angle;
+    if (span <= 0.08) return null;
+    const geo = new THREE.TorusGeometry(radius, 0.011, 6, Math.max(16, Math.ceil(span * 28)), span);
+    geo.rotateX(Math.PI / 2); // the torus lies in XY; this puts it on the ring's XZ circle
+    geo.rotateY(-thoughts[0].angle); // so the arc starts at the first thought
+    return new THREE.Mesh(geo, curveMat);
   };
   /** Where each thought sits: its ring, and its point in the ring's plane. */
   let beads = new Map<string, { ring: (typeof rings)[number]; local: THREE.Vector3 }>();
@@ -292,21 +290,65 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
   };
   controls.addEventListener("change", render);
 
-  /** The lines from each thought to the files it holds: rebuilt every frame, since both turn. */
-  const from = new THREE.Vector3();
-  const file = new THREE.Vector3();
+  /**
+   * A thought reaches a file along the ring's own circle, then straight out at 90° to that circle.
+   * Ties on one ring stack on their own heights, and ties that share a thought leave from their own points on it.
+   * Rebuilt every frame: the ring and the files both turn.
+   */
+  const local = new THREE.Vector3();
+  const nodeWorld = new THREE.Vector3();
+  const elbow = new THREE.Vector3();
+  const step = new THREE.Vector3();
   const reach = (now: number) => {
     const pos: number[] = [];
     const col: number[] = [];
     const c = new THREE.Color();
+    const byRing = new Map<number, Tie[]>();
     for (const tie of ties) {
       const strength = tie.ends === null ? 1 : Math.max(0, Math.min(1, (tie.ends - now) / FADE));
-      const p = at.get(tie.node);
-      if (strength <= 0 || !p || !beadAt(tie.thought, from)) continue;
-      file.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld);
-      pos.push(from.x, from.y, from.z, file.x, file.y, file.z);
-      c.copy(DARK).lerp(tie.ends === null ? HOT : GOLD, strength);
-      col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      if (strength <= 0 || !beads.get(tie.thought) || !at.get(tie.node)) continue;
+      const ring = beads.get(tie.thought)!.ring.i;
+      const list = byRing.get(ring) ?? [];
+      list.push(tie);
+      byRing.set(ring, list);
+    }
+    const put = (v: THREE.Vector3) => {
+      pos.push(v.x, v.y, v.z);
+      col.push(c.r, c.g, c.b);
+    };
+    for (const group of byRing.values()) {
+      const lanes = tieLanes(group.length);
+      const count = new Map<string, number>();
+      for (const tie of group) count.set(tie.thought, (count.get(tie.thought) ?? 0) + 1);
+      const used = new Map<string, number>();
+      group.forEach((tie, lane) => {
+        const bead = beads.get(tie.thought)!;
+        const p = at.get(tie.node)!;
+        const slot = used.get(tie.thought) ?? 0;
+        used.set(tie.thought, slot + 1);
+        nodeWorld.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld);
+        local.copy(nodeWorld);
+        bead.ring.turn.worldToLocal(local); // the file, in the ring's own plane
+        const end = Math.atan2(local.z, local.x); // so the last line is radial: 90° to the ring
+        const start = tieStarts(Math.atan2(bead.local.z, bead.local.x), count.get(tie.thought)!)[slot];
+        const { from, sweep } = tieSweep(start, end);
+        const y = lanes[lane];
+        const rad = bead.ring.radius;
+        const m = bead.ring.turn.matrixWorld;
+        const atAngle = (a: number, out: THREE.Vector3) => out.set(Math.cos(a) * rad, y, Math.sin(a) * rad).applyMatrix4(m);
+        const strength = tie.ends === null ? 1 : Math.max(0, Math.min(1, (tie.ends - now) / FADE));
+        c.copy(DARK).lerp(tie.ends === null ? HOT : GOLD, strength);
+        const steps = Math.max(4, Math.ceil(Math.abs(sweep) / 0.07));
+        atAngle(from, elbow);
+        for (let k = 1; k <= steps; k++) {
+          atAngle(from + (sweep * k) / steps, step);
+          put(elbow);
+          put(step);
+          elbow.copy(step);
+        }
+        put(elbow); // the arc ends on the file's angle; this line leaves square to the ring
+        put(nodeWorld);
+      });
     }
     tieLines.geometry.dispose();
     tieLines.geometry = new THREE.BufferGeometry();
@@ -393,19 +435,24 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
       for (const r of rings) {
         r.bar?.removeFromParent();
         r.bar?.dispose();
+        r.curve?.removeFromParent();
+        r.curve?.geometry.dispose();
         r.arcs?.removeFromParent();
         r.arcs?.geometry.dispose();
         r.bar = null;
+        r.curve = null;
         r.arcs = null;
         const mine = model.placed.filter((p) => p.ring === r.i);
         r.tilt.visible = mine.length > 0; // no reasoning, no ring
         if (!mine.length) continue;
-        // The bar runs from the first thought to the last: the reasoning's length, no more. Its thoughts are its tall slices.
+        // The curve runs from the first thought to the last: the reasoning's length, no more. Its thoughts stand on it.
         r.bar = barOf(r.radius, mine);
         r.turn.add(r.bar);
+        r.curve = curveOf(r.radius, mine);
+        if (r.curve) r.turn.add(r.curve);
         for (const p of mine) beads.set(p.id, { ring: r, local: onRing(r.radius, p.angle) });
-        // The bar already joins each thought to the one before it. An edge that skips back further (an aggregate
-        // gathering earlier thoughts, a branch) is the only one drawn: an arc inside the ring, clear of the bar.
+        // The curve already joins each thought to the next. An edge that skips back further is a smaller circle of the
+        // same curve, so it reads as the ring and not as a straight chord.
         const index = new Map(mine.map((p, k) => [p.id, k]));
         const pts: THREE.Vector3[] = [];
         for (const [a, b] of model.edges) {
@@ -413,8 +460,7 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
           if (ia === undefined || ib === undefined || Math.abs(ib - ia) === 1) continue;
           const [start, end] = [mine[ia].angle, mine[ib].angle];
           const steps = Math.max(2, Math.ceil(Math.abs(end - start) / 0.08));
-          // Dipping toward the middle as it goes, so the arc reads as a jump over the thoughts between.
-          const along = (k: number) => onRing(r.radius * (0.93 - 0.05 * Math.sin((Math.PI * k) / steps)), start + ((end - start) * k) / steps);
+          const along = (k: number) => onRing(r.radius * 0.9, start + ((end - start) * k) / steps);
           for (let k = 1; k <= steps; k++) pts.push(along(k - 1), along(k));
         }
         if (pts.length) {
@@ -464,6 +510,7 @@ function build(mount: HTMLElement, graph: Graph, at: Map<string, Point>, root: s
       tieLines.geometry.dispose();
       for (const r of rings) {
         r.bar?.dispose();
+        r.curve?.geometry.dispose();
         r.arcs?.geometry.dispose();
       }
       for (const d of disposables) d.dispose();
