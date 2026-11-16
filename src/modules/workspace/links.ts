@@ -1,11 +1,17 @@
-// Links between notes, as Obsidian has them: [[note]], [[folder/note]], [[note#heading]] or [[note|shown as]] in a
-// markdown file links it to another, so one subject can be split over small files that point at each other. Pure data,
-// no React, so links.check.ts runs it in Node. notes.ts reads the files; NoteGraph.tsx draws what this works out.
+// Arcanus's knowledge graph, worked out from the files themselves with no model: every edge is read from what a file
+// says, so the same files always give the same graph. Notes link as Obsidian has them ([[note]], [[folder/note]],
+// [[note#heading]], [[note|shown as]]) and with markdown's [text](path); code imports other code; a note that names
+// another without linking it is an inferred mention. Over those edges: clusters (communities), the hubs most edges run
+// through, and the shortest path between two files. Pure data, no React, so links.check.ts runs it in Node. notes.ts
+// reads the files; NoteGraph.tsx draws what this works out; a reply reads describe() for the file in front.
 
 export type Note = { path: string; text: string };
 /** A file or folder, or a link's target no file answers yet (`missing`: clicking it makes the file). `dir`: a folder. */
 export type Node = { id: string; name: string; missing?: boolean; dir?: boolean };
-export type Graph = { nodes: Node[]; edges: [from: string, to: string][] };
+/** folder: holds the file. link and import: written in the file. mention: inferred, a note names another. */
+export type Kind = "folder" | "link" | "import" | "mention";
+export type Edge = [from: string, to: string, kind: Kind];
+export type Graph = { nodes: Node[]; edges: Edge[] };
 
 const WIKI = /\[\[([^\]|#\n]*)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g;
 
@@ -36,32 +42,114 @@ export function resolve(target: string, paths: string[], from = ""): string | nu
   return hits.sort((a, b) => near(b) - near(a) || a.length - b.length)[0] ?? null;
 }
 
-export function linkGraph(notes: Note[]): Graph {
-  const paths = notes.map((n) => n.path);
-  const nodes: Node[] = notes.map((n) => ({ id: n.path, name: noteName(n.path) }));
-  const edges: Graph["edges"] = [];
-  const ghosts = new Map<string, Node>();
-  for (const n of notes) {
-    for (const target of wikiLinks(n.text)) {
-      let to = resolve(target, paths, n.path);
-      if (!to) {
-        to = `?${key(target)}`;
-        if (!ghosts.has(to)) ghosts.set(to, { id: to, name: noteName(target), missing: true });
-      }
-      if (to !== n.path && !edges.some(([a, b]) => a === n.path && b === to)) edges.push([n.path, to]);
-    }
+const MD = /\.(md|markdown)$/i;
+const CODE_ONLY = /```[\s\S]*?```|`[^`\n]*`/g;
+/** [text](target): a markdown link. Not a web address, a mail link or a jump within the note. */
+const MD_LINK = /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
+const FAR = /^[a-z][\w+.-]*:|^#|^\/\//i;
+/** Where code points at another file: import/export … from, import(), require(), CSS @import, an HTML src or href. */
+const IMPORT = /(?:\bfrom|\bimport|\brequire\s*\(|@import(?:\s+url\()?|\b(?:src|href)\s*=)\s*\(?\s*["']([^"'\n]+)["']/g;
+const TRIES = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css", ".json", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
+
+/** `rel` from the folder `dir`, with . and .. worked out. A rel starting with / is from the top. */
+function join(dir: string, rel: string): string {
+  const out = rel.startsWith("/") || !dir ? [] : dir.split("/");
+  for (const part of rel.split("/")) {
+    if (part === "..") out.pop();
+    else if (part && part !== ".") out.push(part);
   }
-  return { nodes: [...nodes, ...ghosts.values()], edges };
+  return out.join("/");
+}
+const folderOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+const first = (base: string, tries: string[], files: Set<string>) => tries.map((t) => base + t).find((p) => files.has(p)) ?? null;
+
+/** The files a markdown note's [text](links) point at, among `files`. */
+export function mdLinks(path: string, text: string, files: Set<string>): string[] {
+  const found = [...text.replace(CODE_ONLY, "").matchAll(MD_LINK)].map((m) => m[1]).filter((t) => !FAR.test(t));
+  return found.map((t) => first(join(folderOf(path), t.split("#")[0].replace(/%20/g, " ")), ["", ".md"], files)).filter((p): p is string => !!p);
 }
 
 /**
- * Folders, the files inside them, and the [[links]] between notes. A folder's edge is to each file and folder
- * directly under it. A link that is not that parent-child line is a note pointing at another.
+ * The files a code file imports, among `files`: relative specifiers, and "@/" as a Next.js project's src/. A package
+ * ("react") is not a file here. "./a.js" also finds a.ts, as TypeScript's own imports write it.
+ * ponytail: the web stack's syntax only, by pattern, not a parser; add a language's import line when a vault holds it.
+ */
+export function imports(path: string, text: string, files: Set<string>): string[] {
+  const out: string[] = [];
+  for (const [, spec] of text.matchAll(IMPORT)) {
+    const clean = spec.split(/[?#]/)[0];
+    const base = clean.startsWith("@/") ? `src/${clean.slice(2)}` : clean.startsWith(".") ? join(folderOf(path), clean) : "";
+    const hit = base && (first(base, TRIES, files) ?? first(base.replace(/\.js$/, ""), TRIES, files));
+    if (hit && hit !== path) out.push(hit);
+  }
+  return [...new Set(out)];
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Notes that name another note in their prose without linking it: links a reader would make, inferred, so they are
+ * drawn fainter and a reply's context does not follow them. A name shorter than four letters is too common to count.
+ */
+function mentions(notes: Note[], add: (from: string, to: string, kind: Kind) => void) {
+  const md = notes.filter((n) => MD.test(n.path));
+  const names = [...new Set(md.map((n) => noteName(n.path).toLowerCase()).filter((n) => n.length >= 4))].sort((a, b) => b.length - a.length);
+  if (!names.length) return;
+  const word = new RegExp(`(?<![\\w-])(${names.map(escape).join("|")})(?![\\w-])`, "gi");
+  const paths = md.map((n) => n.path);
+  for (const n of md) {
+    const prose = n.text.replace(CODE_ONLY, "").replace(/<!--[\s\S]*?-->/g, "").replace(WIKI, "").replace(/\[[^\]]*\]\([^)]*\)/g, "");
+    for (const [, name] of prose.matchAll(word)) {
+      const to = resolve(name, paths, n.path);
+      if (to && to !== n.path) add(n.path, to, "mention");
+    }
+  }
+}
+
+/**
+ * Every edge between these files: a note's [[links]] (a link no file answers is a missing note) and [text](links),
+ * code's imports, then the notes one names without a link. `files` is every path a link may land on.
+ */
+export function linkGraph(notes: Note[], files: string[] = notes.map((n) => n.path)): Graph {
+  const all = new Set(files);
+  const notePaths = notes.filter((n) => MD.test(n.path)).map((n) => n.path);
+  const nodes = new Map<string, Node>(notes.map((n) => [n.path, { id: n.path, name: noteName(n.path) }]));
+  const edges: Edge[] = [];
+  const seen = new Set<string>();
+  const add = (from: string, to: string, kind: Kind) => {
+    // An inferred mention adds nothing where the two are already joined.
+    if (from === to || seen.has(`${from}>${to}`) || (kind === "mention" && seen.has(`${to}>${from}`))) return;
+    seen.add(`${from}>${to}`);
+    edges.push([from, to, kind]);
+  };
+  for (const n of notes) {
+    if (!MD.test(n.path)) {
+      for (const to of imports(n.path, n.text, all)) add(n.path, to, "import");
+      continue;
+    }
+    for (const target of wikiLinks(n.text)) {
+      let to = resolve(target, notePaths, n.path);
+      if (!to) {
+        to = `?${key(target)}`;
+        if (!nodes.has(to)) nodes.set(to, { id: to, name: noteName(target), missing: true });
+      }
+      add(n.path, to, "link");
+    }
+    for (const to of mdLinks(n.path, n.text, all)) add(n.path, to, "link");
+  }
+  mentions(notes, add);
+  for (const [, to] of edges) if (!nodes.has(to)) nodes.set(to, { id: to, name: to.split("/").pop() ?? to });
+  return { nodes: [...nodes.values()], edges };
+}
+
+/**
+ * Folders, the files inside them, and the edges between files (linkGraph). A folder's edge is to each file and folder
+ * directly under it. `texts` are the files read: notes for their links, code for its imports.
  * ponytail: parents are the path up to the last slash, so an empty folder only appears when it is passed in `dirs`.
  */
-export function fileGraph(dirs: string[], files: string[], notes: Note[] = []): Graph {
+export function fileGraph(dirs: string[], files: string[], texts: Note[] = []): Graph {
   const nodes = new Map<string, Node>();
-  const edges: Graph["edges"] = [];
+  const edges: Edge[] = [];
   const put = (id: string, dir = false) => {
     const prev = nodes.get(id);
     if (!prev) nodes.set(id, { id, name: id.split("/").pop() || id, ...(dir ? { dir: true } : {}) });
@@ -72,7 +160,7 @@ export function fileGraph(dirs: string[], files: string[], notes: Note[] = []): 
     if (i <= 0) return;
     const parent = id.slice(0, i);
     put(parent, true);
-    if (!edges.some(([a, b]) => a === parent && b === id)) edges.push([parent, id]);
+    if (!edges.some(([a, b]) => a === parent && b === id)) edges.push([parent, id, "folder"]);
   };
   for (const dir of dirs) {
     put(dir, true);
@@ -83,61 +171,199 @@ export function fileGraph(dirs: string[], files: string[], notes: Note[] = []): 
     hang(file);
   }
   // A [[link]] resolves against every markdown file in the tree, not only the notes whose text we were given.
-  const text = new Map(notes.map((n) => [n.path, n.text]));
-  for (const path of files) if (/\.(md|markdown)$/i.test(path)) text.set(path, text.get(path) ?? "");
-  const linked = linkGraph([...text].map(([path, body]) => ({ path, text: body })));
+  const text = new Map(texts.map((n) => [n.path, n.text]));
+  for (const path of files) if (MD.test(path)) text.set(path, text.get(path) ?? "");
+  const linked = linkGraph([...text].map(([path, body]) => ({ path, text: body })), [...new Set([...files, ...text.keys()])]);
   for (const node of linked.nodes) if (!nodes.has(node.id)) nodes.set(node.id, node);
-  for (const [a, b] of linked.edges) if (!edges.some(([x, y]) => x === a && y === b)) edges.push([a, b]);
-  return { nodes: [...nodes.values()], edges };
+  return { nodes: [...nodes.values()], edges: [...edges, ...linked.edges] };
 }
 
-/** What a note links to, then what links to it: the notes beside it in the graph. */
-export function neighbors(id: string, g: Graph): string[] {
-  const out = g.edges.filter(([a]) => a === id).map(([, b]) => b);
-  const back = g.edges.filter(([, b]) => b === id).map(([a]) => a);
+/** What a node points at, then what points at it: the nodes beside it in the graph, along `kinds` (every kind when unset). */
+export function neighbors(id: string, g: Graph, kinds?: Kind[]): string[] {
+  const along = kinds ? g.edges.filter(([, , k]) => kinds.includes(k)) : g.edges;
+  const out = along.filter(([a]) => a === id).map(([, b]) => b);
+  const back = along.filter(([, b]) => b === id).map(([a]) => a);
   return [...new Set([...out, ...back])].filter((n) => !n.startsWith("?"));
 }
 
+/** How much each kind of edge binds two nodes into one cluster: what is written more than what is inferred or filed. */
+const WEIGHT: Record<Kind, number> = { link: 1, import: 1, mention: 0.5, folder: 0.5 };
+
 /**
- * Where each node sits: a force layout. Every node pushes every other away, a link pulls its ends together, and a
- * weak pull to the middle keeps lone notes close. Starts from a circle, so the same notes always land the same way.
- * ponytail: O(n²) per step, fine for a few hundred notes; a quadtree (Barnes-Hut) when a vault holds thousands.
+ * The clusters: groups of nodes joined more among themselves than to the rest (modularity, as Louvain's first phase
+ * finds it: each node moves to the neighbors' group it gains most from, until none moves). Each node maps to its
+ * cluster's hub, the member with the most edges, so a cluster is named after what it turns around. Same graph, same clusters.
+ * ponytail: one level, no aggregation, so a big vault splits into more, smaller clusters than full Louvain or Leiden would give.
  */
-export function layout(g: Graph, steps = 300): Map<string, { x: number; y: number }> {
-  const n = g.nodes.length;
-  const at = g.nodes.map((_, i) => ({ x: Math.cos((2 * Math.PI * i) / n) * 10 * Math.sqrt(n), y: Math.sin((2 * Math.PI * i) / n) * 10 * Math.sqrt(n) }));
-  const index = new Map(g.nodes.map((node, i) => [node.id, i]));
-  const links = g.edges.map(([a, b]) => [index.get(a)!, index.get(b)!]);
-  for (let s = 0; s < steps; s++) {
-    const heat = 1 - s / steps;
-    const move = at.map(() => ({ x: 0, y: 0 }));
-    for (let i = 0; i < n; i++)
-      for (let j = i + 1; j < n; j++) {
-        const dx = at[i].x - at[j].x || 0.01;
-        const dy = at[i].y - at[j].y;
-        const d2 = Math.max(dx * dx + dy * dy, 1);
-        const f = 900 / d2;
-        move[i].x += dx * f;
-        move[i].y += dy * f;
-        move[j].x -= dx * f;
-        move[j].y -= dy * f;
+export function communities(g: Graph): Map<string, string> {
+  const ids = g.nodes.map((n) => n.id);
+  const index = new Map(ids.map((id, i) => [id, i]));
+  const adj: [number, number][][] = ids.map(() => []);
+  for (const [a, b, kind] of g.edges) {
+    const [i, j] = [index.get(a), index.get(b)];
+    if (i === undefined || j === undefined || i === j) continue;
+    adj[i].push([j, WEIGHT[kind]]);
+    adj[j].push([i, WEIGHT[kind]]);
+  }
+  const k = adj.map((list) => list.reduce((s, [, w]) => s + w, 0));
+  const m2 = k.reduce((s, x) => s + x, 0) || 1;
+  const group = ids.map((_, i) => i);
+  const tot = [...k];
+  for (let round = 0, moved = true; moved && round < 30; round++) {
+    moved = false;
+    for (let i = 0; i < ids.length; i++) {
+      if (!k[i]) continue;
+      const from = group[i];
+      const toGroup = new Map<number, number>();
+      for (const [j, w] of adj[i]) toGroup.set(group[j], (toGroup.get(group[j]) ?? 0) + w);
+      tot[from] -= k[i];
+      let best = from;
+      let gain = (toGroup.get(from) ?? 0) - (tot[from] * k[i]) / m2;
+      for (const [c, w] of toGroup) {
+        const g2 = w - (tot[c] * k[i]) / m2;
+        if (g2 > gain + 1e-9) [best, gain] = [c, g2];
       }
-    for (const [i, j] of links) {
-      const dx = at[j].x - at[i].x;
-      const dy = at[j].y - at[i].y;
-      move[i].x += dx * 0.05;
-      move[i].y += dy * 0.05;
-      move[j].x -= dx * 0.05;
-      move[j].y -= dy * 0.05;
-    }
-    for (let i = 0; i < n; i++) {
-      const mx = move[i].x - at[i].x * 0.01;
-      const my = move[i].y - at[i].y * 0.01;
-      const len = Math.hypot(mx, my);
-      const cap = (10 * heat + 0.5) / Math.max(len, 10 * heat + 0.5); // never further than this in one step
-      at[i].x += mx * cap;
-      at[i].y += my * cap;
+      tot[best] += k[i];
+      group[i] = best;
+      if (best !== from) moved = true;
     }
   }
-  return new Map(g.nodes.map((node, i) => [node.id, at[i]]));
+  const hub = new Map<number, number>();
+  for (let i = 0; i < ids.length; i++) {
+    const h = hub.get(group[i]);
+    if (h === undefined || k[i] > k[h]) hub.set(group[i], i);
+  }
+  return new Map(ids.map((id, i) => [id, ids[hub.get(group[i])!]]));
 }
+
+/** The `n` nodes the most links, imports and mentions run through: what the rest of the files turn around. Folders don't count. */
+export function hubs(g: Graph, n = 3): string[] {
+  const d = new Map<string, number>();
+  for (const [a, b, kind] of g.edges) if (kind !== "folder") for (const id of [a, b]) d.set(id, (d.get(id) ?? 0) + 1);
+  return [...d].filter(([id]) => !id.startsWith("?")).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, n).map(([id]) => id);
+}
+
+/** The shortest way from one node to another, both ends included, either way along an edge: through links, imports and mentions when they reach, else through folders too. [] when nothing joins them. */
+export function path(g: Graph, from: string, to: string): string[] {
+  const walk = (edges: Edge[]) => {
+    const next = new Map<string, string[]>();
+    for (const [a, b] of edges) {
+      next.set(a, [...(next.get(a) ?? []), b]);
+      next.set(b, [...(next.get(b) ?? []), a]);
+    }
+    const prev = new Map<string, string>([[from, from]]);
+    for (const queue = [from]; queue.length; ) {
+      const at = queue.shift()!;
+      if (at === to) break;
+      for (const n of next.get(at) ?? []) {
+        if (prev.has(n)) continue;
+        prev.set(n, at);
+        queue.push(n);
+      }
+    }
+    if (!prev.has(to)) return [];
+    const out = [to];
+    while (out[0] !== from) out.unshift(prev.get(out[0])!);
+    return out;
+  };
+  if (from === to) return [from];
+  const content = walk(g.edges.filter(([, , k]) => k !== "folder"));
+  return content.length ? content : walk(g.edges);
+}
+
+const SAID: Record<Exclude<Kind, "folder">, [out: string, back: string]> = {
+  import: ["Imports", "Imported by"],
+  link: ["Links to", "Linked from"],
+  mention: ["Names", "Named in"],
+};
+
+/** Where a file sits among the others, in a few lines a model reads in place of the files themselves. "" when nothing joins it. */
+export function describe(id: string, g: Graph, most = 12): string {
+  const shown = (ids: string[]) => {
+    const names = ids.map((p) => (p.startsWith("?") ? `${p.slice(1)} (not written yet)` : p));
+    return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", ");
+  };
+  return (Object.keys(SAID) as (keyof typeof SAID)[])
+    .flatMap((kind) => {
+      const out = g.edges.filter(([a, , k]) => a === id && k === kind).map(([, b]) => b);
+      const back = g.edges.filter(([, b, k]) => b === id && k === kind).map(([a]) => a);
+      return [out.length ? `${SAID[kind][0]}: ${shown(out)}` : "", back.length ? `${SAID[kind][1]}: ${shown(back)}` : ""];
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+export type Point = { x: number; y: number; z: number };
+
+/**
+ * Where each node sits: on a sphere of radius 1. A force layout bound to its surface: every node pushes every other
+ * away, an edge pulls its ends together, and each step puts every node back on the sphere. So files that hang together
+ * gather into a region of one globe and the rest spread over it. Starts from a Fibonacci sphere (an even spread), so
+ * the same files always land the same way.
+ * ponytail: O(n²) per step, fine for a few hundred nodes; a Barnes-Hut octree when a vault holds thousands.
+ */
+export function sphereLayout(g: Graph, steps = 120): Map<string, Point> {
+  const n = g.nodes.length;
+  const p = new Float64Array(n * 3);
+  const turn = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n;
+    const r = Math.sqrt(1 - y * y);
+    p.set([Math.cos(turn * i) * r, y, Math.sin(turn * i) * r], i * 3);
+  }
+  const index = new Map(g.nodes.map((node, i) => [node.id, i]));
+  const links = g.edges.map(([a, b, kind]) => [index.get(a), index.get(b), WEIGHT[kind]]).filter((l): l is [number, number, number] => l[0] !== undefined && l[1] !== undefined);
+  const spacing = Math.sqrt((4 * Math.PI) / Math.max(n, 1)); // between neighbours in an even spread
+  const PUSH = 0.04 * spacing * spacing; // tuned on Arcanus's own src: an even globe, clusters still 2.4x tighter than the rest
+  const PULL = 0.04;
+  const move = new Float64Array(n * 3);
+  for (let s = 0; s < steps; s++) {
+    const heat = 1 - s / steps;
+    move.fill(0);
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const dx = p[i * 3] - p[j * 3];
+        const dy = p[i * 3 + 1] - p[j * 3 + 1];
+        const dz = p[i * 3 + 2] - p[j * 3 + 2];
+        const f = PUSH / Math.max(dx * dx + dy * dy + dz * dz, 1e-6);
+        move[i * 3] += dx * f;
+        move[i * 3 + 1] += dy * f;
+        move[i * 3 + 2] += dz * f;
+        move[j * 3] -= dx * f;
+        move[j * 3 + 1] -= dy * f;
+        move[j * 3 + 2] -= dz * f;
+      }
+    for (const [i, j, w] of links)
+      for (let c = 0; c < 3; c++) {
+        const d = (p[j * 3 + c] - p[i * 3 + c]) * PULL * w;
+        move[i * 3 + c] += d;
+        move[j * 3 + c] -= d;
+      }
+    const cap = spacing * (0.5 * heat + 0.02); // never further than this in one step
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+      // Only the move along the surface counts: what points out of the sphere or into it is dropped.
+      const out = move[i * 3] * x + move[i * 3 + 1] * y + move[i * 3 + 2] * z;
+      let [mx, my, mz] = [move[i * 3] - out * x, move[i * 3 + 1] - out * y, move[i * 3 + 2] - out * z];
+      const len = Math.hypot(mx, my, mz);
+      if (len > cap) [mx, my, mz] = [(mx * cap) / len, (my * cap) / len, (mz * cap) / len];
+      const [nx, ny, nz] = [x + mx, y + my, z + mz];
+      const r = Math.hypot(nx, ny, nz) || 1;
+      p.set([nx / r, ny / r, nz / r], i * 3);
+    }
+  }
+  return new Map(g.nodes.map((node, i) => [node.id, { x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2] }]));
+}
+
+/** The way from a to b along the sphere (a great-circle arc), as points at most `step` radians apart, both ends in. Two points straight across have no one way: a straight line. */
+export function arc(a: Point, b: Point, step = 0.08): Point[] {
+  const angle = Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.y * b.y + a.z * b.z)));
+  const s = Math.sin(angle);
+  if (angle < 1e-6 || s < 1e-3) return [a, b];
+  const k = Math.max(1, Math.ceil(angle / step));
+  return Array.from({ length: k + 1 }, (_, i) => {
+    const [wa, wb] = [Math.sin((1 - i / k) * angle) / s, Math.sin((i / k) * angle) / s];
+    return { x: a.x * wa + b.x * wb, y: a.y * wa + b.y * wb, z: a.z * wa + b.z * wb };
+  });
+}
+

@@ -10,7 +10,7 @@ import { interrupted, revise, settle, thought, type Operation } from "@/modules/
 import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
 import { isEcho, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
-import { FILE_COMMANDS, HOME, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, workspace, type Skill } from "@/modules/workspace";
+import { FILE_COMMANDS, HOME, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, shownAt } from "@/shared/pane";
 import { power, setPower } from "@/shared/power";
 import { stageShown, whenShown } from "@/shared/stage";
@@ -240,13 +240,20 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
   // What the notes being read link to ([[links]]), and what links to them: a subject split over small files is read whole.
   const front = ide.state.focus ? ide.state.activeRight : ide.state.active;
   const reading = [...(pinned && !pinned.href ? [pinned.label] : []), ...(front && front !== pinned?.label && !hushed(front) ? [front] : []), ...recalled.map((n) => `${HOME}/memory/${n.id}`)];
-  const linked = reading.length ? await linkedNotes(reading).catch(() => []) : [];
+  // And where the file in front sits among the others (what it imports, links and names, and what does so to it):
+  // the graph's few lines in place of reading every file around it.
+  const sitting = front && !hushed(front) ? front : "";
+  const [linked, sits] = await Promise.all([
+    reading.length ? linkedNotes(reading).catch(() => []) : [],
+    sitting ? whereItSits(sitting).catch(() => "") : "",
+  ]);
   const sources = [
     passages.length ? thought("retrieve", `Found ${passages.length} passages in your books`, { parents: [from], results: [...new Set(passages.map((p) => p.book))] }) : null,
     recalled.length ? thought("retrieve", `Recalled ${recalled.length} of your notes`, { parents: [from], results: recalled.map((n) => n.id) }) : null,
     pinned ? thought("retrieve", "Reading what you're showing me", { parents: [from], results: [pinned.label] }) : null,
     handed.length ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: filesNow().map(shortPath) }) : null,
     linked.length ? thought("retrieve", `Followed [[links]] to ${linked.length} notes`, { parents: [from], results: linked.map((n) => n.path) }) : null,
+    sits ? thought("retrieve", "Looked up where it sits in the knowledge graph", { parents: [from], results: [sitting] }) : null,
   ];
   const facts = factsBlock(plan.facts ?? [], plan.source);
   const { sections, report, used } = assemble(
@@ -264,6 +271,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
       },
       { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 3 },
       { label: "Linked notes", text: linked.map((n) => `[${n.path.split("/").pop()}]\n${n.text.trim()}`).join("\n\n"), priority: 4 },
+      { label: `Where ${sitting} sits among the files`, text: sits, priority: 4 },
     ],
     BUDGET
   );

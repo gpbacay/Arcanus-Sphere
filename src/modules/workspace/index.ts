@@ -6,7 +6,7 @@ export { FILE_COMMANDS, fileCommand, sourceAction } from "./terminal";
 export { fileCatalog, fileNames, searchFiles, shortPath, type FileResults } from "./search";
 export type { FileHit, FindOptions, LineHit } from "./find";
 export { ide, openFile, showFile } from "./ide";
-export { linkedNotes, openNote } from "./notes";
+export { linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
 export { sourceCommand } from "./command";
 export {

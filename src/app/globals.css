@@ -3162,23 +3162,30 @@ button.md-wiki:hover {
   color: var(--accent-hot);
 }
 
-/* The knowledge graph: squares for folders, dots for files, a solid line for what a folder holds, a dashed line for a [[link]]. Lit: the file open or pointed at, and what it connects to. */
+/* The knowledge graph: a 3D globe (NoteGraph.tsx draws it in WebGL), its name labels over it, and its summary. */
 .note-graph {
   position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.note-graph svg {
-  flex: 1;
-  width: 100%;
-  height: 100%;
+.note-graph-stage {
+  position: absolute;
+  inset: 0;
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
-.note-graph svg:active {
+.note-graph-stage:active {
   cursor: grabbing;
+}
+.note-graph-stage[data-pointing] {
+  cursor: pointer;
+}
+.note-graph-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .note-graph-sum {
   position: absolute;
@@ -3189,62 +3196,39 @@ button.md-wiki:hover {
   color: var(--text-faint);
   pointer-events: none;
 }
-.note-graph line {
-  stroke: var(--line-strong);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-.note-graph line[data-link] {
-  stroke-dasharray: 3 2;
-}
-.note-graph circle {
-  fill: var(--text-muted);
-  transition: fill 0.15s var(--ease);
-}
-.note-graph text {
-  fill: var(--text-muted);
-  font-size: 12px;
-  text-anchor: middle;
+/* Names on the globe: placed by the 3D view as it turns, faded as they go round the far side. */
+.note-graph-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
 }
-.note-graph g {
-  cursor: pointer;
-  outline: none;
+.note-graph-labels span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-shadow: 0 0 3px var(--bg-root), 0 0 6px var(--bg-root);
 }
-.note-graph rect {
-  fill: var(--accent);
-  fill-opacity: 0.28;
-  stroke: var(--accent);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
+.note-graph-labels span[data-near] {
+  color: var(--text);
 }
-.note-graph g[data-missing] circle {
-  fill: none;
-  stroke: var(--text-faint);
-  stroke-dasharray: 2 2;
+.note-graph-labels span[data-current] {
+  color: var(--accent-hot);
 }
-.note-graph svg[data-lit] g:not([data-near]),
-.note-graph svg[data-lit] line:not([data-near]) {
-  opacity: 0.3;
-}
-.note-graph line[data-near] {
-  stroke: var(--accent);
-}
-.note-graph g[data-near] circle,
-.note-graph g[data-near] rect {
-  fill: var(--accent);
-  fill-opacity: 1;
-}
-.note-graph g[data-near] text {
-  fill: var(--text);
-}
-.note-graph g[data-current] circle,
-.note-graph g[data-current] rect,
-.note-graph g:focus-visible circle,
-.note-graph g:focus-visible rect {
-  fill: var(--accent-hot);
-  fill-opacity: 1;
-  filter: drop-shadow(0 0 4px var(--accent));
+/* The keyboard's way into the globe: out of sight, but focusable and read aloud. */
+.note-graph-keys {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* A markdown file previewed in the Operating System, in the editor's place: the chat's markdown, at the pane's size. */

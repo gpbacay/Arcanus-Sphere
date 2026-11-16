@@ -6,7 +6,7 @@
 import { PC } from "./command";
 import { HOME, SOURCE, list, prose, read, workspace, write } from "./fs";
 import { openFile } from "./ide";
-import { fileGraph, linkGraph, neighbors, resolve, type Graph, type Note } from "./links";
+import { describe, fileGraph, linkGraph, neighbors, resolve, type Graph, type Note } from "./links";
 import { walk } from "./search";
 
 const MD = /\.(md|markdown)$/i;
@@ -58,11 +58,26 @@ export async function fileSystem(): Promise<{ dirs: string[]; files: string[] }>
   return { dirs, files };
 }
 
-/** The knowledge graph: the file tree, plus the [[links]] between notes. */
-export const noteGraph = async (): Promise<Graph> => {
-  const [{ dirs, files }, notes] = await Promise.all([fileSystem(), allNotes()]);
-  return fileGraph(dirs, files, notes);
-};
+const CODE = /\.(?:[cm]?[jt]sx?|css|scss|html?)$/i;
+let built: { version: number; graph: Promise<Graph> } | null = null;
+
+/** The knowledge graph: the file tree, the [[links]] and [text](links) between notes, and what code imports. Read once per change of the files. */
+export function noteGraph(): Promise<Graph> {
+  const { version } = workspace.state;
+  if (built?.version !== version) {
+    const graph = (async () => {
+      const [{ dirs, files }, notes] = await Promise.all([fileSystem(), allNotes()]);
+      const code = await Promise.all(files.filter((p) => CODE.test(p)).map(async (path) => ({ path, text: (await read(path).catch(() => null)) ?? "" })));
+      return fileGraph(dirs, files, [...notes, ...code]);
+    })();
+    built = { version, graph };
+    graph.catch(() => (built = null));
+  }
+  return built.graph;
+}
+
+/** Where a file sits in the graph, as a reply reads it: what it imports, links and names, and what does so to it. */
+export const whereItSits = async (path: string) => describe(path, await noteGraph());
 
 /** Open what a [[link]] in `from` means. A link no file answers yet makes that file, beside `from`, as Obsidian does. */
 export async function openNote(target: string, from: string) {
@@ -75,10 +90,10 @@ export async function openNote(target: string, from: string) {
   await openFile(path);
 }
 
-/** The notes linked to or from these files, not counting them: one step out in the graph. As the model reads them. */
+/** The notes linked to or from these files ([[links]] and [text](links), not inferred mentions), not counting them: one step out in the graph. As the model reads them. */
 export async function linkedNotes(paths: string[]): Promise<Note[]> {
   const notes = await allNotes();
   const graph = linkGraph(notes);
-  const near = new Set(paths.flatMap((p) => neighbors(p, graph)).filter((p) => !paths.includes(p)));
+  const near = new Set(paths.flatMap((p) => neighbors(p, graph, ["link"])).filter((p) => !paths.includes(p)));
   return [...near].flatMap((p) => notes.filter((n) => n.path === p).map((n) => ({ path: n.path, text: prose(n.text) })).filter((n) => n.text));
 }

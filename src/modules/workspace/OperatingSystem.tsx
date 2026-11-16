@@ -338,7 +338,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
             className="icon-btn"
             aria-label="Knowledge graph"
             aria-pressed={graphOpen && !tab}
-            title={graphOpen && !tab ? "Close the knowledge graph" : "Knowledge graph: folders, the files inside them, and the [[links]] between notes"}
+            title={graphOpen && !tab ? "Close the knowledge graph" : "Knowledge graph: folders, files, the links between notes, what code imports, and the clusters they form"}
             onClick={() => (graphOpen && !tab ? ide.set({ graphOpen: false }) : (ide.set({ graphOpen: true, active: "" }), showCenter()))}
           >
             <Waypoints size={15} />
@@ -357,7 +357,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
               <li>{hasSource ? <><code>source/</code>: the code Arcanus is running; save a file and it runs a moment later</> : <><code>source/</code>: its source code, when opened at localhost on the computer it runs from</>}</li>
             </ul>
             <p>
-              The knowledge graph draws every folder and the files inside it. Write <code>[[a note&apos;s name]]</code> in a note to link it to another; that link is a dashed line, and Arcanus reads a note&apos;s links with it.
+              The knowledge graph is a globe of every folder and the files inside it: drag to turn it, the wheel to come closer. Write <code>[[a note&apos;s name]]</code> or <code>[text](path)</code> in a note to link it to another; that link is a dashed line, and Arcanus reads a note&apos;s links with it. Code&apos;s imports are solid lines, a note that only names another is dotted, and files that hang together share a color. Point at a file to see the way to it from the one open.
             </p>
           </Info>
         </div>
