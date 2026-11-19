@@ -3,6 +3,8 @@
 // seeds, SURE or SELF_SHARE, or before putting a model back into the vote.
 import assert from "node:assert/strict";
 import { decide, fileSearch, routerMemory } from "./routes.ts";
+// eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
+import { toolPhrasings } from "../harness/index.ts";
 
 // Set 1 was written to judge routing; sets 2 and 3 separately, to check a change isn't just fitted to set 1.
 // "tool" messages need a registered tool to be claimed (skills.ts), so they aren't measured here.
@@ -137,4 +139,18 @@ for (const [text, query] of [["search your files for lore", "lore"], ["find gree
 }
 assert.equal((await decide(routerMemory(), "find the greeting in your code")).route, "source");
 assert.equal(fileSearch("find me a good pizza place"), null);
+// A connected MCP tool is found by what it does, not only by its name (brain.ts teachTools). Measured: 4 of 6 plain
+// requests reached the tool, against 1 of 6 by the seeds alone; "will it rain" and "github issue" still went to web.
+const tooled = routerMemory();
+for (const t of [
+  { name: "get_forecast", description: "Get the weather forecast for a city. Returns temperature and rain." },
+  { name: "create_issue", description: "Create a new issue in a GitHub repository." },
+  { name: "query_database", description: "Run a SQL query against the sales database." },
+]) for (const p of toolPhrasings(t)) tooled.remember(p, "tool");
+for (const text of ["what's the weather forecast for Davao", "create an issue in my repo about the login bug", "run a query on the sales database", "how many sales last month in the database"]) {
+  assert.equal((await decide(tooled, text)).route, "tool", text);
+}
+for (const text of ["what time is it", "what's 15 + 27", "search for the best laptops 2026", "hello!", "who built you", "write me a haiku about rain"]) {
+  assert.equal((await decide(tooled, text)).route, (await decide(routerMemory(), text)).route, text);
+}
 console.log("routing ok");

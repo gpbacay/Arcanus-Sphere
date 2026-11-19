@@ -203,6 +203,17 @@ export function matchTool(text: string): Tool | undefined {
   return undefined;
 }
 
+/**
+ * How a tool is asked for, for Hippocampus to route by: its name in words ("get_forecast" -> "get forecast") and the
+ * first sentence of its description. matchTool needs the exact name in the message; "will it rain tomorrow" never
+ * says get_forecast. Codex and Hermes find tools the same way, by what they do (Harness Engineering, Rec 4).
+ */
+export function toolPhrasings(tool: Pick<Tool, "name" | "description">): string[] {
+  const named = tool.name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-.]+/g, " ").toLowerCase().trim();
+  const said = tool.description.split(/(?<=[.!?])\s/)[0].trim().slice(0, 160);
+  return [...new Set([named, said].filter(Boolean))];
+}
+
 export function argsFor(schema: Tool["schema"], input: string): Record<string, string> {
   const key = schema?.properties ? Object.keys(schema.properties)[0] : undefined;
   return { [key || "input"]: input };
@@ -372,7 +383,25 @@ export const BUILT_IN_GUARDRAILS = `<!-- guardrails/built-in.md: the guardrails 
 - This computer's apps: only for requests from this computer, at localhost.
 - I never chain actions on my own. Each file command, git command or action on the computer is one you asked for.
 - Deleting a file asks you first. .arcanus, source and guardrails can't be renamed or deleted from my file list.
+- A tool on an MCP server runs on someone else's computer: the first time I use each one, I ask you first.
 `;
+
+/** The label the earlier questions ride under (see `earlier`). */
+export const EARLIER = "Earlier in this conversation, the user asked";
+
+/**
+ * The user's questions from turns that fell out of the window, the last `most` of them, each cut short: what the
+ * conversation was after survives the cut when its words don't. Mistral Vibe re-injects prior user messages after
+ * compaction for the same reason (Harness Engineering, Rec 7). No summary is written: on WebAssembly a SmolLM2 call
+ * to summarize would cost seconds before every reply, and the questions alone carry the goal.
+ */
+export function earlier(dropped: ChatTurn[], most = 3, chars = 100): string {
+  return dropped
+    .filter((t) => t.role === "user")
+    .slice(-most)
+    .map((t) => `- ${t.content.length > chars ? `${t.content.slice(0, chars)}…` : t.content}`)
+    .join("\n");
+}
 
 /** Facts as the model reads them: Arcanus's own notes, or what a web page or search (`source`) returned. */
 export function factsBlock(facts: string[], source?: string): string {
@@ -418,7 +447,8 @@ const LIVE_LEAST = 2;
 export function liveTurns(history: ChatTurn[], said: string, context: Section[] = []): Assembled & { turns: ChatTurn[]; budget: number } {
   const step = LIVE_MOST - LIVE_LEAST;
   const from = history.length <= LIVE_MOST ? 0 : Math.floor((history.length - LIVE_LEAST) / step) * step;
-  const fitted = assemble(context, LIVE_BUDGET);
+  // What fell out of the window, first and least important: it changes only when the window jumps.
+  const fitted = assemble([{ label: EARLIER, text: earlier(history.slice(0, from)), priority: 2 }, ...context], LIVE_BUDGET);
   const last = [...fitted.sections.map((s) => `${s.label}:\n${s.text}`), said].join("\n\n");
   return {
     ...fitted,

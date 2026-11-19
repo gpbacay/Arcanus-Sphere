@@ -8,6 +8,7 @@
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Store, IDLE, errorText, type Engine, type LoadState } from "@/shared/store";
 import { HOME, readFile, writeFile } from "@/modules/workspace";
+import { listTools, toolPhrasings } from "@/modules/harness";
 import { Hippocampus, type Example } from "./arcane/hippocampus.mjs";
 import { Occipital } from "./arcane/occipital.mjs";
 import { syncShelf } from "./library";
@@ -50,9 +51,25 @@ function loadRouter() {
   return router;
 }
 
+// A connected tool's phrasings (harness toolPhrasings), taught to the router for as long as the tool is there: this
+// session. Not saved, or a tool gone after a reload would still pull messages to the tool route.
+const taughtTools = new Set<string>();
+const TOOL_SEEDS = new Set<string>();
+
+function teachTools(memory: Hippocampus) {
+  for (const tool of listTools()) {
+    if (taughtTools.has(tool.name)) continue;
+    taughtTools.add(tool.name);
+    for (const phrasing of toolPhrasings(tool)) {
+      memory.remember(phrasing, "tool");
+      TOOL_SEEDS.add(norm(phrasing));
+    }
+  }
+}
+
 /** Keep what Hippocampus learned (not the seeds, which live in routes.ts) in .arcanus/routing.json. */
 async function save(memory: Hippocampus) {
-  const kept = memory.toJSON().filter((e) => !SEEDS.has(norm(e.text)));
+  const kept = memory.toJSON().filter((e) => !SEEDS.has(norm(e.text)) && !TOOL_SEEDS.has(norm(e.text)));
   await writeFile(LEARNED, `${JSON.stringify(kept, null, 2)}\n`).catch(() => undefined);
 }
 
@@ -97,6 +114,7 @@ const read = (text: string): ThoughtStep => ({ label: "Read the message", descri
 export async function think(text: string, opts?: { local?: boolean }): Promise<Plan> {
   const t0 = performance.now();
   const memory = await loadRouter();
+  teachTools(memory);
   const decided = await decide(memory, text, SKILLS);
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;

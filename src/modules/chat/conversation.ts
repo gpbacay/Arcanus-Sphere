@@ -3,7 +3,7 @@
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
 import { asksForFact, grounding, lookupQuery, recallNotes, recallPassages, routeNames, teach, think, type Plan } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, keepPronouns, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { listen } from "@/modules/listen";
 import { llm, modelSize, MODELS, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
@@ -256,8 +256,10 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     sits ? thought("retrieve", "Looked up where it sits in the Graph Engine", { parents: [from], results: [sitting] }) : null,
   ];
   const facts = factsBlock(plan.facts ?? [], plan.source);
+  const talk = conversed(prior).map((m): Turn => ({ role: m.role, content: m.text }));
   const { sections, report, used } = assemble(
     [
+      { label: EARLIER, text: earlier(talk.slice(0, -HISTORY)), priority: 3 },
       { label: GUARD, text: guard, priority: 0 },
       { label: STANDING, text: rules, priority: 1 },
       { label: `Instructions for the /${skill?.name} skill`, text: skill?.body ?? "", priority: 0 },
@@ -291,9 +293,9 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
   ]
     .filter(Boolean)
     .join("\n\n");
-  const history = conversed(prior)
+  const history = talk
     .slice(-HISTORY)
-    .map((m): Turn => ({ role: m.role, content: m.text.length > HISTORY_CHARS ? `${m.text.slice(0, HISTORY_CHARS)}…` : m.text }));
+    .map((t) => ({ ...t, content: t.content.length > HISTORY_CHARS ? `${t.content.slice(0, HISTORY_CHARS)}…` : t.content }));
   const lines = seen.map(reportLine);
   const step: ThoughtStep | null = lines.length
     ? { label: "Context", description: `${used.toLocaleString()} of ${BUDGET.toLocaleString()} characters`, results: lines }

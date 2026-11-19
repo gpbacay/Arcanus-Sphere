@@ -74,6 +74,9 @@ async function findInFiles(query: string, label: string): Promise<Outcome & { fo
 const FEATURES = /\bwhat (?:can|could) (?:you|arcanus) do\b|\b(?:your|arcanus'?s?) (?:features|abilities|capabilities|skills)\b|\b(?:features|abilities|capabilities) of (?:you|arcanus)\b/i;
 
 /** Arguments for a harness tool: ARC 1's, when it chose the tool; otherwise it reads an MCP tool's fields. */
+/** MCP tools the user let run this session. */
+const allowedTools = new Set<string>();
+
 async function argumentsFor(text: string, tool: Tool, arc: { name: string; arguments: Record<string, unknown> } | null) {
   if (arc?.name === tool.name) return arc.arguments;
   return tool.mcp ? toolArguments(text, tool) : {};
@@ -381,6 +384,12 @@ export const SKILLS: Skill[] = [
       if (!tool) return null;
       const args = await argumentsFor(text, tool, arc);
       const read = Object.entries(args).map(([k, v]) => `${k} = ${String(v)}`);
+      // An MCP tool runs on another server and can do anything it likes there, so its first call this session asks.
+      if (tool.mcp && !allowedTools.has(tool.name)) {
+        const asked = `Run the ${tool.name} tool on ${new URL(tool.mcp).host}${read.length ? ` with ${read.join(", ")}` : ""}? I won't ask again for this tool until I restart.`;
+        if (!window.confirm(asked)) return { step: { label: `Tool · ${tool.name}`, description: "You said no, so it did not run" }, reply: `I didn't run ${tool.name}.` };
+        allowedTools.add(tool.name);
+      }
       return {
         step: { label: `Tool · ${tool.name}`, description: arc?.name === tool.name ? "ARC 1 chose this tool" : tool.mcp ? `MCP ${tool.mcp}` : "Harness", results: read.length ? [`ARC 1 read: ${read.join(", ")}`] : undefined },
         reply: await callTool(tool.name, text, args),

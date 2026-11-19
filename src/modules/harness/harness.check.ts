@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, answersCall, argsFor, asSelf, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -95,6 +95,17 @@ assert.match(ONLY_ASKED, /only what the user asked/i);
 assert.equal(noted.turns[0].content, LIVE_SYSTEM);
 assert.equal(noted.turns[1].content.length, 161);
 assert.equal(noted.turns[2].content, "Notes you remembered:\n- My name is Sam.\n\nwhat is my name");
+
+// Questions that fell out of the window ride with the message, and change only when the window jumps.
+assert.equal(liveTurns(talked(8), "x").turns.at(-1)!.content, "x");
+const far = liveTurns(talked(9), "x").turns;
+assert.equal(far.at(-1)!.content, `${EARLIER}:\n- turn 0\n- turn 2\n- turn 4\n\nx`);
+assert.equal(liveTurns(talked(10), "x").turns.at(-1)!.content, far.at(-1)!.content);
+assert.equal(earlier([{ role: "user", content: "q".repeat(150) }, { role: "assistant", content: "a" }]), `- ${"q".repeat(100)}…`);
+assert.equal(earlier([]), "");
+
+assert.deepEqual(toolPhrasings({ name: "get_forecast", description: "Get the weather forecast. Returns JSON." }), ["get forecast", "Get the weather forecast."]);
+assert.deepEqual(toolPhrasings({ name: "createIssue", description: "" }), ["create issue"]);
 
 assert.deepEqual(argsFor({ properties: { city: {}, units: {} } }, "Manila"), { city: "Manila" });
 assert.deepEqual(argsFor(undefined, "2+2"), { input: "2+2" });
