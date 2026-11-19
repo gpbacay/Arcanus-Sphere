@@ -2,7 +2,7 @@
 // Measures routing on held-out messages (none of them is a seed) and fails if it gets worse. Re-run it after changing
 // seeds, SURE or SELF_SHARE, or before putting a model back into the vote.
 import assert from "node:assert/strict";
-import { decide, fileSearch, routerMemory } from "./routes.ts";
+import { decide, fileSearch, loreSection, routerMemory } from "./routes.ts";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
 import { toolPhrasings } from "../harness/index.ts";
 
@@ -132,6 +132,13 @@ for (const text of ["are you online?", "are we offline", "do I have internet", "
   assert.equal((await decide(routerMemory(), text)).route, "connection", text);
 }
 assert.equal((await decide(routerMemory(), "do you work offline")).route, "about");
+// Its lore: "# My name" for its own name, "# My origin" for who made it, even when the question says "name".
+for (const text of ["what is the name of your creator?", "what's your creator's name", "who made you", "where do you come from", "who is your maker"]) {
+  assert.equal(loreSection(text), "my origin", text);
+}
+for (const text of ["why are you called arcanus", "what does your name mean", "why were you named that", "what is arcane", "where does your name come from"]) {
+  assert.equal(loreSection(text), "my name", text);
+}
 // Searching its own files is claimed, with the words to find; its code stays the source route.
 for (const [text, query] of [["search your files for lore", "lore"], ["find greeting in my notes", "greeting"], ["where is the eli5 skill in your files?", "the eli5 skill"], ["find the file named self.md", "self.md"], ["please look through your workspace for ARCANE", "ARCANE"]]) {
   assert.equal((await decide(routerMemory(), text)).route, "files", text);

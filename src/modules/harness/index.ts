@@ -70,6 +70,20 @@ export function keepYears(text: string, facts: string[]): string {
   });
 }
 
+/**
+ * A reply that misses the person it was asked for, put right: asked "what is the name of your creator?", SmolLM2-135M
+ * answered "Arcanus", and the grounding check let it pass, since its facts say "Arcanus" too. A question for a person
+ * (who, whose, "the name of", "X's name") whose facts name someone (a first and last name) must say that name.
+ * Returns the facts' sentence that does, or null when the reply already has it or no person was asked for.
+ */
+export function missedName(question: string, reply: string, facts: string[]): string | null {
+  if (!/\b(?:who|whom|whose)\b|\bname of\b|['’]s name\b/i.test(question) || /\bwho are you\b/i.test(question)) return null;
+  const sentences = facts.flatMap((f) => f.split(/(?<=[.!?])\s+/));
+  const named = sentences.join(" ").match(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/)?.[0];
+  if (!named || reply.includes(named.split(" ")[0])) return null;
+  return sentences.find((s) => s.includes(named))!.trim();
+}
+
 // After "her", a word that starts a phrase of its own means "her" stood alone (him); anything else it owned (his).
 const NOT_OWNED = /^(?:and|or|but|to|for|with|in|on|at|by|from|of|as|that|this|so|because|when|if|then|too|again|now|a|an|the|about|into|over)$/i;
 

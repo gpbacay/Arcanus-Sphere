@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -103,6 +103,15 @@ assert.equal(far.at(-1)!.content, `${EARLIER}:\n- turn 0\n- turn 2\n- turn 4\n\n
 assert.equal(liveTurns(talked(10), "x").turns.at(-1)!.content, far.at(-1)!.content);
 assert.equal(earlier([{ role: "user", content: "q".repeat(150) }, { role: "assistant", content: "a" }]), `- ${"q".repeat(100)}…`);
 assert.equal(earlier([]), "");
+
+// A reply that misses the person asked for is put right from the facts; one that names them, or isn't asked for one, is left.
+const ORIGIN_FACT = "Gianne Bacay created me in the year 2025. He first built ARCANE, his neuromimetic AI library.";
+assert.equal(missedName("what is the name of your creator?", "Arcanus", [ORIGIN_FACT]), "Gianne Bacay created me in the year 2025.");
+assert.equal(missedName("what's your creator's name", "I am Arcanus.", [ORIGIN_FACT]), "Gianne Bacay created me in the year 2025.");
+assert.equal(missedName("who made you", "Gianne made me in 2025.", [ORIGIN_FACT]), null);
+assert.equal(missedName("when were you made", "In 2025.", [ORIGIN_FACT]), null);
+assert.equal(missedName("who made you", "Nobody.", ["I was made in 2025."]), null);
+assert.equal(missedName("who are you", "I'm Arcanus.", [identityBrief]), null);
 
 assert.deepEqual(toolPhrasings({ name: "get_forecast", description: "Get the weather forecast. Returns JSON." }), ["get forecast", "Get the weather forecast."]);
 assert.deepEqual(toolPhrasings({ name: "createIssue", description: "" }), ["create issue"]);

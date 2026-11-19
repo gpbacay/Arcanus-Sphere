@@ -3,7 +3,7 @@
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
 import { asksForFact, grounding, lookupQuery, recallNotes, recallPassages, routeNames, teach, think, type Plan } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { listen } from "@/modules/listen";
 import { llm, modelSize, MODELS, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
@@ -712,7 +712,14 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
           description: `First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}`,
         };
     const grounded = built.evidence.length ? grounding(text, built.evidence) : null;
-    if (grounded && grounded.score < 0.5) {
+    // Grounded is not answered: "Arcanus" is in its notes, but it is not the name of its creator.
+    const named = strict ? missedName(asked, text, built.evidence) : null;
+    if (named) {
+      text = named;
+      voice.cancel();
+      sayAll(text);
+      voiced(generating, "Speaking the corrected reply")();
+    } else if (grounded && grounded.score < 0.5) {
       // The model's words were already being spoken: stop them and say the replacement, so the chat and the voice agree.
       text = spokenLine(built.evidence[0]);
       voice.cancel();
@@ -732,6 +739,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       ...trace,
       wrote,
       ...(checked ? [checked] : []),
+      ...(named ? [{ label: "Corrected: it missed the name you asked for", description: "Said from my notes instead" }] : []),
       ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said" }] : []),
       ...(voice.state.state.off ? [] : [{ label: "Paradee-8M spoke it", description: "Sentence by sentence, as it was written" }]),
     ]);

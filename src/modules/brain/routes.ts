@@ -52,6 +52,12 @@ export const WHERE =
 /** Who made Arcanus, where it comes from, or why it has its name: answered from its lore (.arcanus/lore.md). */
 export const ORIGIN =
   /\b(?:who (?:made|created|built|designed|programmed) you|your (?:creator|maker|origin|story|lore|backstory)|who(?:'s| is) (?:your )?(?:creator|maker|gianne)|where (?:do|did) you come from|where are you from|how (?:were|was) you (?:made|born|created)|why (?:are|were) you (?:named|called)|why (?:is )?your name|(?:your|arcanus'?s?) name (?:mean|come from)|what does (?:your name|arcanus) mean|named (?:you )?(?:after|arcanus)|what is arcane)\b/i;
+/**
+ * The lore.md section that answers an origin question. "# My name" only for my own name: "what is the name of your
+ * creator" holds "name" but asks who made me, and given "# My name" SmolLM2 answered "Arcanus".
+ */
+export const loreSection = (text: string): "my name" | "my origin" =>
+  /\b(?:your name|named|called|name (?:mean|come)|arcane|arcanus)\b/i.test(text) ? "my name" : "my origin";
 /** A question about whether Arcanus, or this device, is online right now. "Do you work offline" asks what it can do,
  *  and stays with about. */
 export const CONNECTED =

@@ -15,7 +15,7 @@ import { openArtifact, openPane } from "@/shared/pane";
 import { plainText } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { artifactCommand, ASK_WEB, fileSearch, matchArtifact, ORIGIN, placeAsk, ROUTES, tripAsk, type ArtifactCommand, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, tripAsk, type ArtifactCommand, type Route } from "./routes";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -169,7 +169,7 @@ export const SKILLS: Skill[] = [
       if (ORIGIN.test(text)) {
         // One section, the one that answers: "why are you called Arcanus" reads "my name", anything else "my origin".
         const sections = await lore().catch((): Record<string, string> => ({}));
-        const heading = /\b(?:name|named|called|mean|arcane)\b/i.test(text) ? "my name" : "my origin";
+        const heading = loreSection(text);
         const told = sections[heading] ?? Object.values(sections)[0];
         if (told) return { step: { label: "Recalled my lore", description: ".arcanus/lore.md", results: [heading in sections ? heading : "the first section"] }, facts: [told] };
         const about = KNOWLEDGE.filter((k) => k.id === "creator" || k.id === "origin");

@@ -59,6 +59,8 @@ const CASES: Case[] = [
   },
   // Grounded in its own facts: the one that answers, in the first person, and nothing it wasn't asked.
   { ask: "Who made you?", facts: ["Gianne Bacay created me in 2025 to put his AI library, ARCANE, to work."], good: [/Gianne/], bad: [/\bArcanus (is|was)\b/] },
+  // "name" in the question once handed it the "# My name" lore, and it answered "Arcanus" (routes.ts loreSection).
+  { ask: "What is the name of your creator?", facts: ["Gianne Bacay created me in the year 2025. He first built ARCANE, his neuromimetic AI library, which works the way a brain does. He wanted an AI that puts ARCANE to work, so he made me, and every conversation with me tests it."], good: [/Gianne/] },
   { ask: "What time is it?", facts: CLOCK, good: [/3:42/], bad: [/November|Manila/] },
   { ask: "What's the date today?", facts: CLOCK, good: [/November 13/], bad: [/3:42/] },
   // Said aloud: a sentence or two.
