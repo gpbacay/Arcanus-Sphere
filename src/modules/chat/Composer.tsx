@@ -70,6 +70,11 @@ export function Composer() {
     if (choosingFile && !listed.ready) void fileNames();
   }, [choosingFile, listed.ready]);
 
+  // The list scrolls, so keep the row the arrow keys picked in view.
+  useEffect(() => {
+    document.querySelector('.commands [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [pick, filePick]);
+
   function field() {
     const el = document.getElementById(COMPOSER_ID);
     return el instanceof HTMLTextAreaElement ? el : null;
