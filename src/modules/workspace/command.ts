@@ -37,6 +37,24 @@ export function diskParts(path: string): string[] {
   return [top, ...rest];
 }
 
+// ------------------------------------------------------------------ what a change touched
+
+/**
+ * Whether a change to `paths` can change the artifacts' pages: a path in `artifacts` (".arcanus/artifacts"), or a
+ * folder holding it. What the artifacts keep (`artifacts`/data/) is not a page, so an artifact saving its data doesn't
+ * make the pane read every page again. No paths means the change is unknown (a git command, another folder opened):
+ * it may have touched them.
+ */
+export function artifactsTouched(paths: string[] | undefined, artifacts: string): boolean {
+  if (!paths) return true;
+  const data = `${artifacts}/data`;
+  return paths.some((raw) => {
+    const path = raw.split("/").filter(Boolean).join("/");
+    if (path === data || path.startsWith(`${data}/`)) return false;
+    return path === artifacts || path.startsWith(`${artifacts}/`) || artifacts.startsWith(`${path}/`) || !path;
+  });
+}
+
 // ------------------------------------------------------------------ git
 
 const GIT = ["status", "diff", "log", "show", "add", "restore", "commit", "branch", "switch", "checkout", "stash", "pull", "push", "fetch", "merge", "reset", "rm", "mv", "tag", "blame", "grep", "ls-files", "rev-parse", "remote"];

@@ -5,9 +5,9 @@
 // The Graph of Thought, the search engine and the world map are files, so their code is Arcanus's own to read and
 // rewrite, and a page dropped beside them becomes a tab the same way. A file runs sealed in a frame (seal.ts) and
 // reaches Arcanus only through the bridge (bridge.ts).
-import { AppWindow, CodeXml, EllipsisVertical, MapPin, Network, RotateCcw, Search, type LucideIcon } from "lucide-react";
+import { AppWindow, CodeXml, EllipsisVertical, MapPin, Network, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { artifacts, BUILT_IN_ARTIFACTS, openFile, restoreArtifact, workspace, type Artifact } from "@/modules/workspace";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, openFile, restoreArtifact, workspace, type Artifact } from "@/modules/workspace";
 import { pane, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -25,7 +25,7 @@ const shipped = (file: Artifact) => BUILT_IN_ARTIFACTS.includes(file.name);
 /** A file's tab: named by its <title>, explained by its <meta name="description">. */
 const fileTab = (file: Artifact): Tab => ({
   id: file.name,
-  label: file.text.match(/<title>([^<]*)<\/title>/i)?.[1].trim() || file.name.replace(/\.html?$/i, ""),
+  label: artifactTitle(file),
   hint: file.text.match(/<meta\s+name="description"\s+content="([^"]*)"/i)?.[1],
   icon: ICONS[file.name] ?? AppWindow,
   file,
@@ -40,7 +40,8 @@ export function Artifacts({ pages }: { pages: ArtifactPage[] }) {
 function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: Section | null; wide: boolean; front: boolean }) {
   const chosen = useStore(pane, (s) => s.artifact);
   const back = useStore(pane, (s) => s.artifactBack);
-  const version = useStore(workspace, (s) => s.version); // a file saved, added or deleted: the tabs are read again
+  // An artifact's page saved, added or deleted: the tabs are read again. Not for other files, or what an artifact keeps.
+  const version = useStore(workspace, (s) => s.artifacts);
   const [files, setFiles] = useState<Artifact[] | null>(null);
   const [readAt, setReadAt] = useState(-1); // the version the files were read at
   const [ready, setReady] = useState(false);
@@ -138,37 +139,72 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
   );
 }
 
+/** An error in a sealed page: the latest, and how many since it last loaded. `line` is the line in its own file. */
+type Fault = { text: string; line?: number; count: number };
+
 /** A file artifact, running sealed, connected to Arcanus by the bridge: what it may see, and what it may ask for. */
 function Frame({ file, label }: { file: Artifact; label: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [head, setHead] = useState("");
   const [height, setHeight] = useState<number | null>(null); // the page's own, once it sends it: the pane fits it
+  const [fault, setFault] = useState<Fault | null>(null);
   useEffect(() => void seal().then(setHead), []);
+  // The page's lines start after the seal's: an error's line in the frame, less these, is its line in the file.
+  const before = useRef(0);
+  useEffect(() => void (before.current = head.split("\n").length - 1), [head]);
+  // A page saved again starts with no errors. Not on load: an error in the page's first run comes before its load event.
+  useEffect(() => setFault(null), [file.text]);
 
   const link = useRef<ReturnType<typeof connect> | null>(null);
 
   useEffect(() => {
-    link.current = connect(() => frame.current?.contentWindow);
+    link.current = connect(() => frame.current?.contentWindow, file.name);
     const heard = (e: MessageEvent) => {
-      if (e.source === frame.current?.contentWindow && e.data?.arcanus === "height" && Number.isFinite(e.data.height)) setHeight(Math.ceil(e.data.height));
+      if (e.source !== frame.current?.contentWindow) return;
+      if (e.data?.arcanus === "height" && Number.isFinite(e.data.height)) setHeight(Math.ceil(e.data.height));
+      if (e.data?.arcanus === "error") {
+        const at = Number(e.data.line) - before.current;
+        setFault((was) => ({ text: String(e.data.error), line: at > 0 ? at : undefined, count: (was?.count ?? 0) + 1 }));
+      }
     };
     window.addEventListener("message", heard);
     return () => {
       link.current?.off();
       window.removeEventListener("message", heard);
     };
-  }, []);
+  }, [file.name]);
 
-  return head ? (
-    <iframe
-      ref={frame}
-      className="art-frame"
-      title={label}
-      sandbox="allow-scripts"
-      srcDoc={head + file.text}
-      onLoad={() => link.current?.sendAll()}
-      data-fit={height !== null || undefined}
-      style={height !== null ? { height } : undefined}
-    />
-  ) : null;
+  if (!head) return null;
+  return (
+    <>
+      {fault ? (
+        <div className="art-error" role="alert">
+          <TriangleAlert size={14} aria-hidden />
+          <p>
+            {fault.text}
+            {fault.line ? <span className="art-error-at"> · line {fault.line}</span> : null}
+            {fault.count > 1 ? <span className="art-error-at"> · {fault.count} errors</span> : null}
+          </p>
+          {file.path ? (
+            <button type="button" className="art-error-edit" onClick={() => void openFile(file.path).catch(() => undefined)}>
+              Edit its code
+            </button>
+          ) : null}
+          <button type="button" className="icon-btn" aria-label="Dismiss the error" title="Dismiss" onClick={() => setFault(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+      <iframe
+        ref={frame}
+        className="art-frame"
+        title={label}
+        sandbox="allow-scripts"
+        srcDoc={head + file.text}
+        onLoad={() => link.current?.sendAll()}
+        data-fit={height !== null || undefined}
+        style={height !== null ? { height } : undefined}
+      />
+    </>
+  );
 }

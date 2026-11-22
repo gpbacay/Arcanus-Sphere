@@ -138,6 +138,85 @@ try {
   await until("the Artifacts pane closed", () => page(`!document.querySelector(".artifacts-pane:not([hidden])")`));
   log("artifacts: made, turned off and on, renamed, deleted; a shipped one only turned off");
 
+  // Scripts (modules/codemode): run sealed, reaching Arcanus's files only through the calls they are given.
+  const command = async (line, seconds = 60) => {
+    const sel = ".msg[data-role=assistant][data-kind=command]";
+    const before = await page(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+    await type(".composer textarea", line);
+    await enter();
+    await until(`an answer to ${line.slice(0, 60)}`, () => page(`document.querySelectorAll(${JSON.stringify(sel)}).length > ${before}`), seconds);
+    return text(`${sel} .msg-bubble`);
+  };
+  const script = async (name, code, seconds) => (await command(`/write .arcanus/scripts/${name}.js ${code}`), command(`/script ${name}`, seconds));
+  const listed = await command("/script");
+  if (!/workspace-summary/.test(listed) || !/declare const arcanus/.test(listed)) throw new Error(`/script didn't list the scripts and their calls: ${listed.slice(0, 300)}`);
+  const wrote = await script("e2e-files", `await arcanus.fs.write(".arcanus/e2e/out.txt", "from a script"); return await arcanus.fs.read(".arcanus/e2e/out.txt");`);
+  if (!/^from a script/.test(wrote) || !/✓ fs\.write/.test(wrote)) throw new Error(`A script didn't write and read a file: ${wrote}`);
+  const guarded = await script("e2e-guard", `return await arcanus.fs.write(".arcanus/guardrails/rules.md", "x").then(() => "WROTE", (e) => "refused: " + e.message);`);
+  if (!/^refused: My guardrails/.test(guarded)) throw new Error(`A script reached the guardrails: ${guarded}`);
+  const net = await script("e2e-net", `return await fetch("https://example.com").then(() => "REACHED", () => "blocked");`);
+  if (!/^blocked/.test(net)) throw new Error(`A script reached the network: ${net}`);
+  const loop = await script("e2e-loop", "while (true) {}", 60);
+  if (!/ran out of time/.test(loop)) throw new Error(`An endless script wasn't stopped: ${loop}`);
+  // Asked in plain words: the script that counts answers, with its count, not a guess.
+  const counted = await ask("how many notes do I have?");
+  if (!/^I have \d+ notes?, /.test(counted.reply) || !/Script · workspace-summary/.test(counted.trace)) throw new Error(`The question didn't reach its script: ${JSON.stringify(counted)}`);
+  log(`scripts: listed, wrote and read a file, kept out of the guardrails and the network, a loop stopped; asked: ${counted.reply}`);
+
+  // An artifact gets a script's calls only once allowed. Sealed, it shows what happened by the file it opens.
+  const probe = (name) =>
+    command(`/write .arcanus/artifacts/${name}.html <title>${name}</title><script>arcanus.call("fs.read", ".arcanus/self.md").then((t) => arcanus.call("file.open", t && t.startsWith("# Arcanus") ? ".arcanus/lore.md" : ".arcanus/AGENTS.md"), () => arcanus.call("file.open", ".arcanus/SKILL.md"));</script>`);
+  const tabOpen = (path) => page(`[...document.querySelectorAll('button[role=tab]')].some((b) => b.title.startsWith(${JSON.stringify(`${path} — `)}))`);
+  await probe("e2e-refused");
+  await probe("e2e-granted");
+  await page(`window.confirm = () => false`);
+  await ask("open the e2e-refused artifact");
+  await until("the refused artifact to be told no", () => tabOpen(".arcanus/SKILL.md"));
+  if (await tabOpen(".arcanus/lore.md")) throw new Error("A refused artifact read my files");
+  await page(`window.confirm = () => true`);
+  await ask("open the e2e-granted artifact");
+  await until("the allowed artifact to read my files", () => tabOpen(".arcanus/lore.md"));
+  for (const name of ["e2e-refused.html", "e2e-granted.html"]) await command(`/rm .arcanus/artifacts/${name}`);
+  await command("/rm .arcanus/e2e");
+
+  // Made by name, an artifact works at once: from a template that ships in Arcanus's code.
+  const counter = await ask("make a counter artifact");
+  if (!/from my counter template/.test(counter.reply)) throw new Error(`No template used: ${counter.reply}`);
+  await until("the counter's tab, chosen", () => page(`${tab("counter.html")}?.getAttribute("aria-selected") === "true"`));
+  // What an artifact keeps is on this device, in its own file, with no question asked, and there when it opens again.
+  // It counts its own openings: the first opens ARCANUS.md, the second self.md.
+  await page(`window.confirm = () => { throw new Error("the store asked for permission"); }`);
+  await command(`/write .arcanus/artifacts/e2e-store.html <title>e2e-store</title><script>arcanus.call("store.get", "opened").then((n) => arcanus.call("store.set", "opened", (n || 0) + 1).then(() => arcanus.call("file.open", n === 1 ? ".arcanus/self.md" : ".arcanus/ARCANUS.md")));</script>`);
+  await ask("open the e2e-store artifact");
+  await until("the store's first opening", () => tabOpen(".arcanus/ARCANUS.md"));
+  await ask("open the world map");
+  await ask("open the e2e-store artifact");
+  await until("the store read back on its second opening", () => tabOpen(".arcanus/self.md"));
+  const keptFile = await script("e2e-kept", `return await arcanus.fs.read(".arcanus/artifacts/data/e2e-store.json");`);
+  if (!/"opened": 2/.test(keptFile)) throw new Error(`The artifact's data isn't in its file: ${keptFile}`);
+  // A sealed page has no console: its error shows in its pane, with the line in its own file.
+  await command(`/write .arcanus/artifacts/e2e-broken.html <title>e2e-broken</title><script>notDefinedAnywhere();</script>`);
+  await ask("open the e2e-broken artifact");
+  const shownError = await until("the artifact's error, shown", () => text(".art-error"));
+  if (!/notDefinedAnywhere is not defined/.test(shownError) || !/line 1(?!\d)/.test(shownError) || !/Edit its code/.test(shownError)) throw new Error(`The error wasn't shown right: ${shownError}`);
+  await page(`window.confirm = () => true`);
+  for (const name of ["e2e-store.html", "e2e-broken.html", "counter.html", "data/e2e-store.json"]) await command(`/rm .arcanus/artifacts/${name}`);
+  for (const file of ["ARCANUS.md", "self.md"]) {
+    if (await page(`!!document.querySelector('[aria-label="Close ${file}"]')`)) await click(`[aria-label="Close ${file}"]`);
+  }
+  log(`artifacts: a counter made from its template; data kept on this device and read back; an error shown: ${shownError.replace(/\s+/g, " ").slice(0, 80)}`);
+  // The files it opened are closed too: an open file is read with every message, and lore.md in front had SmolLM2
+  // answer "why is the sky blue" with my biography. Then both panes: an open pane slows SmolLM2 past the next timeout.
+  for (const file of ["SKILL.md", "lore.md"]) {
+    if (await page(`!!document.querySelector('[aria-label="Close ${file}"]')`)) await click(`[aria-label="Close ${file}"]`);
+  }
+  await until("the files the artifacts opened closed", async () => !(await tabOpen(".arcanus/SKILL.md")) && !(await tabOpen(".arcanus/lore.md")));
+  for (const pane of ["Artifacts", "Operating System"]) {
+    if (await page(`!!document.querySelector('[aria-label="Close ${pane}"]')`)) await click(`[aria-label="Close ${pane}"]`);
+  }
+  await until("the Artifacts and Operating System panes closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"], [aria-label="Close Operating System"]')`));
+  log("artifacts: a script's calls refused until allowed, then answered");
+
   // Written by SmolLM2.
   const written = await ask("Why is the sky blue?");
   const speed = written.trace.match(/First word in [\d.]+ s[^·]*· \d+ tokens at [\d.]+ tok\/s/)?.[0];

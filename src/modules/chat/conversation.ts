@@ -880,7 +880,7 @@ export const COMMANDS = [
   { name: "/remember", hint: "Keep a note in .arcanus/memory: /remember <note>" },
   { name: "/teach", hint: "Teach Arcanus what your last message needed: /teach <route>" },
   { name: "/skill", hint: "Make a skill: /skill <name> <instructions>" },
-  { name: "/save", hint: "Save the last reply to .arcanus/artifacts" },
+  { name: "/save", hint: "Save the last reply to .arcanus/saved" },
   { name: "/context", hint: "Show what the last reply read" },
   { name: "/agents", hint: "Put a team of agents to work, a conversation each: /agents <task>. Alone, lists them" },
   { name: "/role", hint: "Make this conversation an agent from AGENTS.md: /role <name>, /role none" },

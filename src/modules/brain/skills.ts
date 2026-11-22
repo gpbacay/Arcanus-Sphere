@@ -8,14 +8,14 @@ import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
 import { browse, browserUrl, commandTool, isSite, mergeCall, search, SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, openApp, operate } from "@/modules/device";
-import { artifacts, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeFile, restoreArtifact, retitleArtifact, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact } from "@/modules/workspace";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
 import { openArtifact, openPane } from "@/shared/pane";
 import { plainText } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, tripAsk, type ArtifactCommand, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, scriptAsk, tripAsk, type ArtifactCommand, type Route } from "./routes";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -88,7 +88,7 @@ async function argumentsFor(text: string, tool: Tool, arc: { name: string; argum
  */
 async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
   const step = (label: string, results?: string[]) => ({ label, description: "My artifacts, not the language model", results });
-  const all = (await artifacts(true)).map((a) => ({ ...a, title: a.text.match(/<title>([^<]*)<\/title>/i)?.[1].trim() || a.name.replace(/\.html?$/i, "") }));
+  const all = (await artifacts(true)).map((a) => ({ ...a, title: artifactTitle(a) }));
   const on = all.filter((a) => !a.off).map((a) => a.title);
   const off = all.filter((a) => a.off).map((a) => a.title);
   const listed = `My artifacts: ${on.join(", ") || "none"}.${off.length ? ` Turned off: ${off.join(", ")}.` : ""}`;
@@ -97,9 +97,14 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
     return { step: step("Listed my artifacts", [...on, ...off.map((t) => `${t} (off)`)]), reply: listed };
   }
   if (c.kind === "new") {
-    const { name, path } = await newArtifact(c.name);
+    const { name, path, template } = await newArtifact(c.name);
     openArtifact(name);
-    return { step: step("Made an artifact", [path]), reply: `Made the ${c.name} artifact and opened it. Say "edit the ${c.name} artifact" to write its code.` };
+    // What it really does, from the template it was made from: a blank page is not claimed to be a working one.
+    if (template) return { step: step(`Made an artifact from my ${template.kind} template`, [path]), reply: `Made the ${c.name} artifact from my ${template.kind} template and opened it. ${template.about} It works offline.` };
+    return {
+      step: step("Made an artifact", [path]),
+      reply: `Made the ${c.name} artifact and opened it. It's a blank page: say "edit the ${c.name} artifact" to write its code. I make working ones by name: a ${TEMPLATE_KINDS.slice(0, -1).join(", ")} or ${TEMPLATE_KINDS.at(-1)}.`,
+    };
   }
   const a = matchArtifact(c.name, all);
   if (!a && /^(?:graph engine|knowledge graph)$/i.test(c.name)) {
@@ -146,8 +151,46 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
       }
       if (!window.confirm(`Delete the ${a.title} artifact (${a.name})? This can't be undone.`)) return { step: step("Kept", [a.name]), reply: `I kept ${a.title}.` };
       await removeFile(a.path);
-      return { step: step("Deleted an artifact", [a.name]), reply: `Deleted ${a.title}.` };
+      await removeArtifactData(a.name); // and what it kept: nothing would ever read it again
+      return { step: step("Deleted an artifact", [a.name]), reply: `Deleted ${a.title} and what it kept.` };
   }
+}
+
+const scriptName = (s: string) => s.toLowerCase().replace(/\.js$/i, "").replace(/[-_\s]+/g, " ").trim();
+
+/** The script a message wants: the one it names, or the one whose phrasings are nearest to it (Hippocampus, as recall). */
+function pickScript(text: string, all: Script[]): Script | undefined {
+  const named = scriptAsk(text);
+  if (named) return all.find((s) => scriptName(s.name) === scriptName(named));
+  const memory = new Hippocampus(null, { k: 1, occipital: new Occipital() });
+  for (const s of all) for (const phrasing of [s.description, ...s.asks]) if (phrasing) memory.remember(phrasing, s.path);
+  const near = memory.neighbors(text)[0]?.label;
+  return all.find((s) => s.path === near);
+}
+
+/**
+ * Run a script and answer with what it returned, word for word: a count, a list, a file's line. Nothing for the
+ * language model to guess at. Its calls are the step's results, so what it read and changed is shown.
+ */
+async function runScriptSkill(text: string): Promise<Outcome | null> {
+  const all = await scripts();
+  const script = pickScript(text, all);
+  const named = scriptAsk(text);
+  if (!script) {
+    if (!named) return null; // drawn by the phrasings of a script that is gone: plain chat
+    return { step: { label: "Looked through my scripts", results: all.map((s) => s.name) }, reply: `I have no script called ${named}.${all.length ? ` My scripts: ${all.map((s) => s.name).join(", ")}.` : ""}` };
+  }
+  const { callLine, formatValue, runScript } = await import("@/modules/codemode"); // loaded when needed: it imports modules that import this one
+  const run = await runScript(script.path);
+  const calls = run.calls.map(callLine);
+  return {
+    step: {
+      label: `Script · ${script.name}`,
+      description: `${run.error ? "Failed" : "Ran"} sealed in ${run.ms} ms · ${run.calls.length} ${run.calls.length === 1 ? "call" : "calls"}`,
+      results: calls.length > 8 ? [...calls.slice(0, 8), `… and ${calls.length - 8} more`] : calls,
+    },
+    reply: run.error ? `My ${script.name} script failed: ${run.error}` : formatValue(run.result, 1500) || `I ran ${script.name}. It finished without a result.`,
+  };
 }
 
 export const CHAT: Skill = route("chat");
@@ -283,6 +326,11 @@ export const SKILLS: Skill[] = [
       const query = fileSearch(text);
       return query ? findInFiles(query, "Searched my files") : null;
     },
+  },
+  {
+    // Before device and web, so "run the backup script" is never an app or a site.
+    ...route("script"),
+    run: runScriptSkill,
   },
   {
     ...route("device"),

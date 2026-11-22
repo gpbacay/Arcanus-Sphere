@@ -1,14 +1,15 @@
 "use client";
 
-// Arcanus working its own files: the chat's file commands (/ls, /open, /write, /replace, /git …) and what it does
-// when a message asks for its source in plain words ("open your source code", "what branch are you on"). Every one
-// is a single action you asked for; Arcanus never chains them on its own.
+// Arcanus working its own files: the chat's file commands (/ls, /open, /write, /replace, /git, /script …) and what it
+// does when a message asks for its source in plain words ("open your source code", "what branch are you on"). Every one
+// is a single action you asked for; Arcanus never chains them on its own. A script (/script) is one action that makes
+// many calls: each is checked and shown (modules/codemode).
 // The language model is not in here. SmolLM2 is far too small to write working code, so Arcanus edits its code with
 // exact text: yours in the editor, or /write and /replace. Add a model-written edit when a model that can code is on board.
 import { go } from "@/modules/web";
 import { chatLine, openArtifact, pin } from "@/shared/pane";
 import { redirect, resolve, words, type SourceCommand } from "./command";
-import { GUARDRAILS, HOME, PC, SOURCE, changed, expand, git, list, makeFolder, onDisk, read, remove, rename, write } from "./fs";
+import { GUARDRAILS, HOME, PC, SCRIPTS, SOURCE, changed, expand, git, list, makeFolder, onDisk, read, remove, rename, scripts, write } from "./fs";
 import { closeTab, ide, openDir, openFile } from "./ide";
 import { runShell, searchSource, source, sourceFiles, sourceGit } from "./source";
 
@@ -51,7 +52,24 @@ export const FILE_COMMANDS = [
   { name: "/rm", hint: "Delete a file or folder: /rm <path>" },
   { name: "/find", hint: "Search my source code: /find <words>" },
   { name: "/git", hint: "Run git on my source: /git status, /git commit -m \"…\"" },
+  { name: "/script", hint: "Run one of my scripts: /script <name>. Alone, lists them and what they can call" },
 ];
+
+/** The script `said` means: a path, or a name in .arcanus/scripts with or without its .js. */
+async function scriptAt(said: string, cwd: string) {
+  for (const path of [expand(resolve(cwd, said)), `${SCRIPTS}/${said}`, `${SCRIPTS}/${said}.js`]) {
+    if ((await read(path).catch(() => null)) !== null) return path;
+  }
+  throw new Error(`I have no script called ${said}. /script lists them.`);
+}
+
+/** /script alone: my scripts, how one is written, and every call it can make. */
+async function scriptHelp() {
+  const { describe } = await import("@/modules/codemode"); // loaded when needed: codemode imports this module
+  const mine = await scripts();
+  const listed = mine.length ? `My scripts:\n${mine.map((s) => `  ${s.name.padEnd(22)} ${s.description}`).join("\n")}` : "I have no scripts yet.";
+  return `${listed}\n\nA script is a .js file in ${SCRIPTS}/, written as the body of an async function: it can await, and what it returns is the result. Its first comment line says what it does; "// ask: …" lines say how you ask for it, so I run it when you do. It runs sealed, with no network, and reaches my files and tools only through these calls:\n\n${describe()}`;
+}
 
 /** A commit as Arcanus says it: when, then its subject cut to 72 characters (a subject can run to a paragraph). */
 const COMMIT = "%cr: %<(72,trunc)%s";
@@ -150,6 +168,12 @@ export function fileCommand(name: string, arg: string, cwd = ""): (() => Promise
         const { out, code } = await git(...words(arg));
         return out || (code ? `git ${first} failed.` : `git ${first}: done.`);
       };
+    case "/script":
+      if (!first) return scriptHelp;
+      return async () => {
+        const { report, runScript } = await import("@/modules/codemode");
+        return report(await runScript(await scriptAt(first, cwd)));
+      };
     default:
       return null;
   }
@@ -191,11 +215,12 @@ const HELP: [string, string][] = [
   ["FIND", "Searches my source code."],
   ["GIT", "Runs git on my source."],
   ["SOURCE", "Opens my source code, and says what state it is in."],
+  ["SCRIPT", "Runs one of my scripts: script <name>. Alone, lists them and what they can call."],
 ];
 /** On the disk (my source, This PC), a line none of the above takes runs in this computer's own shell. */
 const SHELL = "In source\\ and on This PC (cd C:\\), anything else runs in the computer's own shell: npm i, npm run dev, node, python. Ctrl+C stops it.";
 /** What the terminal runs: the builtins above, and my own programs, which are the file commands of the chat. */
-const PROGRAMS = ["open", "read", "write", "replace", "find", "git", "source"];
+const PROGRAMS = ["open", "read", "write", "replace", "find", "git", "source", "script"];
 const NAMES = HELP.map(([n]) => n.toLowerCase());
 const PROTECTED = [HOME, SOURCE, GUARDRAILS, PC];
 const NO_FILE = "The system cannot find the file specified.";

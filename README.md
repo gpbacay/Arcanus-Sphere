@@ -46,13 +46,39 @@ Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.a
   AGENTS.md             the roles its agents take, one "## name" section each, in the order /agents runs them
   skills/<name>/SKILL.md  a skill: frontmatter `name` and `description`, then instructions. Run it with /<name> <message>
   memory/*.md           notes; the ones a message is about are recalled into the reply's context
-  artifacts/            what Arcanus saved: replies (/save) and web pages; and its artifacts, the .html pages the Artifacts pane runs (the Graph of Thought, the search engine, the world map, and any you add)
+  artifacts/            its artifacts, the .html pages the Artifacts pane runs (the Graph of Thought, the search engine, the world map, and any you add); data/ holds what each keeps
+  saved/                what Arcanus saved: replies (/save), and what an artifact saves
+  scripts/*.js          scripts: small programs that work through Arcanus's files and tools (see Scripts below)
   source/               Arcanus's own source code: this project, mounted from the server it runs from (localhost only)
 ```
 
 By default the folder lives privately in the browser (the Origin Private File System). **Open a folder** in the Operating System (Chrome and Edge) and Arcanus works in that folder on your device instead, creating `<folder>/.arcanus/`; it asks for access again after a reload. You can open and edit any file there, and **Ask Arcanus** hands a file to the model to read with your messages.
 
 From the chat: `/skill <name> <instructions>` makes a skill, `/remember <note>` keeps a note, `/save` saves the last reply, `/context` shows what the last reply read, `/teach <route>` corrects where your last message was routed (kept in `.arcanus/routing.json`). `/ls`, `/open`, `/read`, `/write`, `/replace`, `/mkdir`, `/mv` and `/rm` manage any file.
+
+### Scripts
+
+A script is a `.js` file in `.arcanus/scripts/`, written as the body of an async function. It reaches Arcanus's files and tools as functions on one global, `arcanus` (`arcanus.fs.read(path)`, `arcanus.memory.list()`, `arcanus.tools.<name>(args)`), and what it returns is the result. Its first comment line says what it does, and `// ask: a | b` lines say how you ask for it:
+
+```js
+// Count my notes, skills, books, artifacts and scripts.
+// ask: how many notes do I have | how many skills do you have
+const notes = (await arcanus.fs.list(".arcanus/memory")).length;
+return `I have ${notes} notes.`;
+```
+
+`/script <name>` runs one (`script` in the terminal), and `/script` alone lists them with every call a script can make, as TypeScript declarations. Ask for what a script does ("how many notes do I have") and Arcanus runs it and answers with exactly what it returned, so a count or a list from its own files is never a guess. The language model never writes the code.
+
+A script runs sealed: a sandboxed frame with no origin and no network, with the script in a worker inside it. It is stopped after 30 seconds of its own time or 500 calls, and every call it makes is checked and shown. It can't change the guardrails, touch This PC, or run the shell or git. It asks before it deletes a file, and before it reaches outside the device (the web, MCP tools). An artifact can make the same calls (`arcanus.call("fs.read", path)`) once you allow it, and anything but reading waits for a press in it.
+
+### Artifacts
+
+An artifact is an `.html` page in `.arcanus/artifacts/`, run as a tab of the Artifacts pane: sealed, with no network, reaching Arcanus only through `arcanus.on(topic, fn)` and `arcanus.call(name, ...args)` ([bridge.ts](src/modules/artifacts/bridge.ts) lists them all).
+
+- **Made by name.** "Make a timer artifact" gives a working one, not a blank page. The templates are a clock, timer, checklist, notes and counter. They ship inside Arcanus's code, so they work offline from the first visit. Any other name gets a blank starter page to write yourself.
+- **Keeps its data on your device.** `arcanus.call("store.set", key, value)` and `("store.get", key)` keep what an artifact needs in its own file, `.arcanus/artifacts/data/<name>.json`, with no network and no permission asked: that file is all it reaches. Deleting the artifact deletes its data.
+- **Shows its errors.** A sealed page has no console, so an error it doesn't catch appears at the top of its pane, with its line and a button that opens its code.
+- **All your files only if you say so.** A script's calls reach all of Arcanus's files, so an artifact gets them only after you allow it.
 
 ### Agents
 

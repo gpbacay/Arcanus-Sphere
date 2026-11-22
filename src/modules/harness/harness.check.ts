@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -159,5 +159,14 @@ assert.equal(aboutOpen("what's the weather", [open[1].path], ""), false);
 assert.equal(aboutOpen("what are your files", [], ""), true);
 assert.equal(aboutOpen("search the web for cats", [], "graph-of-thought.html"), false);
 assert.equal(aboutOpen("how does the bridge file work", [open[0].path], ""), true);
+
+// A script says what it does in its first comment line, and how it is asked for in "ask:" lines; code ends the header.
+assert.deepEqual(parseScript("// Count my notes.\n// ask: how many notes do I have | count my notes\n//\n// More about it.\nconst x = 1;\n// not header: ask: ignored"), {
+  description: "Count my notes.",
+  asks: ["how many notes do I have", "count my notes"],
+});
+assert.deepEqual(parseScript("  //ASK: list my notes\n// Lists notes.\nreturn 1"), { description: "Lists notes.", asks: ["list my notes"] });
+assert.deepEqual(parseScript("return 1"), { description: "", asks: [] });
+assert.ok(featuresReply.includes("run my scripts") && BUILT_IN_GUARDRAILS.includes("A script (.arcanus/scripts)"));
 
 console.log("harness ok");

@@ -7,7 +7,7 @@
 // and from /teach, a correction. What it learned is kept in .arcanus/routing.json, which you can read and edit.
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Store, IDLE, errorText, type Engine, type LoadState } from "@/shared/store";
-import { HOME, readFile, writeFile } from "@/modules/workspace";
+import { HOME, readFile, scripts, workspace, writeFile } from "@/modules/workspace";
 import { listTools, toolPhrasings } from "@/modules/harness";
 import { Hippocampus, type Example } from "./arcane/hippocampus.mjs";
 import { Occipital } from "./arcane/occipital.mjs";
@@ -67,9 +67,32 @@ function teachTools(memory: Hippocampus) {
   }
 }
 
+// A script's phrasings (its description and "// ask:" lines), taught the same way and for the same reason. Read again
+// whenever the files change, so a script you write is asked for at once. A script you delete leaves its phrasings
+// until a reload; a message they draw finds no script and goes to chat (skills.ts).
+const SCRIPT_SEEDS = new Set<string>();
+let scriptsAt = -1;
+let teachingScripts: Promise<void> = Promise.resolve();
+
+function teachScripts(memory: Hippocampus) {
+  if (scriptsAt === workspace.state.version) return teachingScripts;
+  scriptsAt = workspace.state.version;
+  teachingScripts = scripts().then(
+    (all) => {
+      for (const phrasing of all.flatMap((s) => [s.description, ...s.asks])) {
+        if (!phrasing || SCRIPT_SEEDS.has(norm(phrasing))) continue;
+        memory.remember(phrasing, "script");
+        SCRIPT_SEEDS.add(norm(phrasing));
+      }
+    },
+    () => undefined,
+  );
+  return teachingScripts;
+}
+
 /** Keep what Hippocampus learned (not the seeds, which live in routes.ts) in .arcanus/routing.json. */
 async function save(memory: Hippocampus) {
-  const kept = memory.toJSON().filter((e) => !SEEDS.has(norm(e.text)) && !TOOL_SEEDS.has(norm(e.text)));
+  const kept = memory.toJSON().filter((e) => !SEEDS.has(norm(e.text)) && !TOOL_SEEDS.has(norm(e.text)) && !SCRIPT_SEEDS.has(norm(e.text)));
   await writeFile(LEARNED, `${JSON.stringify(kept, null, 2)}\n`).catch(() => undefined);
 }
 
@@ -99,7 +122,7 @@ export const brainEngine: Engine = {
     void syncShelf().catch(() => undefined); // index the books now, in their worker, so the first question finds them
     void arc1().catch(() => undefined); // warm ARC 1 now, so a live tool call does not wait on its first load
     loadRouter().then(
-      () => state.set({ status: "ready" }),
+      (memory) => (state.set({ status: "ready" }), void teachScripts(memory)),
       (err) => state.set({ status: "error", error: errorText(err) })
     );
   },
@@ -115,13 +138,15 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
   const t0 = performance.now();
   const memory = await loadRouter();
   teachTools(memory);
+  // ponytail: waits at most 500 ms for the scripts to be read, so a slow first open of the files never holds a reply.
+  await Promise.race([teachScripts(memory), new Promise((resolve) => setTimeout(resolve, 500))]);
   const decided = await decide(memory, text, SKILLS);
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
   // are bare expressions, whose only words are numbers, and numbers would vote math for any message holding them. Not
   // device or source: they are decided by their claim alone (routes.ts).
-  if (decided.claimed && decided.route !== "math" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
+  if (decided.claimed && decided.route !== "math" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
   const voters = decided.neighbors.slice(0, 3);
   const why = decided.claimed
     ? ` · ${decided.claimed}, so ${decided.route}`

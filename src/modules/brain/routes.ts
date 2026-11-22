@@ -74,6 +74,15 @@ export function fileSearch(input: string): string | null {
   return m ? m[1].trim().replace(/^["“']|["”']$/g, "") || null : null;
 }
 
+const SCRIPT_ASK = /^(?:run|start|execute|launch)\s+(?:(?:the|my|your|a)\s+)?(?:script\s+(?:called\s+|named\s+)?(.+)|(.+?)\s+script)$/i;
+
+/** The script a message asks to run by name ("run the workspace summary script", "run script recent-notes"), or null. */
+export function scriptAsk(input: string): string | null {
+  const text = input.trim().replace(/[.!?]+$/, "").replace(/^(?:please|can you|could you|would you)\s+/i, "").trim();
+  const m = text.match(SCRIPT_ASK);
+  return m ? (m[1] ?? m[2]).trim().replace(/^["“']|["”']$/g, "") || null : null;
+}
+
 /** The words a sum is asked with. */
 const ASKING = /^(?:what|what's|whats|how|much|many|is|are|do|does|you|get|from|calculate|compute|solve|work|out|the|answer|result|to|of|equals?|please|tell|me|can|could)$/i;
 
@@ -226,6 +235,17 @@ export const ROUTES: Route[] = [
     },
   },
   {
+    // A script in .arcanus/scripts: asked for by name ("run the recent notes script"), or by what it does. Each script's
+    // phrasings (its description and "// ask:" lines) are taught to the vote while it is there (brain.ts), so "how
+    // many notes do I have" reaches the script that counts them and is answered with what it returns, not a guess.
+    route: "script",
+    description: "Asks for what one of Arcanus's scripts does, or to run a script by name",
+    seeds: [],
+    claim(text) {
+      return scriptAsk(text) ? "asked to run a script" : undefined;
+    },
+  },
+  {
     // Before web, so "launch spotify" and "open the calculator app" are apps. A plain "open X" stays with web, which
     // opens an installed app of exactly that name and a website otherwise.
     route: "device",
@@ -296,6 +316,23 @@ export type Decision = {
   neighbors: Neighbor[];
 };
 
+// The words of asking, which every script's phrasings share with every other question: "how many", "list", "show".
+const ASKS = new Set("how many much what which who whom whose when where why do does did have has had am is are was were be been the a an of to in on at for with and or my your our me you i we it its this that these those show list tell give count find get let can could would will please some any all about from there here ask".split(" "));
+const subject = (text: string) => new Set(text.toLowerCase().split(/[^\p{L}\d']+/u).filter((w) => w.length > 2 && !ASKS.has(w)));
+
+/**
+ * Whether a message voted to a script is about what that script works on: it shares a word, other than the words of
+ * asking, with the script phrasings that voted. Measured on the example scripts: without this, "how many legs does a
+ * spider have", "count to ten", "list the planets" and "recommend a book" went to a script, which answered with a
+ * count of notes. A script's answer is exact, so it must only answer what it was written for. A script returns data,
+ * not reasons or places, so "where are my notes kept" and "why …" are left to the notes about Arcanus.
+ */
+export function aboutScript(text: string, phrasings: string[]): boolean {
+  if (/^\s*(?:where|why)\b/i.test(text)) return false;
+  const said = subject(text);
+  return phrasings.some((p) => [...subject(p)].some((w) => said.has(w)));
+}
+
 /** Route `text`: a claim if one applies, else the memory's vote if sure enough, else chat. */
 export async function decide(memory: Hippocampus, text: string, routes: Route[] = ROUTES): Promise<Decision> {
   const labels = routes.map((r) => r.route);
@@ -306,6 +343,7 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   // Seeds hold numbers ("what is 12 * 7"), so any "12" votes math. Math with nothing to compute is chat.
   if (route === "math" && !findExpression(text)) route = "chat";
   if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files") && !claim) route = "chat";
+  if (route === "script" && !claim && !aboutScript(text, voted.neighbors.filter((n) => n.label === "script").map((n) => n.text))) route = "chat";
   const unmatched = !voted.neighbors.length;
   const aboutSelf = route === "chat" && TO_YOU.test(text) && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
   return { route, claimed: claim?.why, label: voted.label, confidence: voted.confidence, aboutSelf, neighbors: voted.neighbors };

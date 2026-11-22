@@ -2,6 +2,7 @@
 // no origin (it can't reach Arcanus's files, storage or device service) under a policy with no network (what it is
 // shown never leaves the device). Sealed, it can't load Arcanus's stylesheet or fonts either, so they are handed in:
 // the design tokens as CSS variables, and the fonts inside the page as data: URLs.
+import { SEALED_CSP } from "@/shared/sealed";
 
 /** The tokens of app/globals.css an artifact may use, by name. */
 const TOKENS = [
@@ -12,7 +13,8 @@ const TOKENS = [
 
 /**
  * In every artifact, before its own code: `arcanus.call(name, ...args)` and `arcanus.on(topic, fn)`, the bridge's two
- * ends (bridge.ts). A web link pressed opens in a tab of your browser, unless the page handled the press itself.
+ * ends (bridge.ts). A web link pressed opens in a tab of your browser, unless the page handled the press itself. An
+ * error the page doesn't catch, thrown or rejected, is sent to its pane, which shows it: sealed, a page has no console.
  */
 const BRIDGE = `(()=>{let n=0;const waiting=new Map(),subs={};
 addEventListener("message",(e)=>{if(e.source!==parent)return;const d=e.data||{};
@@ -21,6 +23,9 @@ else(subs[d.arcanus]||[]).forEach((fn)=>fn(d));});
 window.arcanus={call:(name,...args)=>new Promise((ok,fail)=>{const id=++n;waiting.set(id,[ok,fail]);parent.postMessage({arcanus:"call",id,name,args},"*");}),
 on:(topic,fn)=>{(subs[topic]||=[]).push(fn);}};
 addEventListener("click",(e)=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented||!/^https?:/i.test(a.href))return;e.preventDefault();arcanus.call("open",a.href).catch(()=>{});});
+const fault=(error,line)=>parent.postMessage({arcanus:"error",error:String(error||"Something went wrong").slice(0,300),line},"*");
+addEventListener("error",(e)=>fault(e.message,e.lineno));
+addEventListener("unhandledrejection",(e)=>fault(e.reason&&e.reason.message||e.reason));
 })();`;
 
 const dataUrl = (blob: Blob) =>
@@ -65,7 +70,7 @@ export const seal = () =>
     const tokens = TOKENS.map((name) => `--${name}:${root.getPropertyValue(`--${name}`)}`).join(";");
     return (
       `<!doctype html><meta charset="utf-8">` +
-      `<meta http-equiv="Content-Security-Policy" content="default-src 'unsafe-inline' data: blob:">` +
+      `<meta http-equiv="Content-Security-Policy" content="${SEALED_CSP}">` +
       `<style>${faces}:root{color-scheme:dark;${tokens}}` +
       `html,body{height:100%;margin:0}` +
       // Transparent: the pane's plate shows through unless the artifact paints its own.

@@ -31,6 +31,8 @@ const VERBS: [RegExp, ArtifactCommand["kind"]][] = [
 const VERB = /^(open|show(?: me)?|run|launch|start|switch to|go to|(?:edit|change|modify|rewrite)(?: the code (?:of|for))?|delete|remove|uninstall|disable|hide|turn off|switch off|enable|unhide|turn on|switch on|bring back|restore|reset)\s+(.+)$/i;
 const LIST = /^(?:(?:list|show(?: me)?|open)\s+(?:all\s+(?:of\s+)?)?(?:(?:the|my|your)\s+)?artifacts(?: pane)?|(?:what|which) artifacts (?:do (?:you|i|we) have|are there|are (?:on|off|installed)))$/i;
 const NEW = /^(?:make|create|build|add|start|write)\s+(?:me\s+)?(?:a|an)\s+(?:new\s+)?artifact(?:\s+page)?(?:\s+(?:called|named|for))?\s+(.+)$|^new artifact\s+(.+)$/i;
+/** "make a timer artifact", "build me a todo list artifact": the name before "artifact". */
+const NEW_NAMED = /^(?:make|create|build|add|write)\s+(?:me\s+)?(?:a|an)\s+(?:new\s+)?(.+?)\s+artifact(?:\s+page)?$/i;
 const RENAME = /^rename\s+(.+?)\s+to\s+(.+)$/i;
 
 const unquote = (s: string) => s.trim().replace(/^["“']|["”']$/g, "").trim();
@@ -52,7 +54,7 @@ function named(phrase: string): string | null {
 export function artifactCommand(input: string): ArtifactCommand | null {
   const text = input.trim().replace(/[.!?]+$/, "").replace(/^(?:please|can you|could you|would you)\s+/i, "").replace(/\s+please$/i, "").trim();
   if (LIST.test(text)) return { kind: "list" };
-  let m = text.match(NEW);
+  let m = text.match(NEW) ?? text.match(NEW_NAMED);
   if (m) {
     const name = unquote(m[1] ?? m[2]);
     return name ? { kind: "new", name } : null;

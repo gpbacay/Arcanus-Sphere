@@ -1,7 +1,16 @@
 // Run: node src/modules/workspace/command.check.ts   (Node 22.18+ strips the types)
 // The guard on Arcanus's source (paths, git arguments) and the messages that ask for the source.
 import assert from "node:assert/strict";
-import { diskParts, gitArgs, hidden, redirect, resolve, sourceCommand, sourceParts, words } from "./command.ts";
+import { artifactsTouched, diskParts, gitArgs, hidden, redirect, resolve, sourceCommand, sourceParts, words } from "./command.ts";
+
+// The Artifacts pane reads its pages again only when a change could touch them; an artifact's own data never does.
+const A = ".arcanus/artifacts";
+for (const paths of [undefined, [`${A}/clock.html`], [`${A}/clock.html.off`], [A], [".arcanus"], [""], [".arcanus/memory/a.md", `${A}/x.html`]]) {
+  assert.equal(artifactsTouched(paths, A), true, JSON.stringify(paths));
+}
+for (const paths of [[], [`${A}/data/clock.json`], [`${A}/data`], [".arcanus/memory/a.md"], [".arcanus/artifacts-old/x.html"], [".arcanus/routing.json"], [".arcanus/source/src/a.ts"]]) {
+  assert.equal(artifactsTouched(paths, A), false, JSON.stringify(paths));
+}
 
 // Paths stay inside the project and out of what is hidden.
 assert.deepEqual(sourceParts("src//app/page.tsx"), ["src", "app", "page.tsx"]);

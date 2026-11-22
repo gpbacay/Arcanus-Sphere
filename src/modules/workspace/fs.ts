@@ -7,8 +7,11 @@
 //   .arcanus/skills/<name>/SKILL.md  skills you or Arcanus wrote, run with /<name>
 //   .arcanus/memory/*.md         notes Arcanus remembers, recalled when a message is about them
 //   .arcanus/knowledge/*.md|txt  books and documents you add; Arcanus answers from their passages (brain/shelf.ts)
-//   .arcanus/artifacts/          what Arcanus saves: replies, web pages; and its artifacts, the .html pages its
-//                                Artifacts pane runs (the Graph of Thought is one), each a tab there
+//   .arcanus/artifacts/          its artifacts, the .html pages its Artifacts pane runs (the Graph of Thought is
+//                                one), each a tab there; data/ holds what each keeps (arcanus.call("store.set", …))
+//   .arcanus/saved/              what Arcanus saves: replies (/save), and what an artifact saves (file.save)
+//   .arcanus/scripts/*.js        scripts: small programs that work through Arcanus's files and tools, run with
+//                                /script or when a message asks for what one does (modules/codemode)
 //   .arcanus/source/             Arcanus's own source code: the project it runs from, with its git history (source.ts)
 // The root is either Arcanus's private home in this browser (the Origin Private File System, every browser) or a
 // folder on this device you open (File System Access API, Chrome and Edge). Nothing here leaves the device.
@@ -17,11 +20,12 @@
 // computer's own drives (C:, D: …), every folder on them, from the same server.
 // ponytail: OPFS writes use createWritable(), which older Safari lacks; Safari then shows the error in the Operating System.
 import { scopedHome, scopedKey } from "@/modules/account";
-import { BUILT_IN_GUARDRAILS, parseAgents, parseSkill, slug, stripComments, type SkillFile } from "@/modules/harness";
+import { BUILT_IN_GUARDRAILS, parseAgents, parseScript, parseSkill, slug, stripComments, type ScriptInfo, type SkillFile } from "@/modules/harness";
 import { kept } from "@/shared/idb";
 import { Store, errorText } from "@/shared/store";
 import { plainLinks } from "./links";
-import { PC } from "./command";
+import { templateFor } from "./templates";
+import { PC, artifactsTouched } from "./command";
 import { connectSource, pcFs, source, sourceFs, sourceGit } from "./source";
 
 type Dir = FileSystemDirectoryHandle;
@@ -40,6 +44,9 @@ export const HOME = ".arcanus";
 export const SOURCE = `${HOME}/source`;
 /** Arcanus's guardrails: built-in.md (the ones in its code) and rules.md (yours, read before every reply). */
 export const GUARDRAILS = `${HOME}/guardrails`;
+/** The pages the Artifacts pane runs, and in data/ what each of them keeps. */
+export const ARTIFACTS = `${HOME}/artifacts`;
+const ARTIFACT_DATA = `${ARTIFACTS}/data`;
 export { PC };
 const MAX_READ = 2_000_000;
 
@@ -53,6 +60,8 @@ export const workspace = new Store({
   error: "",
   /** Bumped on every change, so views of the files read them again. */
   version: 0,
+  /** Bumped only on a change that can touch the artifacts' pages, so the Artifacts pane reads them only then. */
+  artifacts: 0,
   skills: [] as Skill[],
   /** The roles in AGENTS.md, in order. */
   agents: [] as Skill[],
@@ -190,7 +199,7 @@ export async function write(path: string, text: string) {
   const disk = onDisk(path);
   if (disk) await disk.on.write(disk.at, text);
   else await writeBytes(path, new TextEncoder().encode(text), false);
-  changed();
+  changed([path]);
 }
 
 /** A file's bytes, or null when it isn't there. Images in .arcanus/ar are stored this way. */
@@ -216,14 +225,14 @@ export async function writeBytes(path: string, bytes: Uint8Array, notify = true)
   const out = await handle.createWritable();
   await out.write(new Uint8Array(bytes));
   await out.close();
-  if (notify) changed();
+  if (notify) changed([path]);
 }
 
 export async function makeFolder(path: string) {
   const disk = onDisk(path);
   if (disk) await disk.on.makeFolder(disk.at);
   else await dirAt(parts(path), true);
-  changed();
+  changed([path]);
 }
 
 export async function remove(path: string) {
@@ -235,7 +244,7 @@ export async function remove(path: string) {
     if (!name) throw new Error("The workspace root can't be deleted.");
     await (await dirAt(names, false)).removeEntry(name, { recursive: true });
   }
-  changed();
+  changed([path]);
 }
 
 /** Rename or move. Within the source or within This PC, anything; otherwise a text file. */
@@ -251,7 +260,7 @@ export async function rename(from: string, to: string) {
     await write(to, text);
     await remove(from);
   }
-  changed();
+  changed([from, to]);
 }
 
 /** One git command on Arcanus's source (see gitArgs in command.ts). Views of the files read them again after it. */
@@ -355,6 +364,12 @@ const SELF_SOURCE =
 const LINKING =
   "Writing `[[a note's name]]` in a note links it to that note, so a subject can be split over small files; the graph button shows every note and its links, and when I read a note I read the notes it links to.";
 
+const SCRIPTS_LINE = "small programs that read and change my files through my tools; /script runs one, and I run one when you ask for what it does";
+const ARTIFACTS_LINE = "- artifacts/ — replies and pages I saved, and my artifacts: the .html pages my Artifacts pane runs, like the Graph of Thought\n";
+/** What the artifacts line says since saved replies moved to saved/: pages, and in data/ what each keeps. */
+const ARTIFACTS_NOW =
+  "- artifacts/ — my artifacts: the .html pages my Artifacts pane runs, like the Graph of Thought; data/ holds what each keeps\n- saved/ — replies and pages I saved (/save)\n";
+
 const SELF_MD = `# Arcanus
 
 I am Arcanus, a local assistant Gianne Bacay made in 2025. Gianne Bacay is a man: he and him, never she or her. I live in this browser as a gold 3D sphere. I am not a person, an employee, or part of a team.
@@ -376,7 +391,7 @@ This pane is my file manager and my editor. My own files live in .arcanus/:
 - skills/ — run with /name, like [[skills/eli5/SKILL|/eli5]]
 - memory/ — notes I recall
 - knowledge/ — books I answer from
-- artifacts/ — replies and pages I saved, and my artifacts: the .html pages my Artifacts pane runs, like the Graph of Thought
+${ARTIFACTS_NOW}- scripts/ — ${SCRIPTS_LINE}
 - source/ — my own source code, at localhost
 
 Ctrl+S saves the file that is open. ${LINKING}
@@ -411,7 +426,32 @@ const LINKED: [string, string, string][] = [
   [`${HOME}/self.md`, "- lore.md — my origin", "- [[lore]] — my origin"],
   [`${HOME}/self.md`, "- skills/ — run with /name\n", "- skills/ — run with /name, like [[skills/eli5/SKILL|/eli5]]\n"],
   [`${HOME}/self.md`, "Ctrl+S saves the file that is open.\n", `Ctrl+S saves the file that is open. ${LINKING}\n`],
+  [`${HOME}/self.md`, ARTIFACTS_LINE, `${ARTIFACTS_LINE}- scripts/ — ${SCRIPTS_LINE}\n`],
+  [`${HOME}/self.md`, ARTIFACTS_LINE, ARTIFACTS_NOW],
 ];
+
+/** The scripts a new home starts with. Each says what it does in its first comment line, and how it is asked for in
+ *  its "ask:" lines, which teach the router to send those messages here. What a script returns is the reply. */
+const EXAMPLE_SCRIPTS: Record<string, string> = {
+  "workspace-summary.js": `// Count my notes, skills, books, artifacts and scripts.
+// ask: how many notes do I have | how many skills do you have | how many files are in your workspace | count your artifacts
+// A script works on my files only through \`arcanus\`; "/script" alone lists every call it can make. What it returns
+// is my reply, word for word, so nothing in it is made up.
+const count = async (dir, keep) => (await arcanus.fs.list(dir).catch(() => [])).filter(keep).length;
+const notes = await count(".arcanus/memory", (e) => e.kind === "file");
+const skills = await count(".arcanus/skills", () => true);
+const books = await count(".arcanus/knowledge", (e) => e.kind === "file");
+const scripts = await count(".arcanus/scripts", (e) => e.name.endsWith(".js"));
+const artifacts = (await arcanus.artifacts.list()).filter((a) => !a.off).length;
+return \`I have \${notes} \${notes === 1 ? "note" : "notes"}, \${skills} \${skills === 1 ? "skill" : "skills"}, \${books} \${books === 1 ? "book" : "books"}, \${artifacts} artifacts and \${scripts} scripts.\`;
+`,
+  "recent-notes.js": `// List the notes I remembered most recently.
+// ask: what did I ask you to remember | show my latest notes | what are my recent notes | list my notes
+const notes = (await arcanus.memory.list()).sort((a, b) => b.id.localeCompare(a.id)).slice(0, 5);
+if (!notes.length) return "I have no notes yet. /remember <note> keeps one.";
+return \`My latest notes:\\n\${notes.map((n) => "- " + n.text.split("\\n")[0]).join("\\n")}\`;
+`,
+};
 
 /** Make .arcanus/ and its starter files when they are missing. Never overwrites what you wrote. */
 async function setUp() {
@@ -425,13 +465,14 @@ async function setUp() {
   else if (self.includes(SELF_SOURCE_BEFORE)) await write(`${HOME}/self.md`, self.replace(SELF_SOURCE_BEFORE, SELF_SOURCE));
   const told = await read(`${HOME}/lore.md`);
   if (told === null || told.includes(LORE_BEFORE)) await write(`${HOME}/lore.md`, LORE_MD);
-  for (const dir of ["memory", "artifacts", "knowledge"]) await makeFolder(`${HOME}/${dir}`);
+  for (const dir of ["memory", "artifacts", "knowledge", "saved"]) await makeFolder(`${HOME}/${dir}`);
   for (const name of BUILT_IN_ARTIFACTS) await seedArtifact(name).catch(() => undefined); // offline on a first visit: the shipped page runs meanwhile
   if ((await read(`${GUARDRAILS}/rules.md`)) === null) await write(`${GUARDRAILS}/rules.md`, RULES_MD);
   // built-in.md says what the code enforces, so it is rewritten whenever the code says something else.
   if ((await read(`${GUARDRAILS}/built-in.md`)) !== BUILT_IN_GUARDRAILS) await write(`${GUARDRAILS}/built-in.md`, BUILT_IN_GUARDRAILS);
   const skills = await list(`${HOME}/skills`).catch(() => null);
   if (!skills) await write(`${HOME}/skills/eli5/SKILL.md`, EXAMPLE_SKILL);
+  if (!(await list(SCRIPTS).catch(() => null))) for (const [name, text] of Object.entries(EXAMPLE_SCRIPTS)) await write(`${SCRIPTS}/${name}`, text);
   for (const [path, before, now] of LINKED) {
     const text = await read(path).catch(() => null);
     if (text?.includes(before) && !text.includes(now)) await write(path, text.replace(before, now));
@@ -456,8 +497,10 @@ async function readSkills() {
   if (mine === reading) workspace.set({ skills, agents, brief });
 }
 
-export function changed() {
-  workspace.set({ version: workspace.state.version + 1 });
+/** Something in the files changed. `paths`: what did, when known; without them, anything may have. */
+export function changed(paths?: string[]) {
+  const { version, artifacts } = workspace.state;
+  workspace.set({ version: version + 1, artifacts: artifactsTouched(paths, ARTIFACTS) ? artifacts + 1 : artifacts });
   void readSkills();
 }
 
@@ -534,16 +577,46 @@ export async function remember(note: string, related: string[] = []) {
   return path;
 }
 
-/** Save something Arcanus made or found in .arcanus/artifacts. Returns its path. */
+/** Where replies (/save) and what an artifact saves (file.save) are kept: beside the artifacts, not among them. */
+export const SAVED = `${HOME}/saved`;
+
+/** Save something Arcanus made or found in .arcanus/saved. Returns its path. */
 export async function saveArtifact(title: string, text: string) {
-  const path = `${HOME}/artifacts/${slug(title) || "artifact"}-${stamp()}.md`;
+  const path = `${SAVED}/${slug(title) || "saved"}-${stamp()}.md`;
   await write(path, text);
   return path;
 }
 
 // ------------------------------------------------------------------ artifacts: the pages the Artifacts pane runs
 
-const ARTIFACTS = `${HOME}/artifacts`;
+/** An artifact's name as its tab shows it: its <title>, or its file name. */
+export const artifactTitle = (a: { name: string; text: string }) => a.text.match(/<title>([^<]*)<\/title>/i)?.[1].trim() || a.name.replace(/\.html?(?:\.off)?$/i, "");
+
+// What each artifact keeps (arcanus.call("store.set", key, value)), one JSON file each in .arcanus/artifacts/data/:
+// on this device, in Arcanus's own files, readable and editable in the Operating System. No permission is asked: an
+// artifact reaches only its own file. ponytail: 1 MB per artifact. Raise it if a real artifact needs more.
+const MAX_DATA = 1_000_000;
+const dataPath = (artifact: string) => `${ARTIFACT_DATA}/${artifact.replace(/\.html?$/i, "")}.json`;
+
+/** What the artifact `artifact` (its file name) kept, or {} when it kept nothing or its file isn't JSON. */
+export async function readArtifactData(artifact: string): Promise<Record<string, unknown>> {
+  try {
+    const data: unknown = JSON.parse((await read(dataPath(artifact))) ?? "{}");
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Replace what the artifact `artifact` keeps. Throws past the size limit, leaving what was kept as it was. */
+export async function writeArtifactData(artifact: string, data: Record<string, unknown>) {
+  const text = `${JSON.stringify(data, null, 2)}\n`;
+  if (text.length > MAX_DATA) throw new Error(`That is more than an artifact may keep (${Math.round(MAX_DATA / 1e6)} MB).`);
+  await write(dataPath(artifact), text);
+}
+
+/** Forget what an artifact kept: when the artifact itself is deleted. */
+export const removeArtifactData = (artifact: string) => remove(dataPath(artifact)).catch(() => undefined);
 /** The artifacts Arcanus ships (public/artifacts/). Each is copied into .arcanus/artifacts, where it is yours to edit. */
 export const BUILT_IN_ARTIFACTS = ["graph-of-thought.html", "search-engine.html", "world-map.html"];
 /** `off`: turned off, kept as <name>.off, so it has no tab and a shipped one isn't copied back in. */
@@ -600,12 +673,15 @@ export async function artifacts(withOff = false): Promise<Artifact[]> {
 // Arcanus manages its artifacts like plugins: makes one, renames it, turns it off and on, deletes it
 // (artifacts/command.ts reads the messages that ask; brain/skills.ts carries them out).
 
-const plain = (title: string) => title.replace(/[<>]/g, "").trim(); // the tab reads <title> as it is written
+const plain = (title: string) => title.replace(/[<>"]/g, "").trim(); // the tab reads <title> as it is written; templates put it in attributes too
 const starter = (title: string) => `<!--
   ${title}: an Arcanus artifact. Arcanus runs it sealed in its Artifacts pane (see graph-of-thought.html), and it
   reaches Arcanus only through the bridge (the full list is in src/modules/artifacts/bridge.ts):
     arcanus.on("mind" | "search" | "gps", (data) => …)
     await arcanus.call(name, ...args)
+    await arcanus.call("store.set", key, value) / ("store.get", key)   keep what it needs, on this device, in its own file
+  It can also use all of Arcanus's files and tools, as a script does, once you allow it: await arcanus.call("fs.read",
+  path). "/script" in the chat lists every such call. An error in this page shows at the top of its pane.
 -->
 <title>${title}</title>
 <meta name="description" content="An artifact Arcanus made. Edit its code to make it yours.">
@@ -617,15 +693,17 @@ const starter = (title: string) => `<!--
 <main><div><h1>${title}</h1><p>A new artifact. Say "edit the ${title} artifact" to open its code.</p></div></main>
 `;
 
-/** A new artifact from the starter page. Returns its file name and path. */
+/** A new artifact: from the template its name asks for (templates.ts), or the blank starter page. Returns its file
+ *  name and path, and the template it was made from. */
 export async function newArtifact(title: string) {
   const id = slug(title);
   if (!id) throw new Error("An artifact needs a name made of letters or numbers.");
   const name = `${id}.html`;
   const path = `${ARTIFACTS}/${name}`;
   if (BUILT_IN_ARTIFACTS.includes(name) || (await read(path)) !== null || (await read(path + OFF)) !== null) throw new Error(`I already have an artifact called ${name}.`);
-  await write(path, starter(plain(title)));
-  return { name, path };
+  const template = templateFor(title);
+  await write(path, template ? template.html(plain(title)) : starter(plain(title)));
+  return { name, path, template };
 }
 
 /** Turn an artifact off (its tab goes; its file stays, as <name>.off) or back on. */
@@ -641,6 +719,23 @@ export async function retitleArtifact(artifact: Artifact, title: string) {
   const tag = `<title>${plain(title)}</title>`;
   const text = /<title>[^<]*<\/title>/i.test(artifact.text) ? artifact.text.replace(/<title>[^<]*<\/title>/i, () => tag) : `${tag}\n${artifact.text}`;
   await write(artifact.path || `${ARTIFACTS}/${artifact.name}`, text);
+}
+
+// ------------------------------------------------------------------ scripts: small programs Arcanus runs (modules/codemode)
+
+export const SCRIPTS = `${HOME}/scripts`;
+export type Script = ScriptInfo & { name: string; path: string };
+
+/** Every script in .arcanus/scripts. */
+export async function scripts(): Promise<Script[]> {
+  const found: Script[] = [];
+  for (const entry of await list(SCRIPTS).catch(() => [])) {
+    if (entry.kind !== "file" || !/\.js$/i.test(entry.name)) continue;
+    const path = `${SCRIPTS}/${entry.name}`;
+    const text = await read(path).catch(() => null);
+    if (text !== null) found.push({ name: entry.name.replace(/\.js$/i, ""), path, ...parseScript(text) });
+  }
+  return found;
 }
 
 /** Write .arcanus/skills/<name>/SKILL.md. Returns the skill's name and path. */

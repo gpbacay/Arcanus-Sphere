@@ -1,18 +1,31 @@
-// The only ways into a sealed artifact (seal.ts). A file artifact has no network, no device and no files of its own:
-// Arcanus tells it what it may see (topics, sent whenever they change) and does the few things it may ask for (calls).
+// The only ways into a sealed artifact (seal.ts). A file artifact has no network, no device, and no file but the one
+// it keeps its own data in: Arcanus tells it what it may see (topics, sent whenever they change) and does the few
+// things it may ask for (calls).
 // Whatever reaches the internet, writes a file or speaks to the chat is done only right after you pressed or typed
 // something in the artifact (the browser's user activation), so a page can't send what it was shown anywhere by itself.
 // The one exception is map tiles, and only from the tile servers, by tile number.
 //
 // In the artifact (seal.ts gives every page these):
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", and "live" (after arcanus.call("live.watch"))
-//   await arcanus.call(name, ...args)       calls: the CALLS below
+//   await arcanus.call(name, ...args)       calls:
+//     the CALLS below                       the search engine, the browser, the map, the mind, a file to open
+//     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
+//     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
+//                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
+// And two messages the pane itself hears, sent with parent.postMessage({ arcanus: … }, "*"):
+//   { arcanus: "height", height }           fit the pane to the page, up to the window's height (else it fills it)
+//   { arcanus: "error", error, line? }      an error in the page, shown at the top of its pane (seal.ts sends these)
+// A script's calls are all of Arcanus's files and tools, so an artifact gets them only once you allow it (asked the
+// first time it makes one, until Arcanus restarts). They go through the same checks as a script's, and anything but
+// reading waits for a press or a key in the artifact, as the CALLS here that write or reach out do. Its own store
+// needs neither: it reaches no file but its own.
 import maplibrePkg from "maplibre-gl/package.json";
+import { dispatcher, known, type Dispatch } from "@/modules/codemode";
 import { askLocation, gps, nearPlace, placeName, recalibrate, trip } from "@/modules/location";
 import { clearMind, mind, processes } from "@/modules/mind";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, go, live, liveInput, liveNav, liveResize, readLive, reload, step, watchLive } from "@/modules/web";
-import { openFile, saveArtifact, shortPath, type FindOptions } from "@/modules/workspace";
+import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { pane, pin } from "@/shared/pane";
 import { errorText } from "@/shared/store";
 
@@ -131,8 +144,81 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   lib: (name: string) => lib(String(name)),
 };
 
-/** Connect a frame to Arcanus: answer its calls, and send it every topic now and whenever one changes. */
-export function connect(frame: () => Window | null | undefined) {
+// ------------------------------------------------------------------ what an artifact keeps
+
+/** Each artifact's changes, one after another, so two quick saves never lose either. */
+const keeping = new Map<string, Promise<unknown>>();
+
+/**
+ * The artifact's own store: "store.get", "store.set", "store.remove", "store.keys". Its file is on this device
+ * (workspace: .arcanus/artifacts/data/<name>.json) and holds only what this artifact kept, so no permission is asked
+ * and no press is needed: an artifact saving as you type, or on a timer, is what it is for.
+ */
+function storeCall(artifact: string) {
+  const key = (k: unknown) => {
+    if (typeof k !== "string" || !k || k.length > 200) throw new Error("A store key is text, 1 to 200 characters.");
+    return k;
+  };
+  const change = (edit: (data: Record<string, unknown>) => void) => {
+    const run = (keeping.get(artifact) ?? Promise.resolve()).then(async () => {
+      const data = { ...(await readArtifactData(artifact)) };
+      edit(data);
+      await writeArtifactData(artifact, data);
+      return null;
+    });
+    keeping.set(artifact, run.catch(() => undefined)); // a failed save doesn't stop the next
+    return run;
+  };
+  return async (call: string, args: unknown[]): Promise<unknown> => {
+    await keeping.get(artifact); // a read sees every save made before it
+    switch (call) {
+      case "store.get":
+        return (await readArtifactData(artifact))[key(args[0])] ?? null;
+      case "store.keys":
+        return Object.keys(await readArtifactData(artifact));
+      case "store.set": {
+        const k = key(args[0]);
+        if (args[1] === undefined) return change((data) => delete data[k]);
+        const value: unknown = JSON.parse(JSON.stringify(args[1]) ?? "null"); // kept as JSON holds it, as it will read back
+        return change((data) => void (data[k] = value));
+      }
+      case "store.remove": {
+        const k = key(args[0]);
+        return change((data) => delete data[k]);
+      }
+      default:
+        throw new Error(`Arcanus has no call named ${call}. The store has store.get, store.set, store.remove and store.keys.`);
+    }
+  };
+}
+
+// ------------------------------------------------------------------ a script's calls, once allowed
+
+/** The artifacts you let use Arcanus's files and tools, and those you refused, until Arcanus restarts. */
+const granted = new Set<string>();
+const refused = new Set<string>();
+
+/** A script's call from the artifact `name`, once you allow that artifact. */
+function scriptCall(name: string, dispatch: () => Dispatch) {
+  return async (call: string, args: unknown[]) => {
+    if (refused.has(name)) throw new Error("You didn't let this artifact use my files and tools.");
+    if (!granted.has(name)) {
+      if (!window.confirm(`Let the ${name} artifact read and use ALL of my files and tools, as a script does: your notes, my source and the rest? It is asking for ${call}. (What it keeps for itself needs no permission.) Changing a file, deleting one or reaching the web still wait for a press in it, and some ask you again.`)) {
+        refused.add(name);
+        throw new Error("You didn't let this artifact use my files and tools.");
+      }
+      granted.add(name);
+    }
+    return dispatch()(call, args);
+  };
+}
+
+/** Connect a frame to Arcanus: answer its calls, and send it every topic now and whenever one changes. `artifact`: its
+ *  file name, which a script's calls are granted to. */
+export function connect(frame: () => Window | null | undefined, artifact: string) {
+  let dispatch: Dispatch | null = null;
+  const asScript = scriptCall(artifact, () => (dispatch ??= dispatcher(`The ${artifact} artifact`, { gesture: activated })));
+  const store = storeCall(artifact);
   const post = (message: unknown, transfer: Transferable[] = []) => frame()?.postMessage(message, "*", transfer); // "*": a sealed frame has no origin to name
 
   const asked = new Map<string, () => void>(); // the topics this frame asked for, and how to stop each
@@ -154,7 +240,9 @@ export function connect(frame: () => Window | null | undefined) {
   async function heard(e: MessageEvent) {
     if (!frame() || e.source !== frame()) return;
     const { arcanus, id, name, args } = e.data ?? {};
-    if (arcanus === "clear-mind") return clearMind(); // the first artifacts' way of saying it
+    // The first artifacts' way of saying arcanus.call("mind.clear"). The shipped Graph of Thought uses the call now;
+    // this stays for a copy you edited before, which a new version of Arcanus never overwrites.
+    if (arcanus === "clear-mind") return clearMind();
     if (arcanus !== "call") return;
     try {
       // "<topic>.watch": start or stop being told a topic that is sent only on asking.
@@ -169,9 +257,11 @@ export function connect(frame: () => Window | null | undefined) {
         }
         return post({ arcanus: "reply", id, result: null });
       }
+      const given = Array.isArray(args) ? args : [];
       const run = Object.hasOwn(CALLS, name) ? CALLS[name] : null;
-      if (!run) throw new Error(`Arcanus has no call named ${name}.`);
-      const result = await (run as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args : []));
+      const kept = typeof name === "string" && name.startsWith("store.");
+      if (!run && !kept && !(typeof name === "string" && known(name))) throw new Error(`Arcanus has no call named ${name}.`);
+      const result = run ? await (run as (...a: unknown[]) => unknown)(...given) : kept ? await store(name, given) : await asScript(name, given);
       post({ arcanus: "reply", id, result }, result instanceof ArrayBuffer ? [result] : []);
     } catch (err) {
       post({ arcanus: "reply", id, error: errorText(err) });

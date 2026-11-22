@@ -7,13 +7,15 @@
     Style   the design tokens as CSS variables (--text, --text-muted, --text-faint, --accent, --think, --danger, --ok,
             --line, --line-strong, --surface, --surface-2, --surface-3, --accent-soft, --font-ui, --font-mono, --ease)
             and the "pulse" keyframes. The page is transparent over the pane's plate unless it paints a background.
-    Mind    a message whenever a thought changes:
-              addEventListener("message", (e) => e.data.arcanus === "mind" && draw(e.data.thoughts, e.data.processes))
+    Mind    told whenever a thought changes:
+              arcanus.on("mind", (data) => draw(data.thoughts, data.processes))
             thoughts:  [{ id, operation, content, parents, status: "active" | "complete" | "failed", at, ms?, detail?, results? }]
             processes: [{ root, steps: [{ t, joins, branches }], count, active, failed, init }]   (src/modules/mind/layout.ts)
-    Clear   parent.postMessage({ arcanus: "clear-mind" }, "*") empties the graph.
+    Clear   arcanus.call("mind.clear") empties the graph.
     Height  parent.postMessage({ arcanus: "height", height }, "*") fits the pane to the page, up to the window's height.
             A page that never sends it fills the pane.
+    The other calls and topics, and what an artifact can keep (arcanus.call("store.set", key, value)), are listed in
+    src/modules/artifacts/bridge.ts. An error this page doesn't catch shows at the top of its pane.
 
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
@@ -681,7 +683,7 @@
     disarm();
     picked = null;
     chosen = {};
-    parent.postMessage({ arcanus: "clear-mind" }, "*");
+    arcanus.call("mind.clear");
   });
   $("now").addEventListener("click", (e) => {
     const id = e.currentTarget.dataset.go;
@@ -705,10 +707,9 @@
     draw();
   });
 
-  addEventListener("message", (e) => {
-    if (e.source !== parent || e.data?.arcanus !== "mind") return;
-    thoughts = e.data.thoughts;
-    procs = e.data.processes;
+  arcanus.on("mind", (data) => {
+    thoughts = data.thoughts;
+    procs = data.processes;
     draw();
   });
   // The pane fits the page: its height is sent whenever the page changed or was resized.

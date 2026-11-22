@@ -102,7 +102,7 @@ export function keepPronouns(text: string, facts: string[]): string {
 
 /** What Arcanus can really do, as it says it ("I can …"). The only abilities the model is told about, so it has no
  *  reason to invent others. */
-export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them", "tell you this computer's specs", "remember notes", "answer from the books you add", "run your skills", "read and edit my own files", "make, open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "talk by voice"];
+export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them", "tell you this computer's specs", "remember notes", "answer from the books you add", "run your skills", "read and edit my own files", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
 
 /** The answer to "what can you do": the abilities themselves, so a small model cannot invent or disown any. */
 export const featuresReply = `I can ${abilities.slice(0, -1).join(", ")}, and ${abilities.at(-1)}. Searching the web and reading the roads to a place need a connection. Everything else runs on your device. What shall we try?`;
@@ -341,6 +341,26 @@ export function parseSkill(text: string, fallbackName: string): SkillFile {
   return { name: slug(meta.name || fallbackName) || "skill", description: meta.description || body.split("\n")[0].slice(0, 90), body };
 }
 
+/** What a script (.arcanus/scripts/*.js) says of itself in its leading comment lines. */
+export type ScriptInfo = {
+  /** Its first comment line: what it does. */
+  description: string;
+  /** How it is asked for, from its "// ask: a | b" lines. They teach the router to send those messages to it. */
+  asks: string[];
+};
+
+/** A script's leading comment lines: what it does, and the messages that ask for it. */
+export function parseScript(text: string): ScriptInfo {
+  const lines: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const comment = line.match(/^\s*\/\/\s?(.*)$/);
+    if (!comment) break;
+    lines.push(comment[1].trim());
+  }
+  const asks = lines.filter((l) => /^ask:/i.test(l)).flatMap((l) => l.slice(4).split("|")).map((s) => s.trim()).filter(Boolean);
+  return { description: lines.find((l) => l && !/^ask:/i.test(l)) ?? "", asks };
+}
+
 /** AGENTS.md: a role per "## name" section, its first line what it does, all of it the role's instructions. In order. */
 export function parseAgents(text: string): SkillFile[] {
   return stripComments(text)
@@ -396,6 +416,8 @@ export const BUILT_IN_GUARDRAILS = `<!-- guardrails/built-in.md: the guardrails 
 - Git: only everyday commands (status, diff, log, add, commit, pull, push and the like), never global options, and never options that run another program or write a file elsewhere (--exec, --output, --config, -c, ext::).
 - This computer's apps: only for requests from this computer, at localhost.
 - I never chain actions on my own. Each file command, git command or action on the computer is one you asked for.
+- A script (.arcanus/scripts) is one such action: one you run with /script, or one whose "ask:" lines match what you said. It runs sealed, with no network, and reaches my files and tools only through the calls it is given. Every call it makes is shown. It can't change my guardrails, touch This PC, or run the shell or git. It asks you before it deletes a file or reaches outside this device, and it is stopped after 30 seconds of its own time or 500 calls.
+- An artifact keeps its own data in one file on this device (.arcanus/artifacts/data/), with no permission asked: that file is all it reaches. It may use a script's calls, which reach all my files, only after you allow it, and anything but reading waits for a press or a key in it.
 - Deleting a file asks you first. .arcanus, source and guardrails can't be renamed or deleted from my file list.
 - A tool on an MCP server runs on someone else's computer: the first time I use each one, I ask you first.
 `;

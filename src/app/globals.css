@@ -1183,6 +1183,44 @@ textarea.field {
 .art-frame[data-fit] {
   flex: 0 1 auto;
 }
+/* An error in a sealed artifact, which has no console of its own: one row above it, until dismissed or the page is saved. */
+.art-error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 8px 0;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.art-error p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font: 12px/1.4 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.art-error-at {
+  color: var(--text-muted);
+}
+.art-error-edit {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.art-error-edit:hover {
+  border-color: var(--danger);
+}
 .artifacts-pane:has(.art-frame[data-fit]) {
   bottom: auto;
   max-height: calc(100% - var(--top-h) - 3 * var(--gap));

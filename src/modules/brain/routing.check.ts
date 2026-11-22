@@ -2,9 +2,9 @@
 // Measures routing on held-out messages (none of them is a seed) and fails if it gets worse. Re-run it after changing
 // seeds, SURE or SELF_SHARE, or before putting a model back into the vote.
 import assert from "node:assert/strict";
-import { decide, fileSearch, loreSection, routerMemory } from "./routes.ts";
+import { decide, fileSearch, loreSection, routerMemory, scriptAsk } from "./routes.ts";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
-import { toolPhrasings } from "../harness/index.ts";
+import { parseScript, toolPhrasings } from "../harness/index.ts";
 
 // Set 1 was written to judge routing; sets 2 and 3 separately, to check a change isn't just fitted to set 1.
 // "tool" messages need a registered tool to be claimed (skills.ts), so they aren't measured here.
@@ -160,4 +160,41 @@ for (const text of ["what's the weather forecast for Davao", "create an issue in
 for (const text of ["what time is it", "what's 15 + 27", "search for the best laptops 2026", "hello!", "who built you", "write me a haiku about rain"]) {
   assert.equal((await decide(tooled, text)).route, (await decide(routerMemory(), text)).route, text);
 }
+// A script asked for by name is claimed, before apps and the web.
+for (const [text, name] of [["run the workspace summary script", "workspace summary"], ["please run script recent-notes", "recent-notes"], ["Run the script called backup.", "backup"], ["execute my cleanup script", "cleanup"]]) {
+  assert.equal((await decide(routerMemory(), text)).route, "script", text);
+  assert.equal(scriptAsk(text), name, text);
+}
+for (const text of ["run spotify", "run a marathon", "what is a script", "write a script for a short film"]) {
+  assert.equal(scriptAsk(text), null, text);
+  assert.notEqual((await decide(routerMemory(), text)).route, "script", text);
+}
+// A script is also found by what it does: the phrasings of the scripts a new home starts with (workspace/fs.ts),
+// taught as brain.ts teaches them. Questions they answer reach them; everything else routes as before.
+const scripted = routerMemory();
+for (const header of [
+  "// Count my notes, skills, books, artifacts and scripts.\n// ask: how many notes do I have | how many skills do you have | how many files are in your workspace | count your artifacts",
+  "// List the notes I remembered most recently.\n// ask: what did I ask you to remember | show my latest notes | what are my recent notes | list my notes",
+]) {
+  const { description, asks } = parseScript(header);
+  for (const p of [description, ...asks]) scripted.remember(p, "script");
+}
+for (const text of ["how many notes do you have", "how many skills do I have", "show me my recent notes", "what did I tell you to remember", "how many artifacts do you have"]) {
+  assert.equal((await decide(scripted, text)).route, "script", text);
+}
+// They share "how many" and "list" with the scripts' phrasings, not a subject, so they are not the scripts' to answer.
+for (const text of ["how many legs does a spider have", "count to ten", "list the planets", "recommend a book", "list some good movies", "how many days in a year", "where are my notes kept"]) {
+  assert.notEqual((await decide(scripted, text)).route, "script", text);
+}
+let unchanged = 0, measured = 0;
+for (const set of Object.values(SETS)) {
+  for (const texts of Object.values(set)) {
+    for (const text of texts) {
+      measured++;
+      if ((await decide(scripted, text)).route === (await decide(routerMemory(), text)).route) unchanged++;
+    }
+  }
+}
+console.log(`with the example scripts taught: ${unchanged}/${measured} held-out messages route as before`);
+assert.equal(unchanged, measured, "the example scripts' phrasings pulled a held-out message off its route");
 console.log("routing ok");
