@@ -80,6 +80,18 @@ An artifact is an `.html` page in `.arcanus/artifacts/`, run as a tab of the Art
 - **Shows its errors.** A sealed page has no console, so an error it doesn't catch appears at the top of its pane, with its line and a button that opens its code.
 - **All your files only if you say so.** A script's calls reach all of Arcanus's files, so an artifact gets them only after you allow it.
 
+### The web
+
+Arcanus reads and searches the web through its own browser (the search engine artifact). A real Chromium-based browser on this computer is shown live and takes your clicks; a plain fetch (the relay) reads pages as text.
+
+- **Tabs, as in Chrome.** The search engine has a tab strip: **+** (or a double-click on the strip) opens a tab, **×** or a middle click closes one, the arrow keys move between them, and closing the one shown shows its neighbour. Each tab has its own Back and Forward. A link opens in its tab; Ctrl+click or a middle click opens it in a new one, and so does a page's own `target=_blank` link, next to the tab it came from. A page that tries to open a tab with no click from you opens nothing. Arcanus opens its own pages (the chat's "open" and "read") in a tab of its own, so they never replace yours.
+- **Fast by design.** A tab costs a page in the browser only once it shows a live page. Only the tab you are looking at streams frames; the others are stopped, and the last frame of each is kept, so switching back shows it at once. Up to 12 tabs.
+- **One row.** Back, Forward, Reload, the box (files, the web and addresses, with its toggles), the file filters and **Search** sit on one row, which keeps Search as its icon alone in a narrow pane.
+- **Reading starts light.** "Read this page" uses the relay first, which is fast and needs no browser. The live browser takes over when that comes back empty (a page that draws itself with scripts) or as a check. "Open" goes straight to the live browser, since you asked to see the page.
+- **Content, not chrome.** A page is read as headings, list items and links, with menus, footers, hidden elements and cookie banners left out, so the small model reads the article.
+- **No Google results page.** Search engines answer an automated browser with a CAPTCHA, so a search that names no site is made by the relay (free-search, then DuckDuckGo, then Wikipedia). "Open youtube to your browser" is youtube.com.
+- **CAPTCHAs are handed to you, never solved.** When a site asks for a person, Arcanus stops, says so, leaves the check in its browser, and waits up to two minutes. When you have ticked the box it carries on by asking again, and the cookie stays in the browser's own profile (`~/.arcanus-browser`). It doesn't read a check as the page, and doesn't spoof a browser: its fetches say they are Arcanus.
+
 ### Agents
 
 Every conversation is an agent. A conversation with no role is Arcanus itself. One with a role answers as that role: its section of `AGENTS.md`, after the brief in `SKILL.md`, is in the context of every reply, the way a skill's instructions are.

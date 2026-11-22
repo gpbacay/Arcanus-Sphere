@@ -31,11 +31,11 @@ export async function browseFile(path: string): Promise<string> {
   if (text === null) throw new Error(`${path} isn't a file.`);
   const bridged = /\barcanus\.(?:call|on)\(/.test(text);
   const disk = onDisk(path);
-  if (disk?.at && !bridged) await go(`${disk.pc ? "disk" : "file"}:${disk.at}`);
+  if (disk?.at && !bridged) await go(`${disk.pc ? "disk" : "file"}:${disk.at}`, { tab: "agent" });
   else {
     // Loaded when needed: the artifacts module imports this one, so a static import would be a cycle.
     const head = bridged ? await (await import("@/modules/artifacts")).seal() : "";
-    await go(`data:text/html;charset=utf-8,${encodeURIComponent(head + text)}`);
+    await go(`data:text/html;charset=utf-8,${encodeURIComponent(head + text)}`, { tab: "agent" });
   }
   return "my browser";
 }

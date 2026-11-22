@@ -638,13 +638,25 @@ export async function restoreArtifact(name: string) {
   localStorage.setItem(printKey(name), print(text));
 }
 
-/** Copy a shipped artifact in when it is missing, or when the copy is still the one shipped before: a new version
+/**
+ * Fingerprints (`print`) of the versions of each shipped artifact that Arcanus has shipped before. A copy that is
+ * exactly one of them was never edited, so it is safe to replace: the fingerprint Arcanus keeps of the copy it last
+ * wrote (printKey) is missing from homes made before it kept one, and those copies never updated. Add a version's
+ * fingerprint here when a shipped artifact changes: node -e on the file's text, or the `print` above.
+ */
+const SHIPPED_BEFORE: Record<string, string[]> = {
+  "graph-of-thought.html": ["625118225"],
+  "search-engine.html": ["2903988870", "567525691", "355730594"],
+  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122"],
+};
+
+/** Copy a shipped artifact in when it is missing, or when the copy is still one that was shipped before: a new version
  *  of Arcanus brings its new page, and a page you edited is never overwritten. */
 async function seedArtifact(name: string) {
   if ((await read(`${ARTIFACTS}/${name}${OFF}`)) !== null) return; // turned off: it stays off
   const [mine, theirs] = [await read(`${ARTIFACTS}/${name}`), await shipped(name)];
   if (mine === theirs) return;
-  if (mine === null || print(mine) === localStorage.getItem(printKey(name))) await restoreArtifact(name);
+  if (mine === null || print(mine) === localStorage.getItem(printKey(name)) || SHIPPED_BEFORE[name]?.includes(print(mine))) await restoreArtifact(name);
 }
 
 /** The artifacts: every .html page in .arcanus/artifacts. A shipped one that isn't there (these files couldn't be

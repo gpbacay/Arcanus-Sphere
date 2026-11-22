@@ -60,6 +60,24 @@ export function readHtml(html: string, url: string, max = 60_000): Page {
 /** The page's words without link targets: what the language model reads. */
 export const plainText = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, "$1");
 
+// A site asking for a person: a CAPTCHA, or the "checking your browser" page in front of one. Arcanus doesn't get past
+// these; it notices them, tells you, and waits for you to clear one (modules/web/handoff.ts).
+const CHALLENGE_URL =
+  /^https?:\/\/(?:[^/]*\.)?(?:challenges\.cloudflare\.com|hcaptcha\.com|arkoselabs\.com)\/|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:sorry|recaptcha)\b|\/cdn-cgi\/(?:challenge-platform|l\/chk_captcha)/i;
+const CHALLENGE_TEXT =
+  /unusual traffic|verify (?:that )?you(?:'re| are) (?:a )?human|are you a (?:robot|human)|not a robot|just a moment|checking (?:if the site connection is secure|your browser before)|enable javascript and cookies to continue|complete the (?:captcha|security check)|press (?:&|and) hold|attention required! \| cloudflare/i;
+
+/**
+ * Whether `page` is a challenge and not the page that was asked for. By its address (the known challenge hosts and
+ * paths), or by its words: a challenge is a short page, so a long article that mentions a CAPTCHA is not one.
+ * Takes what a half-read page has (an empty `{}` is not one).
+ */
+export function challenge(page: Partial<Page>): boolean {
+  if (CHALLENGE_URL.test(page.url ?? "")) return true;
+  const text = page.text ?? "";
+  return text.length < 1500 && CHALLENGE_TEXT.test(`${page.title ?? ""}\n${text}`);
+}
+
 /** Results from DuckDuckGo's HTML page (html.duckduckgo.com/html), ads left out. */
 export function readDuckDuckGo(html: string): Result[] {
   return html

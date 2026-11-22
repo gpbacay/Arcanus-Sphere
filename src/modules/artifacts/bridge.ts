@@ -8,7 +8,7 @@
 // In the artifact (seal.ts gives every page these):
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", and "live" (after arcanus.call("live.watch"))
 //   await arcanus.call(name, ...args)       calls:
-//     the CALLS below                       the search engine, the browser, the map, the mind, a file to open
+//     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
 //     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
 //                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
@@ -24,7 +24,7 @@ import { dispatcher, known, type Dispatch } from "@/modules/codemode";
 import { askLocation, gps, nearPlace, placeName, recalibrate, trip } from "@/modules/location";
 import { clearMind, mind, processes } from "@/modules/mind";
 import { engine, findFiles, runSearch } from "@/modules/search";
-import { browser, go, live, liveInput, liveNav, liveResize, readLive, reload, step, watchLive } from "@/modules/web";
+import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { pane, pin } from "@/shared/pane";
 import { errorText } from "@/shared/store";
@@ -45,14 +45,15 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
     stores: [engine, browser, pane],
     read: () => {
       const { query, options, files, searching, web } = engine.state;
-      const { view, loading, error, history, at } = browser.state;
+      const { view, loading, error, history, at, tabs, active } = browser.state;
       return {
         query,
         options,
         searching,
         web,
         files: files && { ...files, files: files.files.map((f) => ({ ...f, short: shortPath(f.path) })) },
-        browser: { view, loading, error, back: at > 0, forward: at < history.length - 1, here: at >= 0 },
+        // The tab shown (its view, and whether it can go back or forward), and every tab as the strip draws it.
+        browser: { view, loading, error, back: at > 0, forward: at < history.length - 1, here: at >= 0, tabs, active },
         reading: pane.state.pinned?.href ?? null, // the page Arcanus reads with every message
       };
     },
@@ -118,6 +119,10 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "web.go": onGesture((target: string) => go(String(target)).then(() => undefined)),
   "web.step": (delta: number) => step(delta < 0 ? -1 : 1), // an address already visited
   "web.reload": () => reload(),
+  // The browser's tabs. A new tab is yours to make; a page that asks for one makes it itself (modules/web/client.ts).
+  "tab.new": (address?: string, after?: string) => newTab(typeof address === "string" ? address : "", { after: typeof after === "string" ? after : undefined }),
+  "tab.close": (id: string) => closeTab(String(id)),
+  "tab.pick": (id: string) => pickTab(String(id)),
   open: onGesture((url: string) => void window.open(webAddress(url), "_blank", "noopener,noreferrer")),
   "file.open": (path: string) => openFile(String(path)).then(() => undefined),
   "file.save": onGesture((title: string, text: string) => saveArtifact(String(title), String(text))),

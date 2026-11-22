@@ -2,15 +2,28 @@
 // Chrome DevTools Protocol (CDP) with Node's own WebSocket. No dependency and no download: it uses a browser already
 // installed (Chromium, Brave, Chrome or Edge; ARCANUS_BROWSER names another), started the first time a page is opened.
 // The search engine artifact shows it live, frame by frame (CDP screencast), and sends your mouse and keys back.
-//   GET  /api/browser                                   -> an event stream: { frame } and { nav } (while you watch)
-//   POST /api/browser { action: "go", url }             -> Page { url, title, text } once it has loaded (see address())
-//   POST /api/browser { action: "back" | "forward" | "reload" }
-//   POST /api/browser { action: "read" }                -> Page: the page as it is now, its text as shown
+//
+// Tabs. One browser, one page (CDP target) per tab. The client names its tabs (modules/web/client.ts) and the server
+// makes a tab's page the first time the tab is used, so a tab that only shows results or a reader page costs nothing.
+// What keeps this fast: only the tab you are looking at streams frames (the others are stopped, and the last frame of
+// each is kept, so switching shows it at once); a page is made when first used and closed with its tab; nothing is
+// polled. A link that wants a new tab (target=_blank, Ctrl or middle click, window.open) is sent to the client as an
+// "open" event, which makes the tab.
+//
+//   GET  /api/browser                                   -> an event stream (while you watch):
+//                                                          { event: "frame", tab, data }       the shown tab's newest frame (JPEG, base64)
+//                                                          { event: "nav", tab, url, title, back, forward, loading }  any tab
+//                                                          { event: "open", tab, url }         a page asked for a new tab
+//   POST /api/browser { action: "go", url, tab }        -> Page { url, title, text } once it has loaded (see address())
+//   POST /api/browser { action: "activate", tab }       the tab being shown ("" for none: no frames are sent)
+//   POST /api/browser { action: "close", tab }          close a tab's page
+//   POST /api/browser { action: "keep", tabs: [id…] }   close every page not in the list (the client starts over on a reload)
+//   POST /api/browser { action: "back" | "forward" | "reload" | "read", tab }   the tab's page; without tab, the shown one
 //   POST /api/browser { action: "resize", width, height, dpr }
-//   POST /api/browser { action: "mouse" | "key" | "text", ... }   one input event (only the fields listed below)
+//   POST /api/browser { action: "mouse" | "key" | "text", tab, ... }   one input event (only the fields listed below)
 //
 // Only this machine may drive it (shared/loopback.ts). The browser keeps its own profile (logins, cookies) in
-// ~/.arcanus-browser, apart from yours.
+// ~/.arcanus-browser (or ARCANUS_BROWSER_PROFILE), apart from yours.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -19,18 +32,27 @@ import { pathToFileURL } from "node:url";
 import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { diskParts, sourceParts } from "@/modules/workspace/command";
+import { readHtml } from "@/shared/html";
 import { fromThisMachine } from "@/shared/loopback";
 
 export const config = { api: { responseLimit: false } };
 
 type Json = Record<string, unknown>;
-type Cdp = { send: (method: string, params?: Json, ms?: number) => Promise<Json>; on: (method: string, fn: (params: Json) => void) => void };
+type Cdp = { send: (method: string, params?: Json, ms?: number) => Promise<Json>; on: (method: string, fn: (params: Json) => void) => void; close: () => void };
 type Size = { width: number; height: number; dpr: number };
-/** `closed`: the browser exited or its connection dropped; the next request starts it again. */
-type Session = { chrome: ChildProcess; page: Cdp; loading: boolean; closed: boolean; loaded?: () => void };
-type Watcher = (event: "frame" | "nav", data: Json) => void;
+/** One page. `target`: Chrome's own id for it. `casting`: it is streaming frames. `frame`: its newest, kept for switching back to it. */
+type Tab = { id: string; target: string; ws: string; page: Cdp; loading: boolean; closed: boolean; casting: boolean; frame: string; loaded?: () => void };
+/**
+ * `closed`: the browser exited; the next request starts it again. `spare`: a page Chrome has open that no tab uses
+ * (the one it starts with, or the last one left when a tab closes: a browser with no page open exits). `active`: the
+ * tab being shown.
+ */
+type Session = { chrome: ChildProcess; port: string; tabs: Map<string, Tab>; opening: Map<string, Promise<Tab>>; spare: { id: string; ws: string } | null; active: string; closed: boolean };
+type Watcher = (event: "frame" | "nav" | "open", data: Json) => void;
 
-const PROFILE = path.join(os.homedir(), ".arcanus-browser");
+// ARCANUS_BROWSER_PROFILE names another profile folder: two Arcanus servers on one computer (a dev server and a test
+// run) can't share one, since a Chromium-based browser lets only one process use a profile.
+const PROFILE = process.env.ARCANUS_BROWSER_PROFILE || path.join(os.homedir(), ".arcanus-browser");
 const LOCAL = process.env.LOCALAPPDATA ?? "";
 const PROGRAMS = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"]].filter(Boolean) as string[];
 /** Chromium first: the open one. Then the other Chromium-based browsers people have. */
@@ -47,13 +69,31 @@ const CANDIDATES =
       ? ["Chromium", "Brave Browser", "Google Chrome", "Microsoft Edge"].map((app) => `/Applications/${app}.app/Contents/MacOS/${app}`)
       : ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/brave-browser", "/usr/bin/google-chrome", "/usr/bin/microsoft-edge"];
 
-// Links that would open a new tab or window open here instead: this browser shows one page.
-// ponytail: one tab. Tabs would need Target.* and a tab strip in the artifact.
-const ONE_TAB = `document.addEventListener("click", (e) => { const a = e.target.closest && e.target.closest("a[target]"); if (a) a.target = "_self"; }, true);
-window.open = (url) => { if (url) location.href = url; return null; };`;
+// ponytail: 12 pages at once. Each is a renderer process; past this the computer, not Arcanus, is what is slow.
+const MAX_TABS = 12;
+// A page may ask for a new tab only soon after you pressed or typed in the browser: a page you have only loaded can't
+// open tabs by itself (the pop-up a browser blocks).
+const OPENS_WITHIN = 5_000;
+
+// In every page, before its own scripts. A link that would open a window (target=_blank, Ctrl or middle click) or a
+// script that calls window.open asks for a new tab, through the arcanusOpen binding (Runtime.addBinding), which the
+// server turns into an "open" event. Chrome's own pop-ups never open: there is no window for them.
+const NEW_TABS = `(() => {
+  const open = (href) => { try { const u = new URL(href, location.href); if (/^https?:$/.test(u.protocol) && window.arcanusOpen) window.arcanusOpen(u.href); } catch {} };
+  const link = (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented) return;
+    const away = a.target && !/^_(?:self|top|parent)$/.test(a.target);
+    if (away || e.ctrlKey || e.metaKey || e.button === 1) { e.preventDefault(); open(a.href); }
+  };
+  document.addEventListener("click", link, true);
+  document.addEventListener("auxclick", (e) => e.button === 1 && link(e), true);
+  window.open = (url) => { if (url) open(String(url)); return null; };
+})();`;
 
 // Kept on globalThis: a dev server reloading this file must not lose the browser it started (or start a second one).
-const state = globalThis as typeof globalThis & { arcanusBrowser?: { session: Promise<Session> | null; watchers: Set<Watcher>; size: Size } };
+type Shared = { session: Promise<Session> | null; watchers: Set<Watcher>; size: Size; lastInput?: number };
+const state = globalThis as typeof globalThis & { arcanusBrowser?: Shared };
 const shared = (state.arcanusBrowser ??= { session: null, watchers: new Set(), size: { width: 1024, height: 700, dpr: 1 } });
 
 class Unavailable extends Error {}
@@ -100,6 +140,7 @@ function connect(url: string, onClose: () => void): Promise<Cdp> {
             Error,
           ),
         on: (method, fn) => handlers.set(method, [...(handlers.get(method) ?? []), fn]),
+        close: () => ws.close(),
       });
   });
 }
@@ -109,24 +150,42 @@ const broadcast: Watcher = (event, data) => shared.watchers.forEach((w) => w(eve
 /** A page written out whole has its whole text for an address: it shows as data:text/html. */
 const short = (url: string) => (url.startsWith("data:") ? "data:text/html" : url);
 
-async function navState(s: Session): Promise<Json> {
-  const { entries, currentIndex } = (await s.page.send("Page.getNavigationHistory")) as { entries: { url: string; title: string }[]; currentIndex: number };
+async function navState(t: Tab): Promise<Json> {
+  const { entries, currentIndex } = (await t.page.send("Page.getNavigationHistory")) as { entries: { url: string; title: string }[]; currentIndex: number };
   const here = entries[currentIndex];
-  return { url: short(here?.url ?? ""), title: here?.title ?? "", back: currentIndex > 0, forward: currentIndex < entries.length - 1, loading: s.loading };
+  return { tab: t.id, url: short(here?.url ?? ""), title: here?.title ?? "", back: currentIndex > 0, forward: currentIndex < entries.length - 1, loading: t.loading };
 }
 
-async function cast(s: Session) {
-  await s.page.send("Page.stopScreencast").catch(() => undefined);
-  if (!shared.watchers.size) return;
+/** Tell the watchers where a tab is: its address, title and whether it can go back. Any tab, not only the one shown:
+ *  the tab strip names each by it. */
+const tell = (t: Tab) => void navState(t).then((nav) => broadcast("nav", nav), () => undefined);
+
+/** Stream frames from the shown tab only, and none while no one watches. `restart`: the shown tab again (its size changed). */
+async function cast(s: Session, restart = false) {
   const { width, height, dpr } = shared.size;
-  await s.page.send("Page.startScreencast", { format: "jpeg", quality: 72, maxWidth: Math.round(width * dpr), maxHeight: Math.round(height * dpr) });
+  const shown = shared.watchers.size ? s.active : "";
+  await Promise.all(
+    [...s.tabs.values()].map(async (t) => {
+      const on = t.id === shown;
+      if (t.casting && (!on || restart)) {
+        t.casting = false;
+        await t.page.send("Page.stopScreencast").catch(() => undefined);
+      }
+      if (on && !t.casting) {
+        t.casting = true;
+        await t.page.send("Page.startScreencast", { format: "jpeg", quality: 72, maxWidth: Math.round(width * dpr), maxHeight: Math.round(height * dpr) }).catch(() => (t.casting = false));
+      }
+    }),
+  );
 }
 
-async function resize(s: Session) {
+const resize = (t: Tab) => {
   const { width, height, dpr } = shared.size;
-  await s.page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
-  await cast(s);
-}
+  return t.page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
+};
+
+const targets = (port: string) =>
+  fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()) as Promise<{ id: string; type: string; webSocketDebuggerUrl: string }[]>;
 
 async function launch(): Promise<Session> {
   const exe = [process.env.ARCANUS_BROWSER, ...CANDIDATES].find((p) => p && existsSync(p));
@@ -147,31 +206,10 @@ async function launch(): Promise<Session> {
     if (existsSync(portFile)) port = readFileSync(portFile, "utf8").split("\n")[0].trim();
   }
   if (!port) throw new Unavailable("The browser didn't open its debugging port.");
-  const targets = (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json())) as { type: string; webSocketDebuggerUrl: string }[];
-  const target = targets.find((t) => t.type === "page");
-  if (!target) throw new Unavailable("The browser has no page to show.");
-
-  // eslint-disable-next-line prefer-const -- the connection's close handler needs the session it belongs to
-  let s: Session;
-  const page = await connect(target.webSocketDebuggerUrl, () => s && (s.closed = true));
-  s = { chrome, page, loading: false, closed: false };
+  const first = (await targets(port)).find((t) => t.type === "page");
+  if (!first) throw new Unavailable("The browser has no page to show.");
+  const s: Session = { chrome, port, tabs: new Map(), opening: new Map(), spare: { id: first.id, ws: first.webSocketDebuggerUrl }, active: "", closed: false };
   chrome.once("exit", () => (s.closed = true));
-  await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")]);
-  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: ONE_TAB });
-  const { frameTree } = (await page.send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
-  const mainFrame = frameTree.frame.id;
-  page.on("Page.loadEventFired", () => s.loaded?.());
-  page.on("Page.screencastFrame", ({ data, sessionId }) => {
-    void page.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
-    broadcast("frame", { data });
-  });
-  page.on("Page.javascriptDialogOpening", () => void page.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined));
-  const tell = () => void navState(s).then((nav) => broadcast("nav", nav), () => undefined);
-  page.on("Page.frameStartedLoading", ({ frameId }) => frameId === mainFrame && ((s.loading = true), tell()));
-  page.on("Page.frameStoppedLoading", ({ frameId }) => frameId === mainFrame && ((s.loading = false), tell()));
-  page.on("Page.frameNavigated", ({ frame }) => !(frame as Json).parentId && tell());
-  page.on("Page.navigatedWithinDocument", tell);
-  await resize(s);
   return s;
 }
 
@@ -188,10 +226,129 @@ async function session(): Promise<Session> {
   return shared.session;
 }
 
-const READ = `({ url: location.protocol === "data:" ? "data:text/html" : location.href, title: document.title || location.hostname, text: (document.body ? document.body.innerText : "").slice(0, 30000) })`;
-async function read(s: Session) {
-  const { result } = (await s.page.send("Runtime.evaluate", { expression: READ, returnByValue: true })) as { result: { value: Json } };
-  return result.value;
+/** Connect to a page and set it up. The first tab takes the page Chrome started with; later ones are new pages. */
+async function attach(s: Session, id: string): Promise<Tab> {
+  let target = s.spare;
+  s.spare = null;
+  if (!target) {
+    const made = (await within(fetch(`http://127.0.0.1:${s.port}/json/new?about:blank`, { method: "PUT" }).then((r) => r.json()), 10_000, "A new tab")) as { id: string; webSocketDebuggerUrl: string };
+    target = { id: made.id, ws: made.webSocketDebuggerUrl };
+  }
+  // eslint-disable-next-line prefer-const -- the connection's close handler needs the tab it belongs to
+  let t: Tab;
+  const page = await connect(target.ws, () => {
+    if (!t) return;
+    t.closed = true;
+    if (s.tabs.get(id) === t) s.tabs.delete(id);
+  });
+  t = { id, target: target.id, ws: target.ws, page, loading: false, closed: false, casting: false, frame: "" };
+  await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")]);
+  await Promise.all([page.send("Runtime.addBinding", { name: "arcanusOpen" }), page.send("Page.addScriptToEvaluateOnNewDocument", { source: NEW_TABS })]);
+  const { frameTree } = (await page.send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
+  const mainFrame = frameTree.frame.id;
+  page.on("Page.loadEventFired", () => t.loaded?.());
+  page.on("Page.screencastFrame", ({ data, sessionId }) => {
+    void page.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+    t.frame = String(data);
+    if (s.active === id) broadcast("frame", { tab: id, data });
+  });
+  page.on("Page.javascriptDialogOpening", () => void page.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined));
+  page.on("Page.frameStartedLoading", ({ frameId }) => frameId === mainFrame && ((t.loading = true), tell(t)));
+  page.on("Page.frameStoppedLoading", ({ frameId }) => {
+    if (frameId !== mainFrame) return;
+    t.loading = false;
+    tell(t);
+    setTimeout(() => !t.closed && tell(t), 800); // a page that sets its title with a script, after it has loaded
+  });
+  page.on("Page.frameNavigated", ({ frame }) => !(frame as Json).parentId && tell(t));
+  page.on("Page.navigatedWithinDocument", () => tell(t));
+  page.on("Runtime.bindingCalled", ({ name, payload }) => {
+    if (name !== "arcanusOpen" || Date.now() - (shared.lastInput ?? 0) > OPENS_WITHIN) return;
+    try {
+      const url = new URL(String(payload));
+      if (/^https?:$/.test(url.protocol)) broadcast("open", { tab: id, url: url.href });
+    } catch {
+      /* not an address */
+    }
+  });
+  await resize(t);
+  s.tabs.set(id, t);
+  return t;
+}
+
+/** A tab's page, made the first time it is asked for. */
+function openTab(s: Session, id: string): Promise<Tab> {
+  const known = s.tabs.get(id);
+  if (known && !known.closed) return Promise.resolve(known);
+  const pending = s.opening.get(id);
+  if (pending) return pending;
+  if (s.tabs.size + s.opening.size >= MAX_TABS) return Promise.reject(new Error(`${MAX_TABS} tabs are open. Close one to open another.`));
+  const made = attach(s, id).finally(() => s.opening.delete(id));
+  s.opening.set(id, made);
+  return made;
+}
+
+/** The tab being shown: bring it forward, show its last frame at once, and stream it (and no other). */
+async function activate(s: Session, id: string) {
+  s.active = s.tabs.has(id) ? id : "";
+  const t = s.tabs.get(s.active);
+  if (t) {
+    await t.page.send("Page.bringToFront").catch(() => undefined);
+    if (t.frame) broadcast("frame", { tab: t.id, data: t.frame });
+    tell(t);
+  }
+  await cast(s);
+}
+
+/** Close a tab's page. The last page Chrome has open is blanked and kept instead (a browser with no page exits, and
+ *  the next page would wait for it to start again). */
+async function retire(s: Session, id: string) {
+  const t = s.tabs.get(id);
+  if (!t) return;
+  s.tabs.delete(id);
+  t.closed = true;
+  if (s.active === id) s.active = "";
+  const last = s.tabs.size === 0 && !s.spare && s.opening.size === 0;
+  if (last) {
+    await t.page.send("Page.navigate", { url: "about:blank" }).catch(() => undefined);
+    s.spare = { id: t.target, ws: t.ws };
+    t.page.close();
+    return;
+  }
+  t.page.close();
+  await fetch(`http://127.0.0.1:${s.port}/json/close/${t.target}`).catch(() => undefined);
+}
+
+// What a page is read for is its content, not its chrome: SmolLM2 reads a thousand characters, and the first thousand of
+// innerText are menus and a cookie banner. The page as drawn (scripts have run) is copied, what is noise is taken out of
+// the copy, and the rest is read by readHtml (shared/html.ts), the same reader the relay uses: so a page read here and a
+// page read there come back in one shape (# headings, - items, [links](…)), with <main> or <article> preferred.
+// ponytail: noise is found by attribute (hidden, a dialog, a cookie or consent banner), not by what is drawn: a banner
+// named something else stays. A page this leaves nearly empty falls back to its innerText.
+const NOISE = [
+  "script", "style", "noscript", "template", "[hidden]", '[aria-hidden="true"]', "dialog", '[role="dialog"]', '[role="alertdialog"]', '[role="banner"]', '[role="navigation"]', '[role="contentinfo"]',
+  ...["cookie", "consent", "gdpr", "onetrust"].flatMap((word) => [`[id*="${word}" i]`, `[class*="${word}" i]`]),
+].join(",");
+const READ = `(() => {
+  const copy = document.cloneNode(true);
+  for (const el of copy.querySelectorAll(${JSON.stringify(NOISE)})) {
+    // A class like "has-cookie-banner" on <body> must not empty the page, nor a wrapper that holds the article.
+    if (el === copy.body || el === copy.documentElement || el.querySelector("main, article")) continue;
+    el.remove();
+  }
+  return {
+    url: location.protocol === "data:" ? "data:text/html" : location.href,
+    title: document.title || location.hostname,
+    html: copy.documentElement.outerHTML.slice(0, 2000000),
+    inner: (document.body ? document.body.innerText : "").slice(0, 30000),
+  };
+})()`;
+const MIN_READ = 100;
+async function read(t: Tab) {
+  const { result } = (await t.page.send("Runtime.evaluate", { expression: READ, returnByValue: true })) as { result: { value: { url: string; title: string; html: string; inner: string } } };
+  const { url, title, html, inner } = result.value;
+  const text = readHtml(html, url, 30_000).text;
+  return { url, title, text: text.length >= MIN_READ ? text : inner };
 }
 
 /** A web address; an HTML page written out whole (data:text/html,…); or file:<path>, a file of Arcanus's source, as the
@@ -204,26 +361,26 @@ function address(url: string) {
   throw new Error(`${url.slice(0, 200)} isn't a web address.`);
 }
 
-async function go(s: Session, target: string) {
+async function go(t: Tab, target: string) {
   const url = address(target);
   const loaded = new Promise<void>((done) => {
-    s.loaded = done;
+    t.loaded = done;
     setTimeout(done, 15_000); // a page that never finishes loading is read as it is
   });
   // Navigate answers once the server starts sending the page. A dev server compiles a page on its first visit, which
   // can take a minute: it is given two.
-  const { errorText, loaderId } = (await s.page.send("Page.navigate", { url }, 120_000).catch((err: Error) => {
+  const { errorText, loaderId } = (await t.page.send("Page.navigate", { url }, 120_000).catch((err: Error) => {
     throw new Error(/took too long/.test(err.message) ? `${url} didn't answer in two minutes.` : err.message);
   })) as { errorText?: string; loaderId?: string };
   if (errorText) throw new Error(`${url} didn't open (${errorText}).`);
   if (loaderId) await loaded; // no loader: the same page, moved to an anchor
-  return read(s);
+  return read(t);
 }
 
-async function step(s: Session, delta: -1 | 1) {
-  const { entries, currentIndex } = (await s.page.send("Page.getNavigationHistory")) as { entries: { id: number }[]; currentIndex: number };
+async function step(t: Tab, delta: -1 | 1) {
+  const { entries, currentIndex } = (await t.page.send("Page.getNavigationHistory")) as { entries: { id: number }[]; currentIndex: number };
   const to = entries[currentIndex + delta];
-  if (to) await s.page.send("Page.navigateToHistoryEntry", { entryId: to.id });
+  if (to) await t.page.send("Page.navigateToHistoryEntry", { entryId: to.id });
 }
 
 const num = (v: unknown, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -232,10 +389,11 @@ const MOUSE = new Set(["mousePressed", "mouseReleased", "mouseMoved", "mouseWhee
 const KEY = new Set(["keyDown", "keyUp", "rawKeyDown", "char"]);
 const BUTTONS = new Set(["none", "left", "middle", "right"]);
 
-async function input(s: Session, body: Json) {
-  if (body.action === "text") return s.page.send("Input.insertText", { text: String(body.text ?? "") });
+async function input(t: Tab, body: Json) {
+  if (body.action === "text") return t.page.send("Input.insertText", { text: String(body.text ?? "") });
   if (body.action === "mouse" && MOUSE.has(String(body.type))) {
-    return s.page.send("Input.dispatchMouseEvent", {
+    if (body.type === "mousePressed") shared.lastInput = Date.now();
+    return t.page.send("Input.dispatchMouseEvent", {
       type: body.type,
       x: num(body.x),
       y: num(body.y),
@@ -248,8 +406,9 @@ async function input(s: Session, body: Json) {
     });
   }
   if (body.action === "key" && KEY.has(String(body.type))) {
+    if (body.type === "keyDown" || body.type === "rawKeyDown") shared.lastInput = Date.now();
     const text = str(body.text);
-    return s.page.send("Input.dispatchKeyEvent", {
+    return t.page.send("Input.dispatchKeyEvent", {
       type: body.type,
       key: str(body.key),
       code: str(body.code),
@@ -267,11 +426,15 @@ function watch(req: NextApiRequest, res: NextApiResponse) {
   const watcher: Watcher = (event, data) => res.write(`data: ${JSON.stringify({ event, ...data })}\n\n`);
   shared.watchers.add(watcher);
   res.write(`data: ${JSON.stringify({ event: "hello" })}\n\n`);
-  // Watching doesn't start the browser; a running one starts sending frames, and says where it is.
-  void shared.session?.then(async (s) => (shared.watchers.size === 1 && (await cast(s)), watcher("nav", await navState(s))), () => undefined);
+  // Watching doesn't start the browser; a running one starts sending frames of the tab shown, and says where it is.
+  void shared.session?.then(async (s) => {
+    if (shared.watchers.size === 1) await cast(s);
+    const t = s.tabs.get(s.active);
+    if (t) tell(t);
+  }, () => undefined);
   req.on("close", () => {
     shared.watchers.delete(watcher);
-    if (!shared.watchers.size) void shared.session?.then((s) => s.page.send("Page.stopScreencast"), () => undefined).catch(() => undefined);
+    if (!shared.watchers.size) void shared.session?.then((s) => cast(s), () => undefined).catch(() => undefined);
   });
 }
 
@@ -280,20 +443,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") return watch(req, res);
   if (req.method !== "POST") return res.status(405).json({ error: "GET or POST." });
   const body = (req.body ?? {}) as Json;
+  const action = String(body.action ?? "");
   try {
-    if (body.action === "resize") {
+    if (action === "resize") {
       shared.size = { width: Math.min(4096, Math.max(200, Math.round(num(body.width, 1024)))), height: Math.min(4096, Math.max(150, Math.round(num(body.height, 700)))), dpr: Math.min(3, Math.max(1, num(body.dpr, 1))) };
       const running = await current();
-      if (running && !running.closed) await resize(running);
+      if (running && !running.closed) {
+        await Promise.all([...running.tabs.values()].map((t) => resize(t).catch(() => undefined)));
+        await cast(running, true);
+      }
       return res.json({});
     }
-    if (!shared.session && body.action !== "go") return res.json({}); // nothing open yet: nothing to act on
+    if (!shared.session && action !== "go") return res.json({}); // nothing open yet: nothing to act on
     const s = await session();
-    if (body.action === "go") return res.json(await go(s, String(body.url ?? "")));
-    if (body.action === "read") return res.json(await read(s));
-    if (body.action === "back" || body.action === "forward") return res.json(await step(s, body.action === "back" ? -1 : 1).then(() => ({})));
-    if (body.action === "reload") return res.json(await s.page.send("Page.reload").then(() => ({})));
-    await input(s, body);
+    const id = str(body.tab) ?? s.active;
+    if (action === "go") return res.json(await go(await openTab(s, id || "main"), String(body.url ?? "")));
+    if (action === "activate") return res.json(await activate(s, str(body.tab) ?? "").then(() => ({})));
+    if (action === "close") return res.json(await retire(s, id).then(() => ({})));
+    if (action === "keep") {
+      const keep = new Set(Array.isArray(body.tabs) ? body.tabs.filter((t): t is string => typeof t === "string") : []);
+      for (const open of [...s.tabs.keys()]) if (!keep.has(open)) await retire(s, open);
+      return res.json({});
+    }
+    const t = s.tabs.get(id);
+    if (!t) return res.json({}); // that tab has no page yet: nothing to act on
+    if (action === "read") return res.json(await read(t));
+    if (action === "back" || action === "forward") return res.json(await step(t, action === "back" ? -1 : 1).then(() => ({})));
+    if (action === "reload") return res.json(await t.page.send("Page.reload").then(() => ({})));
+    await input(t, body);
     return res.json({});
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

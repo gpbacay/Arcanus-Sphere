@@ -3,11 +3,14 @@
 // The live side of Arcanus's browser: a real browser on this computer (src/pages/api/browser.ts), shown frame by
 // frame in the search engine and driven by your mouse and keys. Where it can't run (Arcanus opened from another
 // device, or no Chromium-based browser installed) pages fall back to the reader (client.ts).
+//
+// Tabs: the live browser has one page for each tab that has shown a live page (client.ts names them). `live` is the
+// tab shown: its newest frame, address, title and history. What a call acts on is that tab, unless it names another.
 import type { Page } from "@/shared/html";
 import { Store } from "@/shared/store";
 
 export const live = new Store({
-  /** The newest frame, a JPEG as base64. */
+  /** The newest frame of the tab shown, a JPEG as base64. */
   frame: "",
   url: "",
   title: "",
@@ -16,34 +19,72 @@ export const live = new Store({
   loading: false,
 });
 
+/** What the live browser tells the web client: any tab's address and title (it names its tab by them), and a page
+ *  asking for a new tab (a link with target=_blank, Ctrl or middle click, window.open). Set by client.ts. */
+export const liveEvents: {
+  nav?: (tab: string, nav: { url: string; title: string; loading: boolean }) => void;
+  open?: (url: string, from: string) => void;
+} = {};
+
 const HEADERS = { "x-arcanus": "browser", "content-type": "application/json" };
 /** False once the server said the browser can't run here: the reader is used from then on. */
 let usable = true;
+/** The tab shown: what a call acts on, and which tab's frames are drawn. */
+let shown = "";
+
+const GLOBAL = new Set(["resize", "keep"]);
 
 async function post<T>(body: Record<string, unknown>): Promise<T> {
-  const res = await fetch("/api/browser", { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
+  const sent = GLOBAL.has(String(body.action)) || "tab" in body ? body : { ...body, tab: shown };
+  const res = await fetch("/api/browser", { method: "POST", headers: HEADERS, body: JSON.stringify(sent) });
   const data = await res.json().catch(() => ({ error: `The browser answered ${res.status}.` }));
   if (data.unavailable) usable = false;
   if (!res.ok || data.error) throw Object.assign(new Error(data.error ?? `The browser answered ${res.status}.`), { unavailable: !!data.unavailable });
   return data as T;
 }
 
-/** Open an address in the live browser and read it once loaded. Null when the live browser can't run here. */
-export async function openLive(url: string): Promise<Page | null> {
+/** Open an address in a tab of the live browser and read it once loaded. Null when the live browser can't run here. */
+export async function openLive(url: string, tab: string): Promise<Page | null> {
   if (!usable) return null;
   try {
-    return await post<Page>({ action: "go", url });
+    const page = await post<Page>({ action: "go", url, tab });
+    // The tab shown is told again: if the browser was started anew since (it closed, or Arcanus restarted), its page
+    // is a new one that knows nothing of being shown.
+    if (tab === shown) void post({ action: "activate", tab }).catch(() => undefined);
+    return page;
   } catch (err) {
     if ((err as { unavailable?: boolean }).unavailable) return null;
     throw err;
   }
 }
 
-/** The page in the live browser as it is now, its text as shown. */
-export const readLive = () => post<Page>({ action: "read" });
+/**
+ * Show a tab of the live browser ("" for none: a tab that is results or a reader page, where no frames are needed).
+ * The frame on screen is cleared first, so a tab never shows another's last picture while its own comes.
+ */
+export function showLive(tab: string) {
+  if (tab === shown) return;
+  shown = tab;
+  live.set({ frame: "", url: "", title: "", back: false, forward: false, loading: false });
+  if (usable) void post({ action: "activate", tab }).catch(() => undefined);
+}
+
+/** Close a tab's page. */
+export const closeLive = (tab: string) => (usable ? post({ action: "close", tab }).catch(() => undefined) : Promise.resolve());
+
+let sweeping: Promise<void> | null = null;
+/** Close every page the browser still has from before Arcanus was loaded (the tabs are named again from the start).
+ *  Once, and every caller waits for it: tabs opened together must not have their pages swept as they are made. */
+export function sweepLive() {
+  if (!usable) return Promise.resolve();
+  return (sweeping ??= post({ action: "keep", tabs: [] }).then(() => undefined, () => undefined));
+}
+
+/** A tab's page as it is now, its text as shown. Without a tab, the one shown. */
+export const readLive = (tab?: string) => post<Page>({ action: "read", ...(tab ? { tab } : {}) });
 export const liveNav = (action: "back" | "forward" | "reload") => post({ action }).catch(() => undefined);
 export const liveResize = (width: number, height: number, dpr: number) => post({ action: "resize", width, height, dpr }).catch(() => undefined);
-/** One mouse, key or text event, as the server takes it. */
+/** One mouse, key or text event, as the server takes it, for the tab shown. */
 export const liveInput = (event: Record<string, unknown>) => post(event).catch(() => undefined);
 
 // —— Watching: one stream from the server, shared by everything that shows the browser ——
@@ -64,9 +105,13 @@ async function stream(signal: AbortSignal) {
         const events = buffer.split("\n\n");
         buffer = events.pop() ?? "";
         for (const raw of events) {
-          const { event, ...data } = JSON.parse(raw.replace(/^data: /, ""));
-          if (event === "frame") live.set({ frame: data.data });
-          else if (event === "nav") live.set(data);
+          const { event, tab, ...data } = JSON.parse(raw.replace(/^data: /, ""));
+          if (event === "frame") {
+            if (tab === shown) live.set({ frame: data.data }); // a late frame of the tab left is not this tab's
+          } else if (event === "nav") {
+            if (tab === shown) live.set({ url: data.url, title: data.title, back: data.back, forward: data.forward, loading: data.loading });
+            liveEvents.nav?.(tab, data);
+          } else if (event === "open" && typeof data.url === "string") liveEvents.open?.(data.url, tab);
         }
       }
     } catch {

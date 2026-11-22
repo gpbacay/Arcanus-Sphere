@@ -7,7 +7,7 @@
 // (example.com, http://localhost:3001) goes straight to the browser: one box for all three. The web side is the web module's browser, so what the chat's web skill reads shows here.
 import { searchIntent } from "@/modules/brain";
 import { aboutOpen } from "@/modules/harness";
-import { browser, go, toTarget } from "@/modules/web";
+import { clearView, go, toTarget } from "@/modules/web";
 import { ide, searchFiles, type FileResults, type FindOptions } from "@/modules/workspace";
 import { pane, shownAt } from "@/shared/pane";
 import { Store } from "@/shared/store";
@@ -59,5 +59,5 @@ export async function runSearch(query = engine.state.query) {
   const web: WebWhy = !wanted ? "not needed" : !navigator.onLine ? "offline" : intent?.where === "web" ? "arc1" : "no files";
   engine.set({ intent: intent && { where: intent.where, by: intent.by }, web });
   if (web === "arc1" || web === "no files") void go(`search:${q}`).catch(() => undefined);
-  else browser.set({ view: null, error: "", loading: "" });
+  else clearView();
 }

@@ -6,13 +6,13 @@ import { Hippocampus } from "./arcane/hippocampus.mjs";
 import { Occipital } from "./arcane/occipital.mjs";
 import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
-import { browse, browserUrl, commandTool, isSite, mergeCall, search, SEARCH, WEB_TOOLS } from "@/modules/web";
+import { browse, browser, browserUrl, commandTool, isSite, mergeCall, openMany, search, SEARCH, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, openApp, operate } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
 import { openArtifact, openPane } from "@/shared/pane";
-import { plainText } from "@/shared/html";
+import { challenge, plainText, type Page } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
 import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, scriptAsk, tripAsk, type ArtifactCommand, type Route } from "./routes";
@@ -193,6 +193,62 @@ async function runScriptSkill(text: string): Promise<Outcome | null> {
   };
 }
 
+/**
+ * A site asked for a person. Arcanus doesn't solve or get around that: it says so in fixed words (a small model would
+ * invent), leaves the check in its live browser for you, and waits for you to clear it. `again`: what you asked, to ask
+ * once the page is a page; null for "open", where seeing the page was all you asked.
+ */
+function wantsPerson(page: Page, again: string | null): Outcome {
+  const site = siteOf(page.url);
+  const shown = browser.state.view?.kind === "page" && browser.state.view.live === true; // the check is in front of you
+  if (shown) waitForPerson(page.url, again, browser.state.active);
+  return {
+    step: { label: "Waiting for you", description: `${site} asked for a person`, results: [page.title] },
+    reply: shown
+      ? `${site} wants to know a person is here. Tick the box in my browser${again ? " and I'll carry on" : ""}.`
+      : `${site} wants to know a person is here, and I can only show you that check in my live browser, which isn't running here. Open the page in your own browser instead.`,
+  };
+}
+
+/** "a", "a and b", "a, b and c". */
+const listed = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/**
+ * "Open youtube and facebook": every site in a tab of its own, all loading at once, the first shown. Each is what
+ * one site would be: an app of exactly that name first (not for a site Arcanus knows), else the site, else a search.
+ * The reply names what opened and what didn't, from the tabs themselves.
+ */
+async function openSites(sites: string[], by: string): Promise<Outcome> {
+  const apps: string[] = [];
+  const targets: string[] = [];
+  for (const site of sites) {
+    const app = !/[./:]/.test(site) && !isSite(site) ? await openApp(site, true).catch(() => null) : null;
+    if (app) apps.push(app);
+    else targets.push(browserUrl(site, ""));
+  }
+  const results = targets.length ? await openMany(targets) : [];
+  const opened: string[] = [];
+  const failed: string[] = [];
+  const checks: string[] = [];
+  results.forEach((r, i) => {
+    if (r.status === "rejected") return failed.push(`${targets[i].replace(/^search:|^https?:\/\/(?:www\.)?/g, "").replace(/\/$/, "")} (${errorText(r.reason)})`);
+    const view = r.value;
+    if (view.kind === "results") return opened.push(`a search for "${view.query}"`);
+    if (challenge(view.page)) checks.push(siteOf(view.page.url));
+    opened.push(view.page.title || view.page.url);
+  });
+  const said = [
+    apps.length ? `Opened ${listed(apps)}.` : "",
+    opened.length ? `Opened ${listed(opened)} in my browser${opened.length > 1 ? ", each in its own tab" : ""}.` : "",
+    failed.length ? `I couldn't open ${listed(failed)}.` : "",
+    checks.length ? `${listed(checks)} ${checks.length > 1 ? "want" : "wants"} to know a person is here: tick the box in ${checks.length > 1 ? "their tabs" : "its tab"}.` : "",
+  ].filter(Boolean);
+  return {
+    step: { label: `Opened ${opened.length + apps.length} of ${sites.length}`, description: `${by} · open_browser · one tab each`, results: [...apps, ...opened, ...failed] },
+    reply: said.join(" ") || "I couldn't open any of them.",
+  };
+}
+
 export const CHAT: Skill = route("chat");
 
 export const SKILLS: Skill[] = [
@@ -362,14 +418,27 @@ export const SKILLS: Skill[] = [
         return { step: found.step, facts: [connectionNote(false)] };
       }
       try {
+        if (call.name === "open_browser" && call.sites && call.sites.length > 1) return await openSites(call.sites, by);
         if (call.name === "open_browser") {
           // "open notepad": an installed app of exactly that name comes before a website. A site Arcanus knows
           // ("open youtube") never does: an app installed from it (a browser's web app) would leave Arcanus's browser.
           const site = call.arguments.site ?? "";
           const app = !call.arguments.query && site && !/[./:]/.test(site) && !isSite(site) ? await openApp(site, true).catch(() => null) : null;
           if (app) return { step: { label: "Opened an app", description: `${by} · ${site}`, results: [app] }, reply: `Opened ${app}.` };
+          const target = browserUrl(site, call.arguments.query ?? "");
+          // Words that name no site are a web search, never a search engine's results page (those answer an automated
+          // browser with a CAPTCHA): made by the relay, and shown in the search engine like any search.
+          if (target.startsWith(WEB_SEARCH)) {
+            const words = target.slice(WEB_SEARCH.length);
+            const found = await search(words);
+            return {
+              step: { label: `Searched ${found.engine || "the web"}`, description: `${by} · ${words}`, results: found.results.slice(0, 4).map((r) => r.title) },
+              reply: found.results.length || found.brief ? `I searched ${found.engine} for "${words}". The search engine shows what it found.` : `I searched the web for "${words}" and found nothing.`,
+            };
+          }
           // In Arcanus's own browser, the search engine's reader. Its ↗ button opens the page in yours.
-          const page = await browse(browserUrl(site, call.arguments.query ?? ""));
+          const page = await browse(target, { open: true });
+          if (challenge(page)) return wantsPerson(page, null);
           return {
             step: { label: "Opened in my browser", description: `${by} · open_browser`, results: [page.url] },
             reply: `Opened ${page.title} in my browser.`,
@@ -377,6 +446,8 @@ export const SKILLS: Skill[] = [
         }
         if (call.name === "read_page" && call.arguments.url) {
           const page = await browse(call.arguments.url);
+          // A check in front of the page is not the page: the model never reads it as one.
+          if (challenge(page)) return wantsPerson(page, text);
           return {
             step: { label: "Read a web page", description: `${by} · read_page`, results: [page.title] },
             facts: [plainText(page.text)],

@@ -168,5 +168,7 @@ assert.deepEqual(parseScript("// Count my notes.\n// ask: how many notes do I ha
 assert.deepEqual(parseScript("  //ASK: list my notes\n// Lists notes.\nreturn 1"), { description: "Lists notes.", asks: ["list my notes"] });
 assert.deepEqual(parseScript("return 1"), { description: "", asks: [] });
 assert.ok(featuresReply.includes("run my scripts") && BUILT_IN_GUARDRAILS.includes("A script (.arcanus/scripts)"));
+// It never solves or gets around a CAPTCHA, and the guardrails file says so.
+assert.match(BUILT_IN_GUARDRAILS, /never solve or get around a CAPTCHA/);
 
 console.log("harness ok");

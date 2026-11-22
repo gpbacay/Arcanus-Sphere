@@ -5,8 +5,9 @@
 // It starts `next start` on port 3111 itself and drives Chrome over the DevTools protocol (Node 22 has WebSocket).
 // CHROME=<path> picks the browser. The profile is kept in the temp folder, so later runs find the models cached.
 // ponytail: one pass on a desktop-sized window. Live voice needs a fake microphone, and a phone layout its own run.
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +23,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const started = Date.now();
 const log = (...a) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s`, ...a);
 
-const server = spawn(process.execPath, [join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-p", String(PORT)], { cwd: root, stdio: "ignore" });
+// Its own live-browser profile, new for every run: a dev server running on this computer already holds ~/.arcanus-browser,
+// a Chromium-based browser lets only one process use a profile, and a cookie kept from an earlier run (the gate below
+// is cleared by one) would let this run through it.
+const liveProfile = join(tmpdir(), `arcanus-e2e-live-browser-${Date.now()}`);
+const server = spawn(process.execPath, [join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-p", String(PORT)], {
+  cwd: root,
+  stdio: "ignore",
+  env: { ...process.env, ARCANUS_BROWSER_PROFILE: liveProfile },
+});
 const chrome = spawn(
   chromePath,
   [
@@ -34,7 +43,21 @@ const chrome = spawn(
   ],
   { stdio: "ignore" },
 );
-const stop = (code) => (chrome.kill(), server.kill(), process.exit(code));
+// A site that asks for a person: it answers with a check until the page is clicked (which sets a cookie), then with a
+// page. Stands in for a CAPTCHA, on this machine, with no network: Arcanus must notice it, say so, wait, and carry on.
+const GATE_PORT = 3112;
+const GATE = `<!doctype html><title>Just a moment...</title><body style="margin:0"><p style="margin:20px">Checking if the site connection is secure</p><p style="margin:0 20px">This site needs to review the security of your connection before proceeding.</p><div id="b" style="position:absolute;left:20px;top:100px;width:200px;height:60px;background:#ccc;cursor:pointer">I am not a robot</div><script>b.onclick=()=>{document.cookie="ok=1";location.reload()}</script>`;
+const GATE_OPEN = `<!doctype html><title>Gate opened</title><main><h1>Gate opened</h1><p>${"The gate lets people through once a person has clicked it. ".repeat(6)}</p></main>`;
+// Any other path is a plain page called "Page <path>", for the tabs opened together.
+const gate = createServer((req, res) => {
+  res.setHeader("content-type", "text/html");
+  const name = `Page ${req.url.slice(1)}`;
+  if (!req.url.startsWith("/gate")) return res.end(`<!doctype html><title>${name}</title><main><h1>${name}</h1><p>${"A page of the test site, opened in a tab of its own. ".repeat(6)}</p></main>`);
+  res.end(/\bok=1\b/.test(req.headers.cookie ?? "") ? GATE_OPEN : GATE);
+}).listen(GATE_PORT);
+// The server's whole tree, on Windows: it starts the live browser, which would otherwise outlive it and keep its profile.
+const kill = (child) => (process.platform === "win32" ? spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" }) : child.kill());
+const stop = (code) => (chrome.kill(), kill(server), gate.close(), rmSync(liveProfile, { recursive: true, force: true, maxRetries: 5 }), process.exit(code));
 
 try {
   for (let i = 0; i < 60 && !(await fetch(URL_).then((r) => r.ok, () => false)); i++) await sleep(500);
@@ -47,15 +70,37 @@ try {
   await new Promise((r) => (ws.onopen = r));
   let seq = 0;
   const waiting = new Map();
+  const contexts = new Map(); // the page's JavaScript worlds, frames in its own process excepted
+  const sessions = new Set(); // the frames that are in a process of their own: an artifact is sealed, only reachable this way
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) {
       waiting.get(m.id)?.(m.result ?? m);
       waiting.delete(m.id);
     } else if (m.method === "Runtime.exceptionThrown") log("page error:", m.params.exceptionDetails.exception?.description?.slice(0, 200));
+    else if (m.method === "Runtime.executionContextCreated" && !m.sessionId) contexts.set(m.params.context.id, m.params.context);
+    else if (m.method === "Runtime.executionContextDestroyed" && !m.sessionId) contexts.delete(m.params.executionContextId);
+    // A sealed frame has no origin, so Chrome runs it in a process of its own: it is reached through its own session.
+    else if (m.method === "Target.attachedToTarget") {
+      sessions.add(m.params.sessionId);
+      void send("Runtime.enable", {}, m.params.sessionId);
+    }
+    else if (m.method === "Target.detachedFromTarget") sessions.delete(m.params.sessionId);
   };
-  const send = (method, params = {}) => new Promise((r) => (waiting.set(++seq, r), ws.send(JSON.stringify({ id: seq, method, params }))));
+  const send = (method, params = {}, sessionId) => new Promise((r) => (waiting.set(++seq, r), ws.send(JSON.stringify({ id: seq, method, params, ...(sessionId ? { sessionId } : {}) }))));
   const page = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.value;
+  /** Run `expression` in the sealed frame of the search engine artifact, and return its value. */
+  const inSearchEngine = async (expression) => {
+    const evaluate = (params, sessionId) => send("Runtime.evaluate", { returnByValue: true, awaitPromise: true, ...params }, sessionId);
+    for (const sessionId of sessions) {
+      if ((await evaluate({ expression: "document.title" }, sessionId)).result?.value === "Search engine") return (await evaluate({ expression }, sessionId)).result?.value;
+    }
+    for (const c of [...contexts.values()].reverse()) {
+      if (!c.auxData?.isDefault || c.auxData.frameId === undefined) continue;
+      if ((await evaluate({ expression: "document.title", contextId: c.id })).result?.value === "Search engine") return (await evaluate({ expression, contextId: c.id })).result?.value;
+    }
+    throw new Error("The search engine's frame wasn't found");
+  };
   const text = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].at(-1)?.textContent ?? ""`);
   /** Wait until `read()` returns something truthy, and return it. */
   const until = async (what, read, seconds = 20) => {
@@ -84,6 +129,7 @@ try {
 
   await send("Runtime.enable");
   await send("Page.enable");
+  await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
   // A clean slate for accounts and conversations; the model caches (Cache Storage) are kept.
   await send("Storage.clearDataForOrigin", { origin: URL_.slice(0, -1), storageTypes: "local_storage,indexeddb,file_systems" });
   await send("Page.navigate", { url: URL_ });
@@ -216,6 +262,119 @@ try {
   }
   await until("the Artifacts and Operating System panes closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"], [aria-label="Close Operating System"]')`));
   log("artifacts: a script's calls refused until allowed, then answered");
+
+  // The web (modules/web): a page is read for its content, not its chrome, and a check that asks for a person is
+  // noticed, handed to you, and never read as the page. Arcanus doesn't solve it: a click in its browser does.
+  const api = (body) => page(`fetch("/api/browser", { method: "POST", headers: { "x-arcanus": "browser", "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify(body)}) }).then((r) => r.json())`);
+  const article = `<title>Tides</title><div id="cookie-banner">We use cookies. Accept all cookies</div><nav>Menu Home About</nav><div hidden>Secret hidden text</div><main><h1>Tides</h1><p>${"The moon pulls the sea twice a day. ".repeat(5)}</p><ul><li>High tide</li><li>Low tide</li></ul></main><footer>Copyright Tides Inc</footer>`;
+  const read = await api({ action: "go", url: `data:text/html,${encodeURIComponent(article)}` });
+  if (read.error) throw new Error(`The live browser didn't open a page: ${read.error}`);
+  if (!/^# Tides\n/.test(read.text) || !/^- High tide$/m.test(read.text) || /cookies|Menu|Secret|Copyright/.test(read.text)) throw new Error(`A page wasn't read for its content: ${JSON.stringify(read.text)}`);
+  log(`web: a page read for its content, without its banner, menu and footer: ${JSON.stringify(read.text.slice(0, 40))}`);
+  const checked = await ask(`read http://localhost:${GATE_PORT}/gate`);
+  if (!/wants to know a person is here\. Tick the box in my browser and I'll carry on\./.test(checked.reply) || !/Waiting for you/.test(checked.trace)) throw new Error(`The check wasn't handed to a person: ${JSON.stringify(checked)}`);
+  if (/Just a moment|Checking if the site/.test(checked.reply)) throw new Error("The check was read as the page");
+  // The pane that shows the live browser is closed first: its frames starve SmolLM2, which writes the answer that follows.
+  if (await page(`!!document.querySelector('[aria-label="Close Artifacts"]')`)) await click('[aria-label="Close Artifacts"]');
+  await until("the Artifacts pane closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"]')`));
+  // The person clicks, in Arcanus's browser. Arcanus sees the page is a page again, and asks for what was asked.
+  for (const type of ["mousePressed", "mouseReleased"]) await api({ action: "mouse", type, x: 100, y: 130, button: "left", clickCount: 1 });
+  let carried;
+  try {
+    carried = await until(
+      "Arcanus to carry on by itself once the check was cleared",
+      () => page(`!document.querySelector('.msg[aria-busy]') && [...document.querySelectorAll('.msg[data-role=assistant]:not([data-kind]) .msg-trace')].map((t) => t.textContent).find((t) => t.includes("Read a web page")) || ""`),
+      300,
+    );
+  } catch (err) {
+    const live = await api({ action: "read" });
+    const thread = await page(`[...document.querySelectorAll('.msg')].slice(-4).map((m) => m.textContent.slice(0, 160)).join(" | ")`);
+    throw new Error(`${err.message}. The live browser shows ${JSON.stringify(live).slice(0, 240)}. The thread ends: ${thread}`);
+  }
+  if (!/Gate opened/.test(carried)) throw new Error(`It carried on, but not from the page: ${carried.slice(0, 200)}`);
+  log("web: a check was noticed and handed to a person, not read as the page; after the click it carried on from the real page");
+
+  // Tabs (src/pages/api/browser.ts): each is its own page in the live browser. Only the tab shown streams frames, and
+  // coming back to one shows its last frame at once. A link that asks for a new tab says so, a page that opens one by
+  // itself is ignored, and closing a tab (even the last) leaves the browser running.
+  await page(`window.__ev = []; (async () => { const rd = (await fetch("/api/browser", { headers: { "x-arcanus": "browser" } })).body.pipeThrough(new TextDecoderStream()).getReader(); let buf = ""; for (;;) { const { value, done } = await rd.read(); if (done) break; buf += value; const parts = buf.split("\\n\\n"); buf = parts.pop(); for (const p of parts) { try { window.__ev.push(JSON.parse(p.replace(/^data: /, ""))); } catch {} } } })(); 1`);
+  // Pages that repaint all the time, so a tab that streams is told from one that doesn't.
+  const tabPage = (title, extra = "") =>
+    `data:text/html,${encodeURIComponent(`<title>${title}</title><body style="margin:0"><main><h1>${title}</h1><p>${`This is the ${title} tab. `.repeat(12)}</p></main><script>setInterval(() => (document.body.style.background = "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0")), 40)</script>${extra}`)}`;
+  const frames = (tab) => page(`window.__ev.filter((e) => e.event === "frame" && e.tab === ${JSON.stringify(tab)}).length`);
+  const [pageA, pageB] = [await api({ action: "go", tab: "e2e-a", url: tabPage("Alpha") }), await api({ action: "go", tab: "e2e-b", url: tabPage("Beta") })];
+  if (!/^# Alpha/.test(pageA.text) || !/^# Beta/.test(pageB.text)) throw new Error(`Tabs didn't each open their own page: ${JSON.stringify([pageA.text?.slice(0, 30), pageB.text?.slice(0, 30)])}`);
+  if (!/Alpha/.test((await api({ action: "read", tab: "e2e-a" })).text)) throw new Error("Opening a second tab replaced the first");
+  await api({ action: "activate", tab: "e2e-a" });
+  await until("frames from the tab shown", async () => (await frames("e2e-a")) > 3, 10);
+  const betaFrames = await frames("e2e-b");
+  await sleep(800);
+  if ((await frames("e2e-b")) !== betaFrames) throw new Error("A tab that isn't shown streamed frames");
+  await api({ action: "activate", tab: "e2e-b" });
+  await until("frames from the tab chosen", async () => (await frames("e2e-b")) > betaFrames, 10);
+  const alphaFrames = await frames("e2e-a");
+  await api({ action: "activate", tab: "e2e-a" });
+  await sleep(250); // its kept frame comes at once; a new one would take longer than this to be asked for and drawn
+  if ((await frames("e2e-a")) <= alphaFrames) throw new Error("Coming back to a tab didn't show its last frame at once");
+  log("tabs: each its own page; only the tab shown streams, and coming back shows its last frame at once");
+
+  // A page that opens a tab by itself, with no click or key from you, opens nothing. (Its events are looked at from here.)
+  await sleep(5500);
+  await page(`window.__ev.length = 0`);
+  await api({ action: "go", tab: "e2e-a", url: tabPage("Popup", `<script>setTimeout(() => window.open("https://example.com/blocked"), 100)</script>`) });
+  await sleep(1000);
+  if (await page(`window.__ev.some((e) => e.event === "open")`)) throw new Error("A page opened a tab without a click");
+  // A link that asks for a new tab, clicked, says so, and the page stays where it was.
+  await api({ action: "go", tab: "e2e-a", url: tabPage("Link page", `<a href="https://example.com/x" target="_blank" style="position:absolute;left:10px;top:10px;width:300px;height:40px;display:block;background:#ccc">open</a>`) });
+  for (const type of ["mousePressed", "mouseReleased"]) await api({ action: "mouse", type, tab: "e2e-a", x: 50, y: 30, button: "left", clickCount: 1 });
+  await until("the link to ask for a new tab", () => page(`window.__ev.some((e) => e.event === "open" && e.tab === "e2e-a" && e.url === "https://example.com/x")`), 10);
+  if (!/Link page/.test((await api({ action: "read", tab: "e2e-a" })).title)) throw new Error("A link that asks for a new tab also moved its own");
+  log("tabs: a link asks for a new tab and the page stays; a page can't open one by itself");
+
+  // Closing: a closed tab has no page; the pages not named in a sweep close; closing every one leaves the browser running.
+  await api({ action: "close", tab: "e2e-b" });
+  if ((await api({ action: "read", tab: "e2e-b" })).text) throw new Error("A closed tab still had its page");
+  await api({ action: "go", tab: "e2e-d", url: tabPage("Delta") });
+  await api({ action: "keep", tabs: ["e2e-d"] });
+  if ((await api({ action: "read", tab: "e2e-a" })).text) throw new Error("A sweep left a page it was not told to keep");
+  await api({ action: "close", tab: "e2e-d" });
+  const gamma = await api({ action: "go", tab: "e2e-c", url: tabPage("Gamma") });
+  if (gamma.error || !/^# Gamma/.test(gamma.text)) throw new Error(`The browser didn't survive its last tab closing: ${JSON.stringify(gamma).slice(0, 200)}`);
+  await api({ action: "close", tab: "e2e-c" });
+  log("tabs: closed, swept and replaced without losing the browser");
+
+  // The search engine's own page: the toolbar is one row (Search inline with the box), and its tabs open and close.
+  await ask("open the search engine");
+  const tabCount = () => inSearchEngine(`document.querySelectorAll("#tabs .tab").length`).catch(() => 0);
+  try {
+    await until("the search engine's tab strip", async () => (await tabCount()) >= 1, 20);
+  } catch (err) {
+    const seen = [];
+    for (const c of contexts.values()) {
+      const r = await send("Runtime.evaluate", { expression: "document.title", contextId: c.id, returnByValue: true });
+      seen.push(`${c.id}:${c.origin}:${JSON.stringify(c.auxData)}=${JSON.stringify(r.result?.value ?? r.exceptionDetails?.text ?? r.error?.message)}`);
+    }
+    throw new Error(`${err.message}. Sessions: ${sessions.size}. Contexts: ${seen.join(" | ").slice(0, 900)}. Pane open: ${await page(`!!document.querySelector('[aria-label="Close Artifacts"]')`)}; frames: ${await page(`document.querySelectorAll("iframe").length`)}`);
+  }
+  const tops = JSON.parse(await inSearchEngine(`JSON.stringify(["back", "query", "filter", "go"].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top + document.getElementById(id).getBoundingClientRect().height / 2)))`));
+  if (Math.max(...tops) - Math.min(...tops) > 4) throw new Error(`The toolbar isn't one row: centres at ${tops}`);
+  const tabsBefore = await tabCount();
+  await inSearchEngine(`document.getElementById("new-tab").click()`);
+  await until("a new tab in the strip", async () => (await tabCount()) === tabsBefore + 1, 10);
+  if (!(await inSearchEngine(`document.querySelector("#tabs [data-active] .truncate")?.textContent === "New tab"`))) throw new Error("The new tab wasn't the one shown");
+  await inSearchEngine(`document.querySelector("#tabs [data-active] [data-close]").click()`);
+  await until("the tab closed", async () => (await tabCount()) === tabsBefore, 10);
+  log(`tabs: the search engine's toolbar is one row (centres ${tops}); a tab opened from + and closed from ×`);
+  // Several sites in one message open together, each in a tab of its own (it opened only the first, before).
+  const both = await ask(`open http://localhost:${GATE_PORT}/one and http://localhost:${GATE_PORT}/two at the same time in the brwoser`);
+  if (!/Opened Page one and Page two in my browser, each in its own tab\./.test(both.reply)) throw new Error(`Two sites didn't open together: ${JSON.stringify(both)}`);
+  const strip = await until("both tabs in the strip", async () => {
+    const titles = await inSearchEngine(`[...document.querySelectorAll("#tabs .tab .truncate")].map((e) => e.textContent).join(" | ")`).catch(() => "");
+    return /Page one/.test(titles) && /Page two/.test(titles) ? titles : "";
+  });
+  log(`tabs: "open … and … at the same time" opened both, one tab each: ${strip}`);
+  if (await page(`!!document.querySelector('[aria-label="Close Artifacts"]')`)) await click('[aria-label="Close Artifacts"]');
+  await until("the Artifacts pane closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"]')`));
 
   // Written by SmolLM2.
   const written = await ask("Why is the sky blue?");

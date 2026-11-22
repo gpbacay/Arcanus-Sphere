@@ -1,20 +1,27 @@
 <!--
   Search engine: an Arcanus artifact.
 
-  Arcanus's files by name and by line, like a code editor's search, and the web when it is needed. Web pages arrive
-  live: a real browser on this computer, shown frame by frame here and driven by your mouse and keys. Where that
-  can't run, a page's text comes through Arcanus's relay and shows in reader view. The chat's web skill drives the
-  same browser, so what Arcanus reads shows here.
+  Arcanus's files by name and by line, like a code editor's search, and the web when it is needed, in tabs like a
+  browser's. Web pages arrive live: a real browser on this computer, shown frame by frame here and driven by your mouse
+  and keys. Where that can't run, a page's text comes through Arcanus's relay and shows in reader view. The chat's web
+  skill drives the same browser, in a tab of its own, so what Arcanus reads shows here and never replaces your tabs.
+
+  One row holds Back, Forward, Reload, the box (files, the web and addresses, with its three toggles) and Search. Each
+  tab has its own history. A link opens in its tab; Ctrl+click or a middle click opens it in a new one, and so does a
+  page's own target=_blank link. Only the tab shown is streamed, and the tab strip scrolls when there are many.
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("search", (s) => …)    s: { query, options, searching, web, files, browser, reading }
+                                      s.browser: { view, loading, error, back, forward, here, tabs, active }
+                                      tabs: [{ id, title, url, loading, live, blank }], active: the id shown
     arcanus.call("search.set", { query?, options? }), arcanus.call("search.files"), arcanus.call("search.run")
-    arcanus.call("web.go", address), arcanus.call("web.step", -1 | 1), arcanus.call("web.reload")
+    arcanus.call("web.go", address), arcanus.call("web.step", -1 | 1), arcanus.call("web.reload")   (the tab shown)
+    arcanus.call("tab.new", address?, afterId?), arcanus.call("tab.close", id), arcanus.call("tab.pick", id)
     arcanus.call("file.open", path), arcanus.call("file.save", title, text), arcanus.call("chat.pin", page | null)
     arcanus.call("live.watch"), then arcanus.on("live", (l) => …)   l: { frame, url, title, back, forward, loading }
     arcanus.call("live.input", event), arcanus.call("live.nav", "back" | "forward" | "reload"),
     arcanus.call("live.resize", width, height, dpr), arcanus.call("live.read")
-  A web link pressed outside the reader (the ↗ beside Back, Forward and Reload) opens in a tab of your browser. The full list is in src/modules/artifacts/bridge.ts.
+  A web link pressed outside the reader (the ↗ beside a page's address) opens in a tab of your browser. The full list is in src/modules/artifacts/bridge.ts.
 
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
@@ -127,17 +134,110 @@
     background: var(--accent-hot);
   }
 
-  /* —— The form: one box for files, the web and addresses, with its toggles and Search on its row; the file filters —— */
-  .head {
+  /* —— The tab strip, as a browser has it: a tab for each place, a + for a new one, and the way to learn how this works —— */
+  .strip {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 6px 0 12px;
-    font-size: 11.5px;
-    color: var(--text-faint);
+    align-items: flex-end;
+    gap: 2px;
+    padding: 6px 6px 0 8px;
   }
-  .head span {
+  .tabs {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    position: relative;
+    display: flex;
+    flex: 0 1 164px;
+    align-items: center;
+    min-width: 46px;
+    height: 30px;
+    padding-left: 10px;
+    color: var(--text-muted);
+    transition: background 0.12s, color 0.12s;
+  }
+  .tab:hover {
+    background: var(--surface);
+    color: var(--text);
+  }
+  .tab[data-active] {
+    flex-basis: 190px;
+    min-width: 92px;
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  /* A hairline between tabs, not beside the one shown. */
+  .tab + .tab:not([data-active], :hover)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 1px;
+    background: var(--line-strong);
+  }
+  .tab[data-active] + .tab::before {
+    display: none;
+  }
+  .tab-main {
+    display: flex;
     flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 100%;
+    font-size: 12px;
+  }
+  .tab-main:focus-visible,
+  .tab-x:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .tab-x {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin: 0 5px 0 2px;
+    border-radius: var(--r-sm);
+    color: var(--text-faint);
+    opacity: 0;
+    transition: opacity 0.12s, background 0.12s;
+  }
+  .tab:hover .tab-x,
+  .tab[data-active] .tab-x,
+  .tab:focus-within .tab-x {
+    opacity: 1;
+  }
+  .tab-x:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .spin {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--line-strong);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .strip .icon-btn {
+    margin-bottom: 1px;
   }
   .info {
     position: fixed;
@@ -155,17 +255,29 @@
   .info p {
     margin: 0;
   }
+  /* The toolbar, joined to the tab shown: one row, with Back, Forward and Reload, the box, the filters and Search. */
   form {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 6px 10px 8px;
+    padding: 6px 8px 7px;
+    border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
   }
   .row {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 4px;
+  }
+  .navs {
+    display: flex;
+    flex: none;
+  }
+  .navs .icon-btn {
+    width: 26px;
+    height: 30px;
   }
   /* The query field with its three toggles inside it, at its right end. */
   .box {
@@ -221,6 +333,16 @@
     flex: none;
     height: 32px;
     margin-left: 2px;
+  }
+  /* A narrow pane: Search keeps its place on the row as its icon alone. */
+  @media (max-width: 460px) {
+    .go span {
+      display: none;
+    }
+    .go {
+      width: 32px;
+      padding: 0;
+    }
   }
   .why .link {
     padding: 0;
@@ -415,21 +537,35 @@
     flex-direction: column;
     min-height: 0;
   }
+  /* The page's address and the way out to your own browser: Back, Forward and Reload are on the toolbar above. */
   .live-bar {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 4px 6px;
+    padding: 2px 6px 2px 12px;
     border-bottom: 1px solid var(--line);
   }
   .live-bar .address {
     flex: 1;
-    margin: 0 6px;
     font: 11.5px var(--font-mono);
     color: var(--text-muted);
   }
   .live-bar[data-loading] .address {
     animation: pulse 1.2s ease-in-out infinite;
+  }
+  .empty {
+    display: grid;
+    gap: 6px;
+    padding: 28px 18px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 12.5px;
+  }
+  .empty p {
+    margin: 0;
+  }
+  .empty .tip {
+    font-size: 11.5px;
   }
   .screen {
     position: relative;
@@ -469,8 +605,10 @@
   }
 </style>
 
-<div class="head">
-  <span class="truncate" id="sub">Files first · ARC 1</span>
+<div class="strip" id="strip">
+  <div class="tabs" id="tabs" role="tablist" aria-label="Browser tabs"></div>
+  <button type="button" class="icon-btn" id="new-tab" aria-label="New tab" title="New tab" data-icon="plus"></button>
+  <span style="flex: 1"></span>
   <button type="button" class="icon-btn" popovertarget="info" aria-label="How search works" title="How search works" data-icon="info"></button>
 </div>
 <div class="info" id="info" popover>
@@ -478,10 +616,18 @@
     Search my files as you type: notes, memory, books, skills and my own source code, by name and by line. Press Enter and ARC 1 reads what you asked:
     if it needs the internet, and the device is online, I search the web too. An address (example.com, localhost:3001) opens in my browser, here. Your chats never go there.
   </p>
+  <p style="margin-top: 8px">
+    Each tab has its own Back and Forward. Ctrl+click a link, or middle-click it, to open it in a new tab. I open my own pages in a tab of mine, so they never replace yours.
+  </p>
 </div>
 
 <form id="form">
   <div class="row">
+    <div class="navs">
+      <button type="button" class="icon-btn" id="back" aria-label="Back" title="Back" data-icon="arrow-left" disabled></button>
+      <button type="button" class="icon-btn" id="forward" aria-label="Forward" title="Forward" data-icon="arrow-right" disabled></button>
+      <button type="button" class="icon-btn" id="reload" aria-label="Reload" title="Reload" data-icon="rotate-cw" disabled></button>
+    </div>
     <div class="box">
       <input class="field" id="query" placeholder="Search my files and the web, or type an address" aria-label="Search" spellcheck="false" autocomplete="off" autofocus />
       <button type="button" class="toggle" data-option="matchCase" aria-pressed="false" aria-label="Match case" title="Match case" data-icon="case-sensitive"></button>
@@ -489,7 +635,7 @@
       <button type="button" class="toggle" data-option="regex" aria-pressed="false" aria-label="Use regular expression" title="Use regular expression" data-icon="regex"></button>
     </div>
     <button type="button" class="icon-btn" id="filter" aria-pressed="false" aria-label="Files to include or exclude" title="Files to include or exclude" data-icon="list-filter"></button>
-    <button type="button" class="btn btn-primary go" id="go" disabled>Search</button>
+    <button type="button" class="btn btn-primary go" id="go" disabled title="Search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><span>Search</span></button>
   </div>
   <div id="filters" hidden>
     <label>files to include <input class="field" data-glob="include" placeholder="e.g. *.md, memory" spellcheck="false" /></label>
@@ -501,9 +647,6 @@
 
 <section class="live" id="live" aria-label="Arcanus's browser" hidden>
   <div class="live-bar" id="live-bar">
-    <button type="button" class="icon-btn" id="live-back" aria-label="Back" title="Back" data-icon="arrow-left"></button>
-    <button type="button" class="icon-btn" id="live-forward" aria-label="Forward" title="Forward" data-icon="arrow-right"></button>
-    <button type="button" class="icon-btn" id="live-reload" aria-label="Reload" title="Reload" data-icon="rotate-cw"></button>
     <span class="address truncate" id="live-address"></span>
     <a class="icon-btn" id="live-out" aria-label="Open in your browser" title="Open in your browser" data-icon="external-link"></a>
   </div>
@@ -532,6 +675,9 @@
     "message-square-text": '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/>',
     save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
     "external-link": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
   };
   const icon = (name, size = 15, cls = "") =>
     `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
@@ -638,14 +784,86 @@
     return html;
   }
 
+  // —— The tab strip ——
+  // A new tab is chosen with the box ready to type in, as in a browser.
+  let focusBox = false;
+  let focusTab = "";
+  let tabsSig = "";
+  const tabList = () => (s.browser.tabs?.length ? s.browser.tabs : [{ id: "", title: "New tab", url: "", loading: false, live: false, blank: true }]);
+  function drawTabs() {
+    const list = tabList();
+    const active = s.browser.active ?? "";
+    const sig = JSON.stringify([list, active]);
+    if (sig === tabsSig) return;
+    tabsSig = sig;
+    $("tabs").innerHTML = list
+      .map((t) => {
+        const on = t.id === active || (!active && list.length === 1);
+        const name = esc(t.title);
+        return `<div class="tab" data-id="${esc(t.id)}"${on ? " data-active" : ""}>
+          <button type="button" role="tab" class="tab-main" data-pick="${esc(t.id)}" aria-selected="${on}" tabindex="${on ? 0 : -1}" title="${name}${t.url ? ` — ${esc(t.url)}` : ""}">${
+            t.loading ? '<span class="spin" aria-hidden="true"></span>' : icon(t.blank ? "search" : "globe", 13)
+          }<span class="truncate">${name}</span></button>
+          <button type="button" class="tab-x" data-close="${esc(t.id)}" tabindex="-1" aria-label="Close tab ${name}" title="Close tab">${icon("x", 11)}</button>
+        </div>`;
+      })
+      .join("");
+    $("tabs").querySelector("[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focusTab) $("tabs").querySelector(`[data-pick="${CSS.escape(focusTab)}"]`)?.focus();
+    focusTab = "";
+  }
+  const newTab = (address) => {
+    focusBox = !address;
+    setTimeout(() => (focusBox = false), 1500); // the box is focused when the new tab arrives, not for ever
+    if (!address) arcanus.call("search.set", { query: "" }).catch(() => {}); // a new tab starts with an empty box, as in a browser
+    arcanus.call("tab.new", address || "", s.browser.active || undefined).catch(() => {});
+  };
+  $("new-tab").addEventListener("click", () => newTab());
+  $("strip").addEventListener("dblclick", (e) => (e.target === $("strip") || e.target === $("tabs")) && newTab());
+  $("tabs").addEventListener("click", (e) => {
+    const close = e.target.closest("[data-close]");
+    const pick = e.target.closest("[data-pick]");
+    if (close) arcanus.call("tab.close", close.dataset.close).catch(() => {});
+    else if (pick) arcanus.call("tab.pick", pick.dataset.pick).catch(() => {});
+  });
+  // A middle click closes a tab, as in a browser.
+  $("tabs").addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
+  $("tabs").addEventListener("auxclick", (e) => {
+    const tab = e.button === 1 && e.target.closest("[data-id]");
+    if (tab) arcanus.call("tab.close", tab.dataset.id).catch(() => {});
+  });
+  $("tabs").addEventListener("keydown", (e) => {
+    const list = tabList();
+    const at = list.findIndex((t) => t.id === (s.browser.active ?? ""));
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (to === undefined || !list[to]) return;
+    e.preventDefault();
+    focusTab = list[to].id;
+    arcanus.call("tab.pick", list[to].id).catch(() => {});
+  });
+
+  // Back, Forward and Reload act on the tab shown: on its page in the live browser while that has somewhere to go,
+  // then on the tab's own history (the results it came from).
+  let isLive = false;
+  function drawNav() {
+    const { back, forward, here } = s.browser;
+    $("back").disabled = !(isLive && L.back) && !back;
+    $("forward").disabled = !(isLive && L.forward) && !forward;
+    $("reload").disabled = !here;
+  }
+  $("back").addEventListener("click", () => (isLive && L.back ? arcanus.call("live.nav", "back") : arcanus.call("web.step", -1)));
+  $("forward").addEventListener("click", () => (isLive && L.forward ? arcanus.call("live.nav", "forward") : arcanus.call("web.step", 1)));
+  $("reload").addEventListener("click", () => (isLive ? arcanus.call("live.nav", "reload") : arcanus.call("web.reload")));
+
   function draw() {
-    const { view, loading, error, back, forward, here } = s.browser;
+    const { view, loading, error } = s.browser;
     const page = view?.kind === "page" ? view.page : null;
-    const isLive = !!(page && view.live && !loading);
+    isLive = !!(page && view.live && !loading);
     $("live").hidden = !isLive;
     $("body").hidden = isLive;
     drawLive();
-    $("sub").textContent = isLive ? L.title || page.title : page ? page.title : view?.kind === "results" ? `Web · ${view.engine}` : "Files first · ARC 1";
+    drawTabs();
+    drawNav();
     if (document.activeElement !== $("query")) $("query").value = s.query;
     $("go").disabled = !s.query.trim();
     for (const el of document.querySelectorAll("[data-option]")) el.setAttribute("aria-pressed", String(!!s.options[el.dataset.option]));
@@ -657,13 +875,16 @@
     if (WHY[s.web]) html += `<p class="why">${WHY[s.web]}</p>`;
     if (view || loading || error) {
       html += `<section aria-label="Web"><h3 class="heading">${icon("globe", 13)} Web<span class="nav">
-        <button type="button" class="icon-btn" data-step="-1" aria-label="Back"${back ? "" : " disabled"}>${icon("arrow-left", 14)}</button>
-        <button type="button" class="icon-btn" data-step="1" aria-label="Forward"${forward ? "" : " disabled"}>${icon("arrow-right", 14)}</button>
-        <button type="button" class="icon-btn" id="reload" aria-label="Reload"${here ? "" : " disabled"}>${icon("rotate-cw", 13)}</button>
         ${outside ? `<a class="icon-btn" href="${esc(outside)}" aria-label="Open in your browser" title="Open in your browser">${icon("external-link", 13)}</a>` : ""}
       </span></h3>${webView()}</section>`;
     }
+    // A tab with nothing in it, and nothing typed: say what the box is for.
+    if (!html) html = `<div class="empty"><p>Type to search my files and the web, or an address to open it.</p><p class="tip">Ctrl+click a link to open it in a new tab.</p></div>`;
     $("body").innerHTML = html;
+    if (focusBox && !view && !loading) {
+      focusBox = false;
+      $("query").focus();
+    }
     $("body").setAttribute("aria-busy", String(!!(s.searching || loading)));
 
     $("actions").hidden = !page;
@@ -676,18 +897,24 @@
   }
 
   $("body").addEventListener("click", (e) => {
-    const at = e.target.closest("[data-go], [data-web], [data-open], [data-fold], [data-step], #reload");
+    const at = e.target.closest("[data-go], [data-web], [data-open], [data-fold]");
     // ↗ falls through to the seal, which opens it in a tab of your browser.
     if (!at) return;
-    e.preventDefault(); // a link here opens in the reader, not a tab
-    if (at.dataset.go !== undefined) arcanus.call("web.go", at.href).catch(() => {});
+    e.preventDefault(); // a link here opens in the reader, not a tab of your own browser
+    // Ctrl or Cmd with a link opens it in a new tab, next to this one, as in a browser.
+    if (at.dataset.go !== undefined) (e.ctrlKey || e.metaKey ? arcanus.call("tab.new", at.href, s.browser.active || undefined) : arcanus.call("web.go", at.href)).catch(() => {});
     else if (at.dataset.web !== undefined) arcanus.call("web.go", `search:${s.query.trim()}`).catch(() => {});
     else if (at.dataset.open) arcanus.call("file.open", at.dataset.open).catch(() => {});
     else if (at.dataset.fold) {
       closed[at.dataset.fold] = !closed[at.dataset.fold];
       draw();
-    } else if (at.dataset.step) arcanus.call("web.step", Number(at.dataset.step));
-    else arcanus.call("web.reload");
+    }
+  });
+  // A middle click on a link opens it in a new tab.
+  $("body").addEventListener("mousedown", (e) => e.button === 1 && e.target.closest("[data-go]") && e.preventDefault());
+  $("body").addEventListener("auxclick", (e) => {
+    const link = e.button === 1 && e.target.closest("[data-go]");
+    if (link) arcanus.call("tab.new", link.href, s.browser.active || undefined).catch(() => {});
   });
 
   let shownPage = null;
@@ -717,19 +944,18 @@
     $("live-address").title = L.url;
     $("live-out").href = L.url || "about:blank";
     $("live-bar").toggleAttribute("data-loading", L.loading);
-    $("live-back").disabled = !L.back && !s.browser.back; // past the page's first, back goes to the results
-    $("live-forward").disabled = !L.forward;
   }
   arcanus.on("live", (state) => {
     L = state;
-    if (L.frame && L.frame !== shownFrame) $("screen").src = `data:image/jpeg;base64,${(shownFrame = L.frame)}`;
+    if (!L.frame) {
+      // A tab was chosen: it shows no picture, not the last tab's, until its own frame arrives (at once, if it has one).
+      if (shownFrame) $("screen").removeAttribute("src");
+      shownFrame = "";
+    } else if (L.frame !== shownFrame) $("screen").src = `data:image/jpeg;base64,${(shownFrame = L.frame)}`;
     drawLive();
-    if (!$("live").hidden) $("sub").textContent = L.title || $("sub").textContent;
+    drawNav();
   });
   arcanus.call("live.watch").catch(() => {});
-  $("live-back").addEventListener("click", () => (L.back ? arcanus.call("live.nav", "back") : arcanus.call("web.step", -1)));
-  $("live-forward").addEventListener("click", () => arcanus.call("live.nav", "forward"));
-  $("live-reload").addEventListener("click", () => arcanus.call("live.nav", "reload"));
 
   // The page is as big as its box here, so a point on the picture is the same point on the page.
   let sizing = 0;

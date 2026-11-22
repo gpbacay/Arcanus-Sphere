@@ -18,7 +18,9 @@ import { freeSearch } from "./free-search";
 export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 3_000_000;
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Arcanus/0.1";
+// Says who is asking, in the form bots use ("Mozilla/5.0 (compatible; …)"): a site can tell Arcanus apart and treat it
+// as it likes. Not a browser's name and not a spoofed one. (Arcanus's live browser is a real browser, and says so.)
+const UA = "Mozilla/5.0 (compatible; Arcanus/0.1; local assistant)";
 
 function privateAddress(ip: string): boolean {
   const v4 = ip.replace(/^::ffff:/i, "");

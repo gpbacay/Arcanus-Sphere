@@ -937,7 +937,7 @@ function command(chatId: string, input: string) {
       return out("The search engine is open. /browse <address or words> goes straight to the web.");
     }
     return later(async () => {
-      const view = await go(arg);
+      const view = await go(arg, { tab: "agent" }); // Arcanus's own tab: it never replaces a page of yours
       return view.kind === "page" ? `Opened ${view.page.title}.` : `${view.results.length} results from ${view.engine}.`;
     });
   }

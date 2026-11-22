@@ -6,6 +6,7 @@
 import { callTool, listTools, type Tool } from "@/modules/harness";
 import { browse, search } from "@/modules/web";
 import { artifacts, artifactTitle as titleOf, listFiles, makeFolder, memories, newArtifact, readFile, remember, removeFile, renameFile, searchFiles, writeFile } from "@/modules/workspace";
+import { challenge } from "@/shared/html";
 import { openArtifact } from "@/shared/pane";
 import { API, check, declarations, sanitize, type ApiEntry, type ApiName, type Run } from "./policy";
 import { runCode, type Dispatch } from "./run";
@@ -39,6 +40,7 @@ const RUN: Record<ApiName, (...args: never[]) => unknown> = {
   "web.read": async (url: string) => {
     if (!/^https?:\/\//i.test(url)) throw new Error(`${url} isn't a web address.`);
     const page = await browse(url);
+    if (challenge(page)) throw new Error(`${page.url} asked for a person (a CAPTCHA or a bot check), which I don't get around. Ask me to read it in the chat and I'll hand it to you.`);
     return { title: page.title, url: page.url, text: page.text };
   },
   describe: (only?: string) => describe(only),

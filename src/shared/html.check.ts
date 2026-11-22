@@ -1,6 +1,6 @@
 // Run: node src/shared/html.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { decode, plainText, readBrief, readDuckDuckGo, readHtml, readWikipedia } from "./html.ts";
+import { challenge, decode, plainText, readBrief, readDuckDuckGo, readHtml, readWikipedia } from "./html.ts";
 
 assert.equal(decode("a &amp; b &#39;c&#x27; &bogus; &#0;"), "a & b 'c' &bogus; &#0;");
 
@@ -28,6 +28,39 @@ assert.deepEqual(brief, [
   { title: "Everest", url: "https://en.wikipedia.org/wiki/Mount_Everest", snippet: "" },
   { title: "NOAA", url: "https://www.noaa.gov/", snippet: "" },
 ]);
+
+// A challenge is noticed, by its address or its words. The Google page is the one that stopped Arcanus (its text as read).
+const sorry = readHtml(
+  `<html><head><title>https://www.google.com/search?q=youtube</title></head><body><div style="max-width:400px"><hr noshade size="1">
+   <div class="g-recaptcha"><iframe src="https://www.google.com/recaptcha/enterprise/anchor"></iframe></div><hr>
+   <div><b>About this page</b><br><br>Our systems have detected unusual traffic from your computer network. This page checks to see if it's really you sending the requests, and not a robot. <a href="#">Why did this happen?</a></div>
+   IP address: 2405:8d40:4d12<br>Time: 2026-11-22T14:51:13Z<br>URL: https://www.google.com/search?q=youtube</div></body></html>`,
+  "https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dyoutube"
+);
+assert.ok(challenge(sorry));
+for (const [url, title, text] of [
+  ["https://www.google.com/sorry/index?continue=x", "", ""], // by address alone, whatever it says
+  ["https://www.google.co.uk/recaptcha/api2/anchor", "", ""],
+  ["https://example.com/cdn-cgi/challenge-platform/h/b/orchestrate", "", ""],
+  ["https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x", "", ""],
+  ["https://example.com/", "Just a moment...", "Checking if the site connection is secure\nexample.com needs to review the security of your connection before proceeding."],
+  ["https://example.com/", "Attention Required! | Cloudflare", "Please complete the security check to access example.com"],
+  ["https://example.com/", "Sign in", "Please verify you are human by completing the action below."],
+  ["https://example.com/", "", "Are you a robot?\nPress & hold to confirm you are a human."],
+] as const) {
+  assert.ok(challenge({ url, title, text }), `${url} ${text.slice(0, 30)}`);
+}
+// A page that only talks about robots or CAPTCHAs, or is long, or has nothing read yet, is not one.
+for (const page of [
+  {},
+  { url: "https://www.google.com/search?q=cats", title: "cats - Google Search", text: "# Results\nAbout 1,000 results\n- Cats - Wikipedia" },
+  { url: "https://www.google.com/maps/place/Manila", title: "Manila", text: "Manila is the capital." },
+  { url: "https://example.com/robots", title: "Robots", text: "# A short history of robots\nThe word robot comes from Czech. Are robots human? Not a topic for today." },
+  { url: "https://en.wikipedia.org/wiki/CAPTCHA", title: "CAPTCHA", text: `# CAPTCHA\n${"A CAPTCHA asks are you a robot, and it detects unusual traffic. ".repeat(40)}` },
+  { url: "https://example.com/", title: "Attention required", text: "Attention required: 3 invoices are overdue." },
+]) {
+  assert.ok(!challenge(page), JSON.stringify(page).slice(0, 80));
+}
 
 const wiki = readWikipedia({ query: { search: [{ title: "Mount Everest", snippet: 'Earth&#039;s <span class="searchmatch">highest</span>' }] } });
 assert.deepEqual(wiki, [{ title: "Mount Everest", url: "https://en.wikipedia.org/wiki/Mount_Everest", snippet: "Earth's highest" }]);
