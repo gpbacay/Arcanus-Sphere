@@ -1,26 +1,27 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, ChevronsDownUp, FilePlus, FolderPlus, House, Monitor, RotateCw, SquareTerminal, Waypoints } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { chatLine, closePane, openArtifact, pin, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
+import { ArrowLeft, ArrowRight, Bot, Check, ChevronsDownUp, FilePlus, FolderPlus, FolderTree, GitBranch, GitGraph, House, RotateCw, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { chatLine, closePane, dockInArtifacts, openArtifact, pin, toggleDock, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Breadcrumb, type Crumb } from "@/shared/ui/breadcrumb";
-import { Grip } from "@/shared/ui/grip";
 import { Info } from "@/shared/ui/info";
 import { PaneControls } from "@/shared/ui/pane-controls";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { GUARDRAILS, HOME, PC, SOURCE, addBooks, backToHome, canOpenFolder, git, makeFolder, openFolder, reconnect, rename, workspace, write } from "./fs";
 import { Center } from "./Center";
 import { Git } from "./Git";
-import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showTerminal, travel } from "./ide";
+import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showTerminal, travel, type OsView } from "./ide";
 import { source, sourceGit } from "./source";
-import { exec, TerminalPanel } from "./TerminalView";
+import { exec } from "./TerminalView";
 import { Tree } from "./Tree";
 
-/** The Operating System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, use git. */
-export function OperatingSystem() {
+/** The Operating System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, use
+ *  git, and manage the agents. `agents`: that view, handed in by the composition root (it is the chat's). `dock`: the
+ *  bottom panel (the terminal, the Graph of Thought), drawn here only while this pane draws the editor too. */
+export function OperatingSystem({ agents, dock }: { agents?: ReactNode; dock?: ReactNode }) {
   const { home, at, wide, front } = usePlace("os");
-  return home ? <OperatingSystemPane at={at} wide={wide} front={front} /> : null;
+  return home ? <OperatingSystemPane at={at} wide={wide} front={front} agents={agents} dock={dock} /> : null;
 }
 
 const baseName = (path: string) => path.split("/").pop() ?? path;
@@ -79,7 +80,7 @@ function MenuBar({ menus }: { menus: [string, Item[]][] }) {
   );
 }
 
-function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: boolean; front: boolean }) {
+function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | null; wide: boolean; front: boolean; agents?: ReactNode; dock?: ReactNode }) {
   const kind = useStore(workspace, (s) => s.kind);
   const name = useStore(workspace, (s) => s.name);
   const lost = useStore(workspace, (s) => s.reconnect);
@@ -91,20 +92,30 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
   const tabs = useStore(ide, (s) => s.tabs);
   const active = useStore(ide, (s) => s.active);
   const graphOn = useStore(pane, (s) => s.artifact === "knowledge-graph");
-  const changesOpen = useStore(ide, (s) => s.changesOpen);
-  const gitGraphOpen = useStore(ide, (s) => s.gitGraphOpen);
-  const sideW = useStore(ide, (s) => s.sideW);
-  const sideBox = useRef<HTMLElement>(null);
-  const sizeSide = (w: number) => ide.set({ sideW: Math.min(800, Math.max(180, w)) });
+  // The views down the pane's head, as the icons of a tab strip. Git's two need the source (localhost).
+  const views: [OsView, string, LucideIcon][] = [
+    ["files", "Files", FolderTree],
+    ...(hasSource
+      ? ([
+          ["changes", "Source control: what changed, commit, pull and push", GitBranch],
+          ["graph", "Git graph: the history", GitGraph],
+        ] as [OsView, string, LucideIcon][])
+      : []),
+    ["agents", "Agents: the team in AGENTS.md and their conversations", Bot],
+  ];
+  const picked = useStore(ide, (s) => s.view);
+  const view = views.some(([id]) => id === picked) ? picked : "files";
   /** The center has room beside the files (expanded, or in the window's center); otherwise it is an Artifacts tab. */
   const split = wide || at === "center";
-  const termOpen = useStore(ide, (s) => s.termOpen);
+  const termOpen = useStore(pane, (s) => s.dock && s.bottom === "terminal");
+  const dockOpen = useStore(pane, (s) => s.dock);
+  const dockAway = useStore(pane, dockInArtifacts); // at the foot of the center instead
   const canBack = useStore(ide, (s) => s.back.length > 0);
   const canForward = useStore(ide, (s) => s.forward.length > 0);
   const [fresh, setFresh] = useState(0); // bumped by Refresh: the folder is read again
-  const picked = useStore(ide, (s) => s.into);
+  const chosen = useStore(ide, (s) => s.into);
   /** Where a new file or folder goes: the folder last picked in the tree, while it is inside the one shown. */
-  const into = picked && (picked === dir || !dir || picked.startsWith(`${dir}/`)) ? picked : dir;
+  const into = chosen && (chosen === dir || !dir || chosen.startsWith(`${dir}/`)) ? chosen : dir;
   // from: the path being renamed, or null for a new file (or folder, with `folder`)
   const [naming, setNaming] = useState<{ from: string | null; value: string; folder?: boolean } | null>(null);
   const [error, setError] = useState("");
@@ -130,7 +141,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
       ide.set({ back: [], forward: [] }); // the folders visited were in the root being left
     });
   /** Bring the folder list into view (narrow, the editor covers it) for the name field. */
-  const showExplorer = (to = dir) => ide.set({ dir: to });
+  const showExplorer = (to = dir) => ide.set({ dir: to, view: "files" });
 
   /** Open a file with one click. A second click within 400 ms (the rest of a double-click) is ignored. */
   function open(path: string) {
@@ -164,10 +175,15 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
     }
   }
 
+  // The name field is in the files view, so naming shows it.
   function startRename(path: string) {
+    ide.set({ view: "files" });
     setNaming({ from: path, value: baseName(path) });
   }
-  const startNew = (folder = false) => setNaming({ from: null, value: "", folder });
+  const startNew = (folder = false) => {
+    ide.set({ view: "files" });
+    setNaming({ from: null, value: "", folder });
+  };
 
   const editable = !!target && !fixed(target);
   const menus: [string, Item[]][] = [
@@ -200,11 +216,11 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
     [
       "View",
       [
-        { label: "Explorer", run: () => showExplorer() },
+        ...views.map(([id, label]) => ({ label: label.split(":")[0], checked: view === id, run: () => ide.set({ view: id }) })),
+        null,
         { label: "Graph Engine", checked: graphOn, run: () => openArtifact("knowledge-graph") },
-        hasSource && { label: "Changes", checked: changesOpen, run: () => ide.set({ changesOpen: !changesOpen }) },
-        hasSource && { label: "Git Graph", checked: gitGraphOpen, run: () => ide.set({ gitGraphOpen: !gitGraphOpen }) },
-        { label: "Terminal", checked: termOpen, run: () => (termOpen ? ide.set({ termOpen: false }) : showTerminal()) },
+        { label: "Terminal", checked: termOpen, run: () => (termOpen ? toggleDock() : showTerminal()) },
+        { label: "Graph of Thought", run: () => openArtifact("graph-of-thought.html") },
         null,
         (at === "left" || at === "right") && { label: "Expanded", checked: wide, run: () => toggleExpand(at) },
       ],
@@ -300,9 +316,15 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
         step();
       }}
     >
-      <header className="pane-head">
-        <Monitor size={16} aria-hidden />
-        <h2>Operating System</h2>
+      <header className="pane-head os-head">
+        <h2 className="sr-only">Operating System</h2>
+        <div className="os-views" role="tablist" aria-label="Operating System views">
+          {views.map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" className="os-view" aria-selected={view === id} aria-label={label.split(":")[0]} title={label} onClick={() => ide.set({ view: id })}>
+              <Icon size={15} aria-hidden />
+            </button>
+          ))}
+        </div>
         <span className="pane-sub truncate" title={kind === "home" ? "Arcanus's private folder in this browser" : "A folder on this device"}>
           {name || "…"}
         </span>
@@ -310,6 +332,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
       </header>
 
       <MenuBar menus={menus} />
+      {view === "files" ? (
         <div className="os-nav">
           <button type="button" className="icon-btn" aria-label="Back" title="Back (Alt+←)" disabled={!canBack} onClick={() => travel(-1)}>
             <ArrowLeft size={15} />
@@ -361,6 +384,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
             </p>
           </Info>
         </div>
+      ) : null}
       <input
         ref={books}
         type="file"
@@ -386,25 +410,13 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
       <div className="os-body">
         <div className="os-work">
           <div className="os-main">
-            <div className="os-files">{explorer}</div>
+            <div className="os-files" role="tabpanel" aria-label={views.find(([id]) => id === view)?.[1].split(":")[0]}>
+              {view === "files" ? explorer : view === "agents" ? agents : <Git changes={view === "changes"} graph={view === "graph"} />}
+            </div>
             {split ? <Center /> : null}
           </div>
-          {termOpen ? <TerminalPanel /> : null}
+          {dockOpen && !dockAway ? dock : null}
         </div>
-        {hasSource && (changesOpen || gitGraphOpen) ? (
-          <aside className="os-side" ref={sideBox} aria-label="Version control" style={{ "--side-w": `${sideW}px` } as React.CSSProperties}>
-            <Grip
-              label="Resize the version control column"
-              x
-              value={sideW}
-              min={180}
-              max={800}
-              drag={(x) => sideBox.current && sizeSide(sideBox.current.getBoundingClientRect().right - x)}
-              nudge={(step) => sizeSide(sideW - step * 20)}
-            />
-            <Git changes={changesOpen} graph={gitGraphOpen} />
-          </aside>
-        ) : null}
       </div>
       <footer className="os-status">
         <span className="truncate">/{dir}</span>
@@ -414,7 +426,7 @@ function OperatingSystemPane({ at, wide, front }: { at: Section | null; wide: bo
           aria-label={termOpen ? "Hide the terminal" : "Show the terminal"}
           aria-pressed={termOpen}
           title={termOpen ? "Hide the terminal" : "Show the terminal"}
-          onClick={() => (termOpen ? ide.set({ termOpen: false }) : showTerminal())}
+          onClick={() => (termOpen ? toggleDock() : showTerminal())}
         >
           <SquareTerminal size={13} />
         </button>

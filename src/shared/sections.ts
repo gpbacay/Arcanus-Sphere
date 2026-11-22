@@ -8,7 +8,8 @@ export type Layout = Record<Section, Page | null>;
 /** The part of the window the layout functions read and write. */
 export type View = Layout & { expanded: Side | null; artifact: string; artifactBack: string; front: Page | null };
 
-const HOME: Record<Page, Section> = { chat: "center", artifacts: "left", os: "right" };
+// The workbench: the chat is the left sidebar, the artifacts and open files the center, the Operating System the right.
+const HOME: Record<Page, Section> = { chat: "left", artifacts: "center", os: "right" };
 
 /** The section a page is in, or null when it is closed. */
 export const sectionOf = (s: Layout, page: Page) => SECTIONS.find((k) => s[k] === page) ?? null;
@@ -30,7 +31,11 @@ export const osDrawsEditor = (s: View) => (s.expanded !== null && s[s.expanded] 
  *  Closing the Operating System leaves the editor tab when it was the one open. */
 export const editorInArtifacts = (s: View) => !osDrawsEditor(s) && (shownAt(s, "os") != null || s.artifact === "editor");
 
-const openPage = (s: Layout) => SECTIONS.map((k) => s[k]).find((p): p is Page => !!p) ?? null;
+/** The bottom panel (the terminal, the Graph of Thought) sits at the foot of the Artifacts (the center, to start) while
+ *  the Operating System isn't drawing the editor and the Artifacts are on screen; otherwise at the foot of the Operating System. */
+export const dockInArtifacts =(s: View) => !osDrawsEditor(s) && shownAt(s, "artifacts") != null;
+
+const openPage =(s: Layout) => SECTIONS.map((k) => s[k]).find((p): p is Page => !!p) ?? null;
 
 function finish(s: View, next: Layout, page?: Page): View {
   const merged = { ...s, ...next };

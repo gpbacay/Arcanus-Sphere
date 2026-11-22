@@ -10,7 +10,9 @@
  *   cyan registration ticks on the corners. Machined radii (3-6px). Ice-cyan is the only interface color; amber, mint
  *   and red appear only as state. Gilroy for words, Plex Mono only for numbers, sizes and states.
  * STORY: Arcanus is on, its models are loaded, and you can talk to it; everything else is one tap away.
- * FIRST VIEWPORT: orb centre; 52px icon rail left; power and orb tools top centre; the 372px chat pane right.
+ * FIRST VIEWPORT: the workbench: a slim bar on top, the chat as the left sidebar, the sphere (an artifact) and the other
+ *   artifacts and open files as tabs in the center, files / version control / git graph / agents on the right, a slim
+ *   status bar at the foot.
  * FORM: pinned by the brief (dense, minimal, futuristic, cybernetic, glass), cyan per the owner.
  */
 
@@ -191,29 +193,6 @@ body {
 }
 
 /* —— Stage —— */
-.app-shell {
-  position: relative;
-  width: 100vw;
-  height: 100dvh;
-  overflow: hidden;
-}
-
-.app-stage {
-  position: absolute;
-  inset: 0;
-}
-
-.stage-view {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-.stage-view canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 /* The sphere's stand-in: while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
 .orb-fallback {
   position: absolute;
@@ -1230,53 +1209,22 @@ textarea.field {
 .art-error-edit:hover {
   border-color: var(--danger);
 }
-.artifacts-pane:has(.art-frame[data-fit]) {
-  bottom: auto;
-  max-height: calc(100% - var(--top-h) - 3 * var(--gap));
-}
 
-/* —— Top bar: the mark, every pane and dialog button, and the orb's tools at the right end —— */
+/* —— Top bar: the mark, the three pages, power and the dialogs (placed by the workbench, at the end of this file) —— */
 .app-topbar {
-  position: absolute;
-  top: var(--gap);
-  left: var(--gap);
-  right: var(--gap);
-  z-index: 26;
   display: flex;
   align-items: center;
   gap: 2px;
-  height: var(--top-h);
-  padding: 0 4px 0 12px;
-  animation: scan-in 0.7s var(--ease) both;
 }
 .app-topbar-title {
-  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-}
-.app-topbar-actions {
-  display: flex;
-  align-items: center;
-  margin-left: 4px;
-  padding-left: 6px;
-  border-left: 1px solid var(--line);
-}
-/* 3D orb tools: power, orbit, edit (move/rotate/resize behind one menu) and AR; sphere/Tools.tsx puts them in the top bar's slot. */
-.stage-tools {
-  display: flex;
-  gap: 2px;
-}
-.stage-tools .icon-btn {
-  width: 36px;
-  height: 36px;
 }
 .power-btn[data-changing] svg {
   animation: pulse 0.5s ease-in-out infinite;
 }
-.stage-tools .icon-btn[aria-pressed="true"]:not(.power-btn),
-.stage-tools .tool-on {
-  background: var(--accent-soft);
-  color: var(--accent);
+.power-btn[aria-pressed="false"] {
+  color: var(--danger);
 }
 .pop-menu .menu-item[aria-checked="true"] {
   color: var(--accent);
@@ -1692,16 +1640,6 @@ textarea.field {
 .tab svg {
   flex: none;
 }
-.os-side {
-  position: relative;
-  display: flex;
-  flex: 0 0 var(--side-w, 260px); /* about the file tree's width to start; its left edge drags */
-  flex-direction: column;
-  max-width: 70%;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--line);
-}
 @container (max-width: 520px) {
   .os-body,
   .os-main {
@@ -1714,22 +1652,72 @@ textarea.field {
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  .os-side > .grip {
-    display: none;
-  }
-  .os-side {
-    flex-basis: 40%;
-    max-width: none;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
 }
-.term-panel {
+/* The bottom panel: the terminal and the Graph of Thought as tabs, at the foot of the center (artifacts/Dock.tsx). */
+.dock {
   position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
+  min-height: 0;
   border-top: 1px solid var(--line-strong);
+  background: var(--pane-bg);
+}
+.dock-head {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  min-height: 32px;
+  padding: 0 6px 0 4px;
+}
+.dock-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dock-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  transition: color 0.15s;
+}
+.dock-tab:hover {
+  color: var(--text);
+}
+.dock-tab[aria-selected="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.dock-tab[aria-selected="true"] svg {
+  color: var(--accent);
+}
+.dock-tab:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.dock-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.dock-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.dock-body > .art-frame {
+  flex: 1;
 }
 .term-grip {
   position: absolute;
@@ -1748,23 +1736,31 @@ textarea.field {
   box-shadow: none;
   outline: none;
 }
-.term-bar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px 2px 12px;
-}
-.term-bar span {
-  margin-right: auto;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text);
-}
 .term-body {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+/* Split terminals side by side, each as wide as the others; the one in use keeps a hairline of the accent on top. */
+.term-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.term-split > .term-screen + .term-screen {
+  border-left: 1px solid var(--line);
+}
+.term-split > .term-screen:not(:only-child)[data-focused] {
+  box-shadow: inset 0 1px 0 var(--accent);
+}
+.term-mark {
+  width: 8px;
+  flex: none;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+.term-body > .pane-note {
+  margin: auto;
 }
 .term-screen {
   flex: 1;
@@ -1863,6 +1859,9 @@ textarea.field {
 .term-list li[data-active] {
   border-left-color: var(--accent);
   background: var(--surface-3);
+  color: var(--text);
+}
+.term-list li[data-shown] {
   color: var(--text);
 }
 .term-list li[data-busy] svg {
@@ -2751,69 +2750,10 @@ textarea.field {
   }
 }
 
-/* —— Phone: chrome in its own rows, the orb between them —— */
+/* —— Phone: one page at a time under the top bar —— */
 @media (max-width: 767px) {
   :root {
     --gap: 8px;
-  }
-
-  .app-shell {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "nav" "stage";
-    width: 100%;
-    height: 100dvh;
-    padding-top: env(safe-area-inset-top);
-  }
-  /* One strip across the top: the mark, every pane and dialog button, and the orb's tools at the right end. */
-  .app-topbar {
-    grid-area: nav;
-    position: relative;
-    inset: auto;
-    margin: 8px 8px 0;
-    padding: 0 2px 0 8px;
-    gap: 0;
-    z-index: 45; /* above a side pane (40), which covers the screen under the strip: the edit menu drops over it */
-  }
-  .app-nav-brand {
-    margin-right: 2px;
-    padding-right: 8px;
-  }
-  .app-topbar-title,
-  .app-nav-gap {
-    display: none;
-  }
-  .app-topbar-actions {
-    margin-left: auto;
-    padding-left: 2px;
-  }
-  /* Eleven buttons don't fit a phone at full size: smaller, and the strip scrolls sideways if the screen is narrower still. */
-  .app-topbar {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .app-topbar > *,
-  .stage-tools > * {
-    flex: none;
-  }
-  .app-nav-btn,
-  .stage-tools .icon-btn {
-    width: 32px;
-    height: 36px;
-  }
-
-  /* A side pane takes the screen below the top strip; closing it brings back the orb and the chat. */
-  .side-pane {
-    position: fixed;
-    z-index: 40;
-    inset: calc(56px + env(safe-area-inset-top)) 8px 8px;
-    width: auto;
-    min-width: 0;
-  }
-  .artifacts-pane:has(.art-frame[data-fit]) {
-    bottom: auto;
-    max-height: calc(100% - 64px - env(safe-area-inset-top));
   }
 
   .signin-pane .field,
@@ -2833,25 +2773,6 @@ textarea.field {
     min-width: 44px;
   }
 
-  .app-stage {
-    grid-area: stage;
-    position: relative;
-    inset: auto;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .stage-view {
-    flex: 1 1 auto;
-    height: auto;
-    min-height: 0;
-  }
-
-  /* The chat fills the screen under the top bar; the base .panel rules (header top, composer bottom) apply. */
-  .panel {
-    bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
   .panel-head {
     flex-shrink: 0;
     flex-wrap: nowrap;
@@ -2977,104 +2898,6 @@ textarea.field {
   pointer-events: none;
 }
 
-/* —— Sections. Every page (the chat too) shows in the section it was put in, data-at: left, center or right. A side
-   page expanded (data-wide) spreads over the center, and the center's page shows on the other side meanwhile; the page
-   it covers there is hidden, not closed. Wide screens give each section a column of its own; under 1100px the side
-   pages float over the orb at the window's edges and a center page lies across the middle. A phone shows one page
-   at a time (the one in front), so the move and expand buttons are not offered there. —— */
-.side-pane[hidden],
-.panel[hidden] {
-  display: none;
-}
-@media (max-width: 767px) {
-  .pane-move,
-  .pane-expand {
-    display: none;
-  }
-}
-@media (min-width: 768px) {
-  .side-pane[data-at="right"] {
-    left: auto;
-    right: var(--gap);
-    width: var(--panel-w);
-  }
-  .side-pane[data-at="center"] {
-    left: 50%;
-    width: min(620px, calc(100vw - 2 * var(--gap)));
-    transform: translateX(-50%);
-  }
-  .side-pane[data-wide] {
-    width: calc(100vw - var(--panel-w) - 3 * var(--gap));
-  }
-  /* The chat's boxes carry an 8px inset of their own, so a side chat is moved out by that much to line up with the panes. */
-  .panel[data-at="left"],
-  .panel[data-at="right"] {
-    --chat-w: 100%;
-    width: calc(var(--panel-w) + 16px);
-  }
-  .panel[data-at="left"] {
-    left: calc(var(--gap) - 8px);
-    right: auto;
-  }
-  .panel[data-at="right"] {
-    left: auto;
-    right: calc(var(--gap) - 8px);
-  }
-  .panel[data-wide] {
-    width: calc(100vw - var(--panel-w) - 3 * var(--gap) + 16px);
-  }
-}
-
-/* —— Wide screens: the window is three sections, side by side, each page filling the whole width of its section from
-   the top bar's foot to the window's bottom, so the three share their edges. The orb stays behind them all, centered
-   on the middle section. An expanded side page spans its own column and the center's. —— */
-@media (min-width: 1100px) {
-  .app-shell {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .app-stage,
-  .app-topbar {
-    grid-area: 1 / 1 / 2 / -1;
-  }
-  /* Every area names both its end lines: an absolutely placed item whose end is "auto" runs on to the window's edge. */
-  .side-pane {
-    grid-area: 1 / 1 / 2 / 2;
-  }
-  .side-pane,
-  .side-pane[data-at],
-  .side-pane[data-wide] {
-    left: var(--gap);
-    right: var(--gap);
-    width: auto;
-    transform: none;
-  }
-  .panel,
-  .panel[data-at],
-  .panel[data-wide] {
-    --chat-w: 100%;
-    grid-area: 1 / 2 / 2 / 3;
-    left: calc(var(--gap) - 8px);
-    right: calc(var(--gap) - 8px);
-    width: auto;
-  }
-  :is(.side-pane, .panel)[data-at="left"] {
-    grid-area: 1 / 1 / 2 / 2;
-  }
-  :is(.side-pane, .panel)[data-at="center"] {
-    grid-area: 1 / 2 / 2 / 3;
-  }
-  :is(.side-pane, .panel)[data-at="right"] {
-    grid-area: 1 / 3 / 2 / 4;
-  }
-  :is(.side-pane, .panel)[data-at="left"][data-wide] {
-    grid-area: 1 / 1 / 2 / 3;
-  }
-  :is(.side-pane, .panel)[data-at="right"][data-wide] {
-    grid-area: 1 / 2 / 2 / 4;
-  }
-}
 /* —— Chatting in AR: a mic button and a caption that never cover the middle of the screen —— */
 .arc {
   position: absolute;
@@ -3543,4 +3366,406 @@ button.md-wiki:hover {
 .tree li:hover .tree-more,
 .tree-more:focus-visible {
   opacity: 1;
+}
+
+/* —— Workbench. A slim bar on top, three docked sections side by side, a slim status bar at the foot: the chat as the
+   left sidebar, the Artifacts and the open files in the center (the sphere first), the Operating System (files,
+   version control, git graph, agents) on the right. Every page shows in the section it was put in (data-at), and a
+   side section with no page takes no room. A side page expanded (data-wide) spans its column and the center's; the
+   center's page shows on the other side meanwhile, and the page it covers there is hidden, not closed. Docked panes
+   are solid: nothing moves behind them, so they need no blur (which costs the models frames). —— */
+:root {
+  --top-h: 36px;
+  --foot-h: 24px;
+  --left-w: clamp(280px, 24vw, 380px);
+  --right-w: clamp(260px, 22vw, 360px);
+  --pane-bg: #070b11;
+}
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
+  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--foot-h);
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg-root);
+}
+.app-shell:not(:has(> [data-at="left"])) {
+  --left-w: 0px;
+}
+.app-shell:not(:has(> [data-at="right"])) {
+  --right-w: 0px;
+}
+.side-pane[hidden],
+.panel[hidden] {
+  display: none;
+}
+
+/* The top bar: the mark, the three pages, then power and the dialogs. */
+.app-topbar {
+  grid-area: 1 / 1 / 2 / -1;
+  position: relative;
+  inset: auto;
+  z-index: 30;
+  height: var(--top-h);
+  padding: 0 6px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--pane-bg);
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.app-topbar::before,
+.side-pane::before {
+  content: none;
+}
+.app-nav-brand {
+  gap: 8px;
+  height: 18px;
+  margin-right: 6px;
+  padding-right: 12px;
+}
+.app-topbar-title {
+  font-size: 12.5px;
+}
+.app-nav-btn {
+  width: 30px;
+  height: 28px;
+}
+.app-nav-btn[data-live]::after {
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+}
+
+/* The sections. */
+.side-pane,
+.panel {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  grid-row: 2;
+  grid-column: 2;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--pane-bg);
+  backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
+  animation: none;
+}
+:is(.side-pane, .panel)[data-at="left"] {
+  grid-column: 1;
+  border-right: 1px solid var(--line);
+}
+:is(.side-pane, .panel)[data-at="center"] {
+  grid-column: 2;
+  background: var(--bg-root);
+}
+:is(.side-pane, .panel)[data-at="right"] {
+  grid-column: 3;
+  border-left: 1px solid var(--line);
+}
+:is(.side-pane, .panel)[data-at="left"][data-wide] {
+  grid-column: 1 / 3;
+}
+:is(.side-pane, .panel)[data-at="right"][data-wide] {
+  grid-column: 2 / 4;
+}
+
+/* The chat as a docked column: header, conversation, composer. In the center its reading width is kept. */
+.panel {
+  --chat-w: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  pointer-events: auto;
+}
+.panel .thread {
+  pointer-events: auto;
+}
+.panel > .panel-head {
+  width: auto;
+  max-width: none;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+}
+.panel > .thread,
+.panel > .composer {
+  width: auto;
+  max-width: none;
+}
+.panel > .undo {
+  width: auto;
+  max-width: none;
+  margin: 0 8px 8px;
+}
+.panel[data-at="center"] > :is(.thread, .composer, .undo) {
+  align-self: center;
+  width: 100%;
+  max-width: 760px;
+}
+
+/* The Artifacts' strip: an open file's tab has its own close button and shows when it has unsaved changes. */
+.art-file {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+}
+.art-file .art-tab {
+  padding-right: 4px;
+}
+.art-file[data-on] {
+  background: var(--surface-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.art-file[data-on] .art-tab {
+  background: none;
+  box-shadow: none;
+}
+.art-close {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  color: var(--text-faint);
+}
+.art-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.art-tab .tab-dirty {
+  margin-left: -2px;
+}
+
+/* The Operating System's views, as the icons of a tab strip at its head. */
+.os-head {
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 6px 0 4px;
+}
+.os-views {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+}
+.os-view {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  color: var(--text-muted);
+  transition: background 0.15s, color 0.15s;
+}
+.os-view:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.os-view[aria-selected="true"] {
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.os-view:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.os-head .pane-sub {
+  flex: 1;
+  text-align: right;
+}
+.os-files > :is(.agents, .scm) {
+  flex: 1;
+}
+
+/* Agents: put the team to work, its roles, and the conversations they have. */
+.agents {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px;
+  overflow-y: auto;
+}
+.agents-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.agents-run textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+.agents-run .btn {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+}
+.agents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.agents-head h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.agents-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agents-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 2px 0 8px;
+  color: var(--text-muted);
+}
+.agents-list li:hover {
+  background: var(--surface);
+}
+.agents-list li:has(.agents-chat) {
+  padding: 0;
+}
+.agents-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.agents-text strong {
+  font-weight: 600;
+  color: var(--text);
+}
+.agents-text .truncate {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.agents-chat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  color: var(--text);
+  text-align: left;
+}
+.agents-chat[aria-current] {
+  color: var(--accent);
+}
+.agents-role {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+/* The status bar. */
+.app-status {
+  grid-area: 3 / 1 / 4 / -1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  height: var(--foot-h);
+  padding: 0 12px;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  background: var(--pane-bg);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.status-item[data-bad] {
+  color: var(--danger);
+}
+.status-item[data-live] {
+  color: var(--accent);
+}
+.status-gap {
+  flex: 1;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.status-item[data-mood="off"] .status-dot {
+  background: var(--text-faint);
+}
+.status-item[data-mood="thinking"] .status-dot {
+  background: var(--think);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.status-item[data-mood="speaking"] .status-dot {
+  background: var(--speak);
+  animation: pulse 0.7s ease-in-out infinite;
+}
+
+/* A phone: one column, the page in front fills it (the others wait, hidden), the top bar scrolls sideways if it must,
+   and no status bar. Moving and expanding sections mean nothing here. */
+@media (max-width: 767px) {
+  :root {
+    --top-h: 44px;
+  }
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--top-h) minmax(0, 1fr);
+    padding-top: env(safe-area-inset-top);
+  }
+  .side-pane,
+  .panel,
+  :is(.side-pane, .panel)[data-at],
+  :is(.side-pane, .panel)[data-wide] {
+    grid-column: 1;
+    grid-row: 2;
+    border: 0;
+  }
+  .panel {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app-status,
+  .app-topbar-title,
+  .pane-move,
+  .pane-expand {
+    display: none;
+  }
+  .app-topbar {
+    gap: 0;
+    padding: 0 2px 0 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app-topbar > * {
+    flex: none;
+  }
+  .app-nav-btn {
+    width: 34px;
+    height: 36px;
+  }
 }

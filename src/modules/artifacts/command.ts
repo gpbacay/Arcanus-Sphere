@@ -10,6 +10,9 @@ export type ArtifactCommand =
 
 /** The shipped artifacts by what people call them, so "open the world map" needs no "artifact". */
 const KNOWN: Record<string, string> = {
+  sphere: "sphere.html",
+  orb: "sphere.html",
+  "3d viewer": "sphere.html",
   "graph of thought": "graph-of-thought.html",
   "graph of thoughts": "graph-of-thought.html",
   "thought graph": "graph-of-thought.html",

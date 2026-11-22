@@ -1,9 +1,10 @@
 "use client";
 
-import { Plus, SquareTerminal, Trash2, X } from "lucide-react";
+import { Columns2, Plus, SquareTerminal, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { errorText, useStore } from "@/shared/store";
-import { closeTerminal, ide, newTerminal, patchTerm, running, showTerminal, type Term } from "./ide";
+import { closeTerminal, ide, newTerminal, patchTerm, running, showTerminal, splitTerminal, type Term } from "./ide";
+import { splitMark } from "./split";
 import { browseFile, complete, promptOf, runLine } from "./terminal";
 
 /** A terminal is named by its place among those open, so three open ones are 1, 2 and 3 however many came and went. */
@@ -68,77 +69,83 @@ export const RUNNERS: Record<string, string> = { js: "node", mjs: "node", cjs: "
 /** A diff's added and removed lines, and its hunk marks, are coloured; the rest of an answer is plain. */
 const rowTone = (row: string) => (/^\+(?!\+\+)/.test(row) ? "add" : /^-(?!--)/.test(row) ? "del" : row.startsWith("@@") ? "hunk" : undefined);
 
-/** The terminal panel along the foot of the pane: a third of its height to start, dragged to taller or shorter. Several
- *  terminals can be open at once; with more than one, they are listed down the right. */
-export function TerminalPanel() {
+/** The terminal's buttons, in the bottom panel's head while the terminal is its tab: a new terminal, split the one in
+ *  use, kill it. */
+export function TerminalActions() {
+  const current = useStore(ide, (s) => s.term);
+  return (
+    <>
+      <button type="button" className="icon-btn" aria-label="New terminal" title="New terminal" onClick={() => newTerminal()}>
+        <Plus size={15} />
+      </button>
+      <button type="button" className="icon-btn" aria-label="Split terminal" title="Split terminal (Ctrl+Shift+5)" onClick={() => splitTerminal()}>
+        <Columns2 size={14} />
+      </button>
+      <button type="button" className="icon-btn" aria-label="Kill this terminal" title="Kill this terminal" onClick={() => closeTerminal(current)}>
+        <Trash2 size={14} />
+      </button>
+    </>
+  );
+}
+
+/** The terminals: the one in use with any split beside it, side by side, and with more than one open, the list of them
+ *  down the right, a split group's members joined (┌ ├ └) as in VS Code. Using a terminal makes it the one in use. */
+export function TerminalBody() {
   const terms = useStore(ide, (s) => s.terms);
   const current = useStore(ide, (s) => s.term);
-  const height = useStore(ide, (s) => s.termH);
-  const panel = useRef<HTMLElement>(null);
   const active = terms.find((t) => t.id === current) ?? terms[0];
-  const size = (h: number) => ide.set({ termH: Math.min(0.8, Math.max(0.15, h)) });
-
-  function drag(e: React.PointerEvent<HTMLDivElement>) {
-    const pane = panel.current?.parentElement?.getBoundingClientRect();
-    if (e.buttons && pane) size((pane.bottom - e.clientY) / pane.height);
-  }
-
-  if (!active) return null;
-  return (
-    <section className="term-panel" ref={panel} style={{ height: `${height * 100}%` }} aria-label="Terminal">
-      <div
-        className="term-grip"
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize the terminal"
-        aria-valuenow={Math.round(height * 100)}
-        aria-valuemin={15}
-        aria-valuemax={80}
-        tabIndex={0}
-        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-        onPointerMove={drag}
-        onKeyDown={(e) => {
-          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-          e.preventDefault();
-          size(height + (e.key === "ArrowUp" ? 0.05 : -0.05));
-        }}
-      />
-      <div className="term-bar">
-        <span>Terminal</span>
-        <button type="button" className="icon-btn" aria-label="New terminal" title="New terminal" onClick={() => newTerminal()}>
-          <Plus size={15} />
-        </button>
-        <button type="button" className="icon-btn" aria-label="Kill this terminal" title="Kill this terminal" onClick={() => closeTerminal(active.id)}>
-          <Trash2 size={14} />
-        </button>
-        <button type="button" className="icon-btn" aria-label="Hide the terminal" title="Hide the terminal" onClick={() => ide.set({ termOpen: false })}>
-          <X size={15} />
-        </button>
-      </div>
+  if (!active) {
+    return (
       <div className="term-body">
-        <Shell key={active.id} term={active} />
-        {terms.length > 1 ? (
-          <ul className="term-list" aria-label="Terminals">
-            {terms.map((t) => (
-              <li key={t.id} data-active={t.id === active.id || undefined} data-busy={t.busy || undefined}>
-                <button type="button" aria-current={t.id === active.id || undefined} onClick={() => ide.set({ term: t.id })}>
-                  <SquareTerminal size={14} aria-hidden />
-                  <span className="truncate">{name(terms, t)}</span>
-                </button>
-                <button type="button" className="icon-btn" aria-label={`Kill ${name(terms, t)}`} title="Kill" onClick={() => closeTerminal(t.id)}>
-                  <X size={12} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        <p className="pane-note">
+          No terminal is open.{" "}
+          <button type="button" className="btn" onClick={() => newTerminal()}>
+            New terminal
+          </button>
+        </p>
       </div>
-    </section>
+    );
+  }
+  const group = terms.filter((t) => t.group === active.group);
+  return (
+    <div
+      className="term-body"
+      onKeyDown={(e) => {
+        if (e.ctrlKey && e.shiftKey && e.code === "Digit5") {
+          e.preventDefault();
+          splitTerminal();
+        }
+      }}
+    >
+      <div className="term-split">
+        {group.map((t) => (
+          <Shell key={t.id} term={t} focused={t.id === active.id} />
+        ))}
+      </div>
+      {terms.length > 1 ? (
+        <ul className="term-list" aria-label="Terminals">
+          {terms.map((t) => (
+            <li key={t.id} data-active={t.id === active.id || undefined} data-shown={(t.group === active.group && t.id !== active.id) || undefined} data-busy={t.busy || undefined}>
+              <button type="button" aria-current={t.id === active.id || undefined} onClick={() => ide.set({ term: t.id })}>
+                <span className="term-mark" aria-hidden>
+                  {splitMark(terms, t)}
+                </span>
+                <SquareTerminal size={14} aria-hidden />
+                <span className="truncate">{name(terms, t)}</span>
+              </button>
+              <button type="button" className="icon-btn" aria-label={`Kill ${name(terms, t)}`} title="Kill" onClick={() => closeTerminal(t.id)}>
+                <X size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
 /** One terminal's screen: what was typed and answered, and the prompt right after the last answer. */
-function Shell({ term }: { term: Term }) {
+function Shell({ term, focused }: { term: Term; focused: boolean }) {
   const { id, log, line, cwd, busy } = term;
   const screen = useRef<HTMLDivElement>(null);
   const prompt = useRef<HTMLInputElement>(null);
@@ -149,8 +156,8 @@ function Shell({ term }: { term: Term }) {
     screen.current?.scrollTo({ top: screen.current.scrollHeight }); // newer Chrome returns a promise: not the effect's to return
   }, [log, busy]);
   useEffect(() => {
-    prompt.current?.focus(); // keep the keys here while a program runs (Ctrl+C), and after it ends
-  }, [busy]);
+    if (focused) prompt.current?.focus(); // keep the keys here while a program runs (Ctrl+C), and after it ends
+  }, [busy, focused]);
 
   const set = (next: string) => patchTerm(id, () => ({ line: next }));
   const typed = log.filter((l) => l.kind === "in" && l.text);
@@ -188,7 +195,14 @@ function Shell({ term }: { term: Term }) {
   }
 
   return (
-    <div className="term-screen" ref={screen} role="log" aria-label="Terminal output" onClick={() => !window.getSelection()?.toString() && prompt.current?.focus()}>
+    <div
+      className="term-screen"
+      ref={screen}
+      role="log"
+      aria-label="Terminal output"
+      data-focused={focused || undefined}
+      onFocus={() => focused || ide.set({ term: id })}
+      onClick={() => !window.getSelection()?.toString() && prompt.current?.focus()}>
       {log.map((l, i) =>
         l.kind === "in" ? (
           <div key={i} className="term-in">
@@ -217,7 +231,6 @@ function Shell({ term }: { term: Term }) {
         <span aria-hidden>{promptOf(cwd)}</span>
         <input
           ref={prompt}
-          autoFocus
           value={busy ? "" : line}
           readOnly={busy} // not disabled: it keeps the keys, so Ctrl+C reaches a running program
           placeholder={busy ? "Running… Ctrl+C stops it" : undefined}

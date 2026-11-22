@@ -1,29 +1,33 @@
 "use client";
 
-// The Artifacts pane: one page of the window, a tab for each artifact. An artifact is either a file, any .html page in
-// .arcanus/artifacts/, or a page built into Arcanus (AR: app/page.tsx hands it in; the camera can't work sealed).
-// The Graph of Thought, the search engine and the world map are files, so their code is Arcanus's own to read and
-// rewrite, and a page dropped beside them becomes a tab the same way. A file runs sealed in a frame (seal.ts) and
-// reaches Arcanus only through the bridge (bridge.ts).
-import { AppWindow, CodeXml, EllipsisVertical, MapPin, Network, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
+// The Artifacts pane: the window's center, a tab for each artifact and each file open in the editor. An artifact is
+// either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (AR: app/page.tsx hands it in; the
+// camera can't work sealed). The sphere, the Graph of Thought, the search engine and the world map are files, so their
+// code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. A file runs
+// sealed in a frame (seal.ts) and reaches Arcanus only through the bridge (bridge.ts).
+import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, Network, Orbit, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, openFile, restoreArtifact, workspace, type Artifact } from "@/modules/workspace";
-import { pane, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
+import { dockInArtifacts, DOCKED, pane, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
+import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
 import { PopMenu, type PopItem } from "@/shared/ui/pop-menu";
 import { connect } from "./bridge";
+import { Dock } from "./Dock";
 import { seal } from "./seal";
 
 /** A page built into Arcanus, shown as an artifact. `view` is the page itself: its header, then its body. */
 export type ArtifactPage = { id: string; label: string; icon: LucideIcon; view: ReactNode };
-type Tab = Omit<ArtifactPage, "view"> & { hint?: string; view?: ReactNode; file?: Artifact };
+/** `key`: unique in the strip. A file open in the editor is a tab of the editor page (id "editor"), with its `path`. */
+type Tab = Omit<ArtifactPage, "view"> & { key: string; hint?: string; view?: ReactNode; file?: Artifact; path?: string; dirty?: boolean };
 
-const ICONS: Record<string, LucideIcon> = { "graph-of-thought.html": Network, "search-engine.html": Search, "world-map.html": MapPin };
+const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "graph-of-thought.html": Network, "search-engine.html": Search, "world-map.html": MapPin };
 const shipped = (file: Artifact) => BUILT_IN_ARTIFACTS.includes(file.name);
 
 /** A file's tab: named by its <title>, explained by its <meta name="description">. */
 const fileTab = (file: Artifact): Tab => ({
+  key: file.name,
   id: file.name,
   label: artifactTitle(file),
   hint: file.text.match(/<meta\s+name="description"\s+content="([^"]*)"/i)?.[1],
@@ -61,12 +65,27 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
   // An artifact just made or turned on is chosen before its file is read: until then, the choice stands.
   const current = ready && files !== null && readAt === version;
 
-  // What Arcanus ships comes first, then its built-in pages, then the artifacts you or Arcanus added.
-  const mine = (files ?? []).map(fileTab);
-  const tabs: Tab[] = [...mine.filter((t) => shipped(t.file!)), ...pages, ...mine.filter((t) => !shipped(t.file!))];
+  // The files open in the editor's first group, one line each ("*" first when unsaved), and the one it shows.
+  const open = useStore(ide, (s) => s.tabs.filter((t) => t.in.includes(0)).map((t) => (t.text !== t.saved ? "*" : "") + t.path).join("\n"));
+  const editing = useStore(ide, (s) => s.active);
+  const dock = useStore(pane, (s) => s.dock && dockInArtifacts(s));
+  // What Arcanus ships comes first, then its built-in pages, then the artifacts you or Arcanus added, then the open
+  // files: the editor page is a tab per file, and none while no file is open.
+  const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name)).map(fileTab); // the Graph of Thought is in the bottom panel
+  const built: Tab[] = pages.filter((p) => p.id !== "editor").map((p) => ({ ...p, key: p.id }));
+  const editor = pages.find((p) => p.id === "editor");
+  const opened: Tab[] =
+    editor && open
+      ? open.split("\n").map((line) => {
+          const path = line.replace(/^\*/, "");
+          return { key: `file:${path}`, id: "editor", label: path.split("/").pop() ?? path, icon: FileCode, view: editor.view, path, dirty: line.startsWith("*") };
+        })
+      : [];
+  const tabs: Tab[] = [...mine.filter((t) => shipped(t.file!)), ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened];
   // Until the files are read the first tab isn't known, so nothing is shown in its place.
   // A tab that left (the editor, once the Operating System draws it) returns to the previous artifact, not the Graph of Thought.
-  const active = tabs.find((t) => t.id === chosen) ?? tabs.find((t) => t.id === back) ?? (ready && files ? tabs[0] : undefined);
+  const pick = (id: string) => (id === "editor" ? (opened.find((t) => t.path === editing) ?? opened[0]) : tabs.find((t) => t.id === id));
+  const active = pick(chosen) ?? pick(back) ?? (ready && files ? tabs[0] : undefined);
   const ids = tabs.map((t) => t.id).join("\n");
   useEffect(() => {
     if (!current || !chosen || ids.split("\n").includes(chosen)) return;
@@ -80,13 +99,19 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
   }, [current, shown]);
   const file = active?.file;
 
+  const choose = (tab: Tab) => {
+    if (tab.path) showTab(0, tab.path);
+    pickArtifact(tab.id);
+  };
+  const tabId = (tab: Tab) => `artifact-tab-${tab.key.replace(/\s/g, "_")}`; // an artifact's is its file name, as before
+
   function arrows(e: KeyboardEvent) {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step || !active) return;
     const next = tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length];
-    pickArtifact(next.id);
+    choose(next);
     // After the artifact has mounted: one that takes the focus as it opens (the search box) would end the arrowing there.
-    requestAnimationFrame(() => document.getElementById(`artifact-tab-${next.id}`)?.focus());
+    requestAnimationFrame(() => document.getElementById(tabId(next))?.focus());
   }
 
   const menu: PopItem[] = file
@@ -108,33 +133,52 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
     <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
         <div className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
-          {tabs.map(({ id, label, hint, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`artifact-tab-${id}`}
-              className="art-tab"
-              aria-selected={id === active?.id}
-              aria-controls="artifact-panel"
-              aria-label={label}
-              title={hint ? `${label}: ${hint}` : label}
-              tabIndex={id === active?.id ? 0 : -1}
-              onClick={() => pickArtifact(id)}
-            >
-              <Icon size={15} aria-hidden />
-              <span>{label}</span>
-            </button>
-          ))}
+          {tabs.map((tab) => {
+            const { key, label, hint, path, dirty, icon: Icon } = tab;
+            const on = tab === active;
+            const button = (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={tabId(tab)}
+                className="art-tab"
+                aria-selected={on}
+                aria-controls="artifact-panel"
+                aria-label={dirty ? `${label}, unsaved changes` : label}
+                title={path ?? (hint ? `${label}: ${hint}` : label)}
+                tabIndex={on ? 0 : -1}
+                onClick={() => choose(tab)}
+              >
+                <Icon size={15} aria-hidden />
+                <span>{label}</span>
+                {dirty ? <i className="tab-dirty" aria-hidden /> : null}
+              </button>
+            );
+            // A file's tab closes; an artifact is turned off from the chat instead.
+            return path ? (
+              <div key={key} className="art-file" role="presentation" data-on={on || undefined}>
+                {button}
+                <button type="button" className="art-close" aria-label={`Close ${label}`} title="Close" onClick={() => closeFile(path, 0)}>
+                  <X size={12} />
+                </button>
+              </div>
+            ) : (
+              button
+            );
+          })}
         </div>
         <div className="art-controls">
           {menu.length ? <PopMenu label={`${active!.label} options`} title="Options" trigger={<EllipsisVertical size={15} />} items={menu} /> : null}
           <PaneControls page="artifacts" title="Artifacts" />
         </div>
       </header>
-      <div className="art-panel" role="tabpanel" id="artifact-panel" aria-labelledby={active ? `artifact-tab-${active.id}` : undefined}>
+      <div className="art-panel" role="tabpanel" id="artifact-panel" aria-labelledby={active ? tabId(active) : undefined}>
         {file ? <Frame key={file.name} file={file} label={active.label} /> : active?.view}
       </div>
+      {/* The bottom panel (the terminal, the Graph of Thought), at the foot of the center: the Operating System draws it
+          only while it draws the editor too. */}
+      {dock ? <Dock /> : null}
     </section>
   );
 }
@@ -143,7 +187,8 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
 type Fault = { text: string; line?: number; count: number };
 
 /** A file artifact, running sealed, connected to Arcanus by the bridge: what it may see, and what it may ask for. */
-function Frame({ file, label }: { file: Artifact; label: string }) {
+/** `fill`: always the full height it is given (the bottom panel), whatever height the page asks for. */
+export function Frame({ file, label, fill = false }: { file: Artifact; label: string; fill?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [head, setHead] = useState("");
   const [height, setHeight] = useState<number | null>(null); // the page's own, once it sends it: the pane fits it
@@ -159,8 +204,13 @@ function Frame({ file, label }: { file: Artifact; label: string }) {
 
   useEffect(() => {
     link.current = connect(() => frame.current?.contentWindow, file.name);
+    let staged = false; // this page put Arcanus's body on screen (the sphere): it leaves with the page
     const heard = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return;
+      if (e.data?.arcanus === "stage") {
+        staged = true;
+        showStage();
+      }
       if (e.data?.arcanus === "height" && Number.isFinite(e.data.height)) setHeight(Math.ceil(e.data.height));
       if (e.data?.arcanus === "error") {
         const at = Number(e.data.line) - before.current;
@@ -171,6 +221,7 @@ function Frame({ file, label }: { file: Artifact; label: string }) {
     return () => {
       link.current?.off();
       window.removeEventListener("message", heard);
+      if (staged) hideStage();
     };
   }, [file.name]);
 
@@ -202,8 +253,8 @@ function Frame({ file, label }: { file: Artifact; label: string }) {
         sandbox="allow-scripts"
         srcDoc={head + file.text}
         onLoad={() => link.current?.sendAll()}
-        data-fit={height !== null || undefined}
-        style={height !== null ? { height } : undefined}
+        data-fit={(!fill && height !== null) || undefined}
+        style={!fill && height !== null ? { height } : undefined}
       />
     </>
   );

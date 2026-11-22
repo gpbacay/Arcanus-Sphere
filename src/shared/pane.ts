@@ -6,7 +6,7 @@
 import { Store, useStore } from "./store";
 import { closed, onlyChat, picked, placed, sectionOf, shifted, shownAt, toggled, type Page, type Section, type Side, type View } from "./sections";
 
-export { editorInArtifacts, osDrawsEditor, sectionOf, SECTIONS, shownAt } from "./sections";
+export { dockInArtifacts, editorInArtifacts, osDrawsEditor, sectionOf, SECTIONS, shownAt } from "./sections";
 export type { Page, Section, Side } from "./sections";
 
 /** A page that can be closed: every page. */
@@ -17,11 +17,28 @@ export type Pinned = { label: string; text: string; href?: string };
 const ARTIFACT_KEY = "arcanus.artifact";
 
 /** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("ar" or "editor"); "" is the first tab.
- *  `artifactBack`: the last tab that isn't the editor, so closing the editor's place doesn't land on the Graph of Thought. */
-export type State = View & { pinned: Pinned | null };
+ *  `artifactBack`: the last tab that isn't the editor, so closing the editor's place doesn't land on the Graph of Thought.
+ *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows. */
+export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string };
 
-// The Artifacts (left), the chat (center) and the Operating System (right) from the start; a phone shows the chat alone (app/page.tsx).
-export const pane = new Store<State>({ left: "artifacts", center: "chat", right: "os", expanded: null, pinned: null, artifact: "", artifactBack: "", front: "chat" });
+/** The artifacts in the bottom panel, not the top strip: the terminal (a page built into Arcanus: it runs the shell,
+ *  which a sealed frame can't) and the Graph of Thought (a file, .arcanus/artifacts/graph-of-thought.html). */
+export const DOCKED = ["terminal", "graph-of-thought.html"];
+
+// The chat (left sidebar), the Artifacts with the open files (center), the terminal under them, and the Operating
+// System (right) from the start; a phone shows the chat alone (app/page.tsx).
+export const pane = new Store<State>({
+  left: "chat",
+  center: "artifacts",
+  right: "os",
+  expanded: null,
+  pinned: null,
+  artifact: "",
+  artifactBack: "",
+  front: "chat",
+  dock: true,
+  bottom: "terminal",
+});
 
 /** Where a page sits and shows: `home` its section, `at` where it is drawn (null: closed or covered), `wide` expanded, `front` the phone's top page. */
 export function usePlace(page: Page) {
@@ -45,11 +62,21 @@ export const togglePane = (page: Page) => pane.set(toggled(pane.state, page, pho
 /** Remember which artifact tab is open. The editor doesn't replace the tab the user was on. */
 export const pickArtifact = (id: string) => pane.set(picked(pane.state, id));
 
-/** Show one artifact: its tab, with the Artifacts page opened if it was closed. */
+/** Show one artifact: its tab, with the Artifacts page opened if it was closed. A docked one opens the bottom panel. */
 export function openArtifact(artifact: string) {
+  if (DOCKED.includes(artifact)) return openDock(artifact);
   pickArtifact(artifact);
   openPane("artifacts");
 }
+
+/** Open the bottom panel on a tab (the one it had, unless told). It is drawn where the center is: with neither the
+ *  Artifacts nor the Operating System open, the Artifacts open to hold it. */
+export function openDock(bottom = pane.state.bottom) {
+  pane.set({ dock: true, bottom });
+  if (!sectionOf(pane.state, "artifacts") && !sectionOf(pane.state, "os")) openPane("artifacts");
+}
+export const closeDock = () => pane.set({ dock: false });
+export const toggleDock = () => (pane.state.dock ? closeDock() : openDock());
 
 /** The tab from the last visit. Called once the page is up: sessionStorage isn't there while the server draws. */
 export function restoreArtifactTab() {
@@ -78,9 +105,6 @@ if (typeof window !== "undefined") {
     }
   });
 }
-
-/** The element id of the top bar's right-hand slot (shell's TopBar), where the studio puts the orb's ⋮ tools. */
-export const TOP_ACTIONS = "app-top-actions";
 
 export const pin = (pinned: Pinned | null) => pane.set({ pinned });
 /** Send a line to the chat as if typed there; false when it wasn't taken. The chat module fills it in (conversation.ts),

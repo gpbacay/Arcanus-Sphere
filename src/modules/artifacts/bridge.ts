@@ -6,7 +6,8 @@
 // The one exception is map tiles, and only from the tile servers, by tile number.
 //
 // In the artifact (seal.ts gives every page these):
-//   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", and "live" (after arcanus.call("live.watch"))
+//   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", and "live" (after arcanus.call("live.watch"))
+//   await arcanus.modules(name, [paths])    a library's ES modules, linked inside the page: "three" and its addons (MODULES)
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
@@ -15,6 +16,7 @@
 // And two messages the pane itself hears, sent with parent.postMessage({ arcanus: … }, "*"):
 //   { arcanus: "height", height }           fit the pane to the page, up to the window's height (else it fills it)
 //   { arcanus: "error", error, line? }      an error in the page, shown at the top of its pane (seal.ts sends these)
+//   { arcanus: "stage" }                    Arcanus's body is on screen (the sphere's first frame): the greeting may speak
 // A script's calls are all of Arcanus's files and tools, so an artifact gets them only once you allow it (asked the
 // first time it makes one, until Arcanus restarts). They go through the same checks as a script's, and anything but
 // reading waits for a press or a key in the artifact, as the CALLS here that write or reach out do. Its own store
@@ -23,11 +25,13 @@ import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
 import { askLocation, gps, nearPlace, placeName, recalibrate, trip } from "@/modules/location";
 import { clearMind, mind, processes } from "@/modules/mind";
+import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { pane, pin } from "@/shared/pane";
 import { errorText } from "@/shared/store";
+import { linkModules } from "./modules";
 
 type Subscribable = { subscribe: (fn: () => void) => () => void };
 
@@ -58,6 +62,9 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
       };
     },
   },
+  // Arcanus's body, for the sphere: its state (idle, thinking, speaking), whether it is on, how busy it is (boost 0..1),
+  // the frames a second the models leave it (cap, 0 for no limit: sphere/pace.ts) and its voice's loudness (level 0..1).
+  orb: { stores: [body], read: () => body.state },
   // The way drawn on the world map: from, to, the line, and the short label. Null until a distance is asked.
   trip: { stores: [trip], read: () => ({ current: trip.state.current }) },
   // This device's position (modules/location), and the place it is in or near.
@@ -89,6 +96,7 @@ const FETCHABLE = [
   /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/,
   /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/(World_Imagery|Reference\/World_Boundaries_and_Places)\/MapServer\/tile\/\d+\/\d+\/\d+$/,
   /^\/geo\/countries\.json$/,
+  /^\/orb\.glb$/, // the orb's shape, for the sphere
 ];
 
 /** Libraries too big to write into a page, handed in as text. MapLibre's files are copied by scripts/copy-maplibre.mjs. */
@@ -106,6 +114,18 @@ function lib(name: string) {
     libs.set(name, texts);
   }
   return texts;
+}
+
+/** A library's file, read once (modules.ts links them). */
+const fileTexts = new Map<string, Promise<string>>();
+function fileText(url: string) {
+  let text = fileTexts.get(url);
+  if (!text) {
+    text = fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${url}: ${r.status}`))));
+    text.catch(() => fileTexts.delete(url));
+    fileTexts.set(url, text);
+  }
+  return text;
 }
 
 const CALLS: Record<string, (...args: never[]) => unknown> = {
@@ -147,6 +167,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
     return res.arrayBuffer();
   },
   lib: (name: string) => lib(String(name)),
+  modules: (name: string, paths?: string[]) => linkModules(String(name), paths, fileText),
 };
 
 // ------------------------------------------------------------------ what an artifact keeps

@@ -1,0 +1,54 @@
+"use client";
+
+import { Cpu, Mic, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
+import { account } from "@/modules/account";
+import { useBusy } from "@/modules/chat";
+import { listen } from "@/modules/listen";
+import { llm, modelSize, MODELS } from "@/modules/llm";
+import { useOnline } from "@/modules/offline";
+import { voice } from "@/modules/voice";
+import { power } from "@/shared/power";
+import { useStore } from "@/shared/store";
+
+const MODEL_STATE = { idle: "waiting", loading: "loading", ready: "ready", error: "didn't load" } as const;
+
+/** The slim bar at the window's foot: what Arcanus is doing, its language model, its voice, the network, and who is in. */
+export function StatusBar() {
+  const on = useStore(power, (s) => s.on);
+  const busy = useBusy();
+  const speaking = useStore(voice.state, (s) => s.speaking);
+  const hearing = useStore(listen.state, (s) => s.on);
+  const muted = useStore(voice.state, (s) => !!s.off);
+  const model = useStore(llm.state, (s) => s.status);
+  const online = useOnline();
+  const user = useStore(account, (s) => s.user?.username ?? "");
+  const mood = !on ? "off" : speaking ? "speaking" : busy ? "thinking" : "ready";
+  return (
+    <footer className="app-status" aria-label="Status">
+      <span className="status-item" data-mood={mood}>
+        <i className="status-dot" aria-hidden />
+        {{ off: "Off", speaking: "Speaking", thinking: "Thinking", ready: "Ready" }[mood]}
+      </span>
+      <span className="status-item" title="The language model that writes replies, on this device" data-bad={model === "error" || undefined}>
+        <Cpu size={12} aria-hidden />
+        {MODELS[modelSize()].label} · {MODEL_STATE[model]}
+      </span>
+      <span className="status-item" title={muted ? "Replies are not spoken (Settings)" : "Replies are spoken"}>
+        {muted ? <VolumeX size={12} aria-hidden /> : <Volume2 size={12} aria-hidden />}
+        {muted ? "Voice off" : "Voice on"}
+      </span>
+      {hearing ? (
+        <span className="status-item" data-live>
+          <Mic size={12} aria-hidden />
+          Listening
+        </span>
+      ) : null}
+      <span className="status-gap" />
+      <span className="status-item" title={online ? "Online: only the pages and searches you ask for leave this device" : "Offline: everything but the web still works"}>
+        {online ? <Wifi size={12} aria-hidden /> : <WifiOff size={12} aria-hidden />}
+        {online ? "Online" : "Offline"}
+      </span>
+      {user ? <span className="status-item">{user}</span> : null}
+    </footer>
+  );
+}

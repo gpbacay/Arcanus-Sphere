@@ -3,3 +3,4 @@ export { ArChat } from "./ArChat";
 export { ChatFallback, ChatPanel } from "./ChatPanel";
 export { cancelGreet, greet, stop as stopReply, useBusy } from "./conversation";
 export { hydrate as hydrateChats } from "./store";
+export { Agents } from "./Agents";

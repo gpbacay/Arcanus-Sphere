@@ -20,10 +20,6 @@ type Mood = "off" | "ready" | "thinking" | "speaking";
 /** The chat: each part below reads its own data, so a streamed token or a loading model re-renders only its part. */
 export function ChatPanel() {
   const [collapsed, setCollapsed] = useState(false);
-  // Phone opens on the sphere. The chat row only exists while this panel is open.
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 767px)").matches) setCollapsed(true);
-  }, []);
   const busy = useBusy();
   const on = useStore(power, (s) => s.on);
   const speaking = useStore(voice.state, (s) => s.speaking);

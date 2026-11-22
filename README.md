@@ -2,6 +2,19 @@
 
 A fully local AI assistant embodied as an audio-reactive 3D sphere. Every model runs in your browser on ONNX Runtime Web. There is no API key, and nothing you type leaves the device. The one server part is a small relay for Arcanus's own browser, used only when you browse or ask it to look something up.
 
+## The workbench
+
+Arcanus is laid out like a code workbench. A slim bar on top holds the mark, the three pages (chat, Artifacts, Operating System), the power switch and the Account, About and Settings dialogs. Under it are three sections:
+
+- **Left: the chat**, as a sidebar. The conversation switcher is its title.
+- **Center: the Artifacts and your open files**, one strip of tabs. The sphere is the first tab; a file opened from the Operating System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
+- **Bottom of the center: the panel**, VS Code's: the **Terminal** and the **Graph of Thought** as its tabs, dragged taller or shorter by its top edge, closed with its ×. Both are artifacts: the Graph of Thought is a file, and the terminal a page built into Arcanus (it runs the shell, which a sealed page can't). "Open the graph of thought" opens it here. While the Operating System draws the editor itself (expanded, or in the center), the panel moves to its foot.
+- **Right: the Operating System**, with a view strip at its head: **Files**, **Source control** (what changed, commit, pull, push), **Git graph** and **Agents** (put the team in `AGENTS.md` to work, start a conversation with a role, open the agents' conversations). The menu bar stays with every view.
+
+**Split terminals.** The terminal's split button (or Ctrl+Shift+5 in it) opens a terminal beside the one in use, in the same folder, and shows them side by side; + opens one on its own. With more than one open, the list down the right joins a split group's members (┌ ├ └), and picking one shows its group.
+
+A slim status bar at the foot says what Arcanus is doing, its language model, whether it speaks, whether it is listening, the network, and who is signed in. Any page moves to another section or closes (the buttons at the end of its header), a side page expands over the center, and a section with no page takes no room. A phone shows one page at a time.
+
 ## How it thinks
 
 | Part | Model | Runs on | Job |
@@ -31,13 +44,13 @@ With that folder in place Arcanus serves the models itself, so a first visit loa
 
 ## Accounts
 
-Arcanus opens on a sign-in form. Accounts are local to the browser, in the style of OpenTill's offline accounts: there is no server, signing in and signing up work with no connection, and a password is kept only as an Argon2id hash (19 MiB, 2 passes, `hash-wasm`). Each account has its own conversations and its own `.arcanus/` files, so its instructions, memory, skills, books and what Hippocampus learned shape its own Arcanus. The models are shared and start loading behind the form. The account icon on the rail changes the name Arcanus greets you by and the password, and signs out.
+Arcanus opens on a sign-in form. Accounts are local to the browser, in the style of OpenTill's offline accounts: there is no server, signing in and signing up work with no connection, and a password is kept only as an Argon2id hash (19 MiB, 2 passes, `hash-wasm`). Each account has its own conversations and its own `.arcanus/` files, so its instructions, memory, skills, books and what Hippocampus learned shape its own Arcanus. The models are shared and start loading behind the form. The account button on the top bar changes the name Arcanus greets you by and the password, and signs out.
 
 Accounts keep people on a shared device apart. They do not encrypt anything: someone with the browser's developer tools can read every account's data.
 
 ## Files: `.arcanus/`
 
-Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.arcanus/` folder (the folder icon on the rail, or `/files`):
+Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.arcanus/` folder (the Operating System, or `/files`):
 
 ```
 .arcanus/
@@ -46,7 +59,7 @@ Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.a
   AGENTS.md             the roles its agents take, one "## name" section each, in the order /agents runs them
   skills/<name>/SKILL.md  a skill: frontmatter `name` and `description`, then instructions. Run it with /<name> <message>
   memory/*.md           notes; the ones a message is about are recalled into the reply's context
-  artifacts/            its artifacts, the .html pages the Artifacts pane runs (the Graph of Thought, the search engine, the world map, and any you add); data/ holds what each keeps
+  artifacts/            its artifacts, the .html pages the Artifacts pane runs (the sphere, the Graph of Thought, the search engine, the world map, and any you add); data/ holds what each keeps
   saved/                what Arcanus saved: replies (/save), and what an artifact saves
   scripts/*.js          scripts: small programs that work through Arcanus's files and tools (see Scripts below)
   source/               Arcanus's own source code: this project, mounted from the server it runs from (localhost only)
@@ -75,6 +88,7 @@ A script runs sealed: a sandboxed frame with no origin and no network, with the 
 
 An artifact is an `.html` page in `.arcanus/artifacts/`, run as a tab of the Artifacts pane: sealed, with no network, reaching Arcanus only through `arcanus.on(topic, fn)` and `arcanus.call(name, ...args)` ([bridge.ts](src/modules/artifacts/bridge.ts) lists them all).
 
+- **The sphere is one.** Arcanus's body, the orb in its 3D grid, is `sphere.html`: "edit the sphere" opens its code, and a saved change is the new sphere. It is told Arcanus's state, power, voice loudness and frame budget as the `orb` topic, and gets three.js with `arcanus.modules("three", [paths])`: the library's files, copied to `public/three/` at install, linked inside the sealed page as blob: modules (`src/modules/artifacts/modules.ts`). Its first frame is what the spoken greeting waits for.
 - **Made by name.** "Make a timer artifact" gives a working one, not a blank page. The templates are a clock, timer, checklist, notes and counter. They ship inside Arcanus's code, so they work offline from the first visit. Any other name gets a blank starter page to write yourself.
 - **Keeps its data on your device.** `arcanus.call("store.set", key, value)` and `("store.get", key)` keep what an artifact needs in its own file, `.arcanus/artifacts/data/<name>.json`, with no network and no permission asked: that file is all it reaches. Deleting the artifact deletes its data.
 - **Shows its errors.** A sealed page has no console, so an error it doesn't catch appears at the top of its pane, with its line and a button that opens its code.
@@ -115,7 +129,7 @@ Arcanus carries out one such request at a time, and only when you make it. SmolL
 
 ## Browser
 
-The globe on the rail opens Arcanus's browser: type an address or a search. Paste a link in the chat or say "search for …" and Arcanus browses the same way, then answers from the page or the results. **Ask Arcanus** on a page keeps it in the model's context until you remove it.
+The search engine artifact is Arcanus's browser: type an address or a search. Paste a link in the chat or say "search for …" and Arcanus browses the same way, then answers from the page or the results. **Ask Arcanus** on a page keeps it in the model's context until you remove it.
 
 Pages arrive as text through `src/app/api/web/route.ts` (a browser page can't read other sites itself) and show in reader view: most sites refuse to be framed, and the app's cross-origin isolation blocks frames anyway. Search uses DuckDuckGo, and Wikipedia when DuckDuckGo answers with a bot check. The relay refuses private and local network addresses and other sites' pages; add a rate limit before deploying it publicly. Offline, everything else still works.
 
@@ -140,15 +154,15 @@ Headphones make barge-in the most reliable. The microphone needs HTTPS (or local
 
 ### Staying real time
 
-- **The sphere gives way to the models.** Drawing the sphere and running the models share one machine. Measured in Chrome on a 12-core laptop with integrated graphics, SmolLM2 wrote 2 tokens a second while the sphere drew 30 frames a second, and 10 to 12 at 5 frames. So while a model is working, a sphere that can't reach 50 frames a second on its own draws 12 (20 while it speaks), and goes back to full speed after (`src/modules/sphere/pace.ts`). A machine that draws it with room to spare is left alone.
+- **The sphere gives way to the models.** Drawing the sphere and running the models share one machine. Measured in Chrome on a 12-core laptop with integrated graphics, SmolLM2 wrote 2 tokens a second while the sphere drew 30 frames a second, and 10 to 12 at 5 frames. So while a model is working the sphere draws 12 frames a second (20 while it speaks), and goes back to full speed after (`src/modules/sphere/pace.ts` sets the rates; the sphere artifact is told them as `cap`). It draws only while its tab is shown: another artifact in front stops it.
 - **A spoken reply reads only what is new.** Its prompt is one fixed system line, then the conversation exactly as the model read it last turn, then the new message with the notes Hippocampus and Occipital recall for it (`liveTurns` in `src/modules/harness`). SmolLM2's cache from the last reply covers everything but the new turn.
 - **Each reply's trace says what it cost:** the route and how long Hippocampus took, SmolLM2's first word and tokens a second. That is where to look if it feels slow.
 
 ## 3D studio and AR
 
-The orb stands in a 3D space grid. The toolbar picks what a drag does: orbit the camera, or move, rotate or resize the orb with a gizmo. Reset puts everything back.
+The orb stands in a 3D space grid, in the sphere artifact. Its toolbar picks what a drag does: orbit the camera, or move, rotate or resize the orb with a gizmo. Reset puts everything back. The power button on the top bar plays its boot-up and shutdown.
 
-The eye icon opens the AR view (`/ar`). On a desktop it shows a QR code for the phone; on a phone it goes straight there. AR uses the 8th Wall XR engine (`@8thwall/engine-binary`, copied to `public/external/xr` by `npm install`) for world tracking: tap a surface to place the orb, drag it to move, pinch to resize, twist to turn.
+The View in AR artifact opens the AR view (`/ar`). On a desktop it shows a QR code for the phone; on a phone it goes straight there. AR uses the 8th Wall XR engine (`@8thwall/engine-binary`, copied to `public/external/xr` by `npm install`) for world tracking: tap a surface to place the orb, drag it to move, pinch to resize, twist to turn.
 
 The phone's camera needs HTTPS. To try it on a phone, run `npm run dev:https` and open the computer's network address, or use a tunnel, then edit the link in the QR dialog (or set `NEXT_PUBLIC_APP_URL`).
 
@@ -179,9 +193,9 @@ src/
     voice/        Paradee: worker + playback through the analyser, with a cache of spoken sentences
     listen/       speech to text, full duplex: microphone frames, Silero voice detection (vad.worker.ts), the utterance segmenter (segment.ts), Moonshine tiny (listen.worker.ts)
     mind/         the live Graph of Thought: every thought a node, its parents its edges, laid out as a graph (layout.ts)
-    artifacts/    the Artifacts pane: a tab for each artifact, and the sealed frame a file artifact runs in (seal.ts), and the bridge that is its only way in (bridge.ts)
+    artifacts/    the Artifacts pane: a tab for each artifact and open file, the sealed frame a file artifact runs in (seal.ts), the bridge that is its only way in (bridge.ts), and the libraries it may import (modules.ts)
     chat/         conversations (store.ts), answering (conversation.ts), the chat panel UI
-    sphere/       the three.js scene, loaded as its own chunk, with a CSS orb fallback; pace.ts is its frame budget
+    sphere/       what the sphere artifact is told (body.ts), its frame budget (pace.ts), and AR, which keeps its own copy of the orb (orb.ts)
     offline/      service worker registration, online status
   shared/         kernel every module may use: Store, Engine, Boundary, Lru, the HTML reader, the side-pane state, UI components
 ```
@@ -189,8 +203,8 @@ src/
 - **Boundaries.** A module is imported only as `@/modules/<name>` (its `index.ts`). `npm run lint` fails on deep imports, on relative imports between modules, and on `shared/` depending on a module.
 - **Adding a skill.** Add a route with seed phrasings to `ROUTES` in `src/modules/brain/routes.ts`, and its `run` to `SKILLS` in `skills.ts`. Routing, memory and the chat pick it up; run `npm run check` to see routing hold up.
 - **Adding an engine.** Export an `Engine` from its module and append it to `ENGINES` in `src/app/page.tsx`: it boots on its own and gets a status pill.
-- **Graceful degradation.** Engines load independently. Routing needs no model; without ARC 1, a time question answers with this device's time; without SmolLM2, Arcanus still answers time, math and questions about itself (from recalled notes); without Paradee or Web Audio, replies are text only; without WebGL, or if the scene crashes, a CSS orb stands in for the sphere; if the chat crashes, an error boundary keeps the sphere alive.
-- **Loading.** The page is prerendered with skeletons: the conversation skeleton until saved chats are read, the orb until the three.js chunk arrives. Each part of the chat reads only its own slice of state, so a streamed token re-renders the reply being written and nothing else.
+- **Graceful degradation.** Engines load independently. Routing needs no model; without ARC 1, a time question answers with this device's time; without SmolLM2, Arcanus still answers time, math and questions about itself (from recalled notes); without Paradee or Web Audio, replies are text only; without WebGL, the sphere artifact shows a CSS orb in its place, and an error in it shows at the top of its pane; if the chat crashes, an error boundary keeps the rest alive.
+- **Loading.** The page is prerendered with skeletons: the conversation skeleton until saved chats are read; the sphere artifact shows a CSS orb until three.js and the orb have loaded. Each part of the chat reads only its own slice of state, so a streamed token re-renders the reply being written and nothing else.
 - **Caching.** The service worker caches the app, ARC 1 and the ONNX runtime; Transformers.js and the voice worker cache the model weights. In memory, a text prompt seen before is answered from the reply cache (decoding is greedy, so the model would write the same words), and a sentence spoken before replays without running Paradee. Chats are saved to IndexedDB in the background, batched, and flushed when the tab is hidden or closed.
 - **Optimistic updates.** Your message and a "thinking" reply appear the moment you send, even while models still load. Deletes apply at once and can be undone for six seconds instead of asking first.
 

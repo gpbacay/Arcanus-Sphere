@@ -3,9 +3,10 @@
 // What the Operating System has open: the folder being browsed, the files open in the editor as tabs, and which panels are
 // open beside them. Kept outside React so the chat's commands (/open, /source) and Arcanus's own skills can open a
 // file in the editor, and so open tabs survive closing the pane.
-import { openArtifact, openPane, osDrawsEditor, pane, type State } from "@/shared/pane";
+import { closeDock, openArtifact, openDock, openPane, osDrawsEditor, pane, type State } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import { read, remove, SOURCE, write } from "./fs";
+import { splitInto } from "./split";
 import { joinedGraph, keptGraph, openedGraph, shiftTabs } from "./tabs";
 
 /** The editor groups side by side, VS Code's split: 0 on the left (always there), 1 on the right (while it has a tab). */
@@ -14,11 +15,16 @@ export type Group = 0 | 1;
 export type Tab = { path: string; text: string; saved: string; in: Group[]; /** a markdown file shown as it reads, not as source */ preview?: boolean };
 /** One line of a terminal: what was typed ("in", with the prompt it was typed at), or what came back ("out", or "err"). */
 export type Line = { kind: "in"; text: string; at: string } | { kind: "out" | "err"; text: string };
-/** A terminal: what was typed and answered, the line being typed, the folder it is in, and whether a command is running. */
-export type Term = { id: number; log: Line[]; line: string; cwd: string; busy: boolean };
-const blank = (id: number): Term => ({ id, log: [{ kind: "out", text: "Arcanus Operating System terminal\nType help for the commands.\n" }], line: "", cwd: "", busy: false });
+/** A terminal: what was typed and answered, the line being typed, the folder it is in, and whether a command is running.
+ *  `group`: the terminals split side by side share one (split.ts); a terminal opened with + starts its own. */
+export type Term = { id: number; group: number; log: Line[]; line: string; cwd: string; busy: boolean };
+const blank = (id: number, cwd = ""): Term => ({ id, group: id, log: [{ kind: "out", text: "Arcanus Operating System terminal\nType help for the commands.\n" }], line: "", cwd, busy: false });
+
+/** What the Operating System shows: the files, git's changes, its graph, or the agents. */
+export type OsView = "files" | "changes" | "graph" | "agents";
 
 export const ide = new Store({
+  view: "files" as OsView,
   dir: "",
   tabs: [] as Tab[],
   /** The path of the tab being edited, or "" while the folder is shown. */
@@ -26,24 +32,21 @@ export const ide = new Store({
   /** The tab shown in the right group, and the group a file opened from the explorer or the chat goes into. */
   activeRight: "",
   focus: 0 as Group,
-  /** Git's changes and its graph, open to start. graphOpen stays closed: the knowledge graph is an artifact, not an editor tab. */
+  /** graphOpen stays closed: the knowledge graph is an artifact, not an editor tab. */
   graphOpen: false,
   graphAt: 0,
-  changesOpen: true,
-  gitGraphOpen: true,
-  /** The right column's width and the Git Graph's height in it, in pixels: both dragged by an edge. */
-  sideW: 260,
+  /** The Git Graph's height under Changes, in pixels, dragged by an edge. */
   gitGraphH: 240,
   /** The explorer: the folders open in its tree, the row last picked, and the folder a new file or folder goes in. */
   expanded: [] as string[],
   selected: "",
   into: "",
   /** The terminals open at once (one to start), the id of the one shown, the next id (an id is only a key:
-   *  a terminal is named by its place in the list), whether the panel is open, and its share of the pane's height. */
+   *  a terminal is named by its place in the list), and the bottom panel's share of its pane's height. Whether that
+   *  panel is open is the pane's (shared/pane.ts: dock), since the Graph of Thought is in it too. */
   terms: [blank(1)] as Term[],
   term: 1,
   nextTerm: 2,
-  termOpen: true,
   termH: 1 / 3,
   /** Folders to go Back and Forward to, the nearest last. */
   back: [] as string[],
@@ -89,24 +92,35 @@ export const patchTerm = (id: number, change: (t: Term) => Partial<Term>) =>
 
 /** Show the terminal panel (with one terminal in it, if none is open), with `line` typed in the terminal being used. */
 export function showTerminal(line?: string) {
-  if (ide.state.terms.length) ide.set({ termOpen: true });
+  if (ide.state.terms.length) openDock("terminal");
   else newTerminal();
   if (line !== undefined) patchTerm(ide.state.term, () => ({ line }));
 }
 
 export function newTerminal() {
   const { terms, nextTerm } = ide.state;
-  ide.set({ terms: [...terms, blank(nextTerm)], term: nextTerm, nextTerm: nextTerm + 1, termOpen: true });
+  ide.set({ terms: [...terms, blank(nextTerm)], term: nextTerm, nextTerm: nextTerm + 1 });
+  openDock("terminal");
 }
 
-/** Kill a terminal; the one next to it is shown. The last one going hides the panel. */
+/** Split the terminal in use: a new one beside it, in the same folder, shown side by side with it (Ctrl+Shift+5). */
+export function splitTerminal() {
+  const { terms, term, nextTerm } = ide.state;
+  const from = terms.find((t) => t.id === term);
+  if (!from) return newTerminal();
+  ide.set({ terms: splitInto(terms, term, blank(nextTerm, from.cwd)), term: nextTerm, nextTerm: nextTerm + 1 });
+  openDock("terminal");
+}
+
+/** Kill a terminal; the one next to it is shown. The last one going closes the bottom panel. */
 export function closeTerminal(id: number) {
   const { terms, term } = ide.state;
   const at = terms.findIndex((t) => t.id === id);
   if (at < 0) return;
   running.get(id)?.abort();
   const rest = terms.filter((t) => t.id !== id);
-  ide.set({ terms: rest, term: term === id ? (rest[Math.min(at, rest.length - 1)]?.id ?? 0) : term, termOpen: rest.length ? ide.state.termOpen : false });
+  ide.set({ terms: rest, term: term === id ? (rest[Math.min(at, rest.length - 1)]?.id ?? 0) : term });
+  if (!rest.length) closeDock();
 }
 
 const tidy = (path: string) => path.split("/").filter(Boolean).join("/");
@@ -166,7 +180,7 @@ export function showFile(at: string) {
 
 /** Show a folder in the Operating System. */
 export function openDir(dir: string) {
-  ide.set({ dir: tidy(dir), active: "" });
+  ide.set({ dir: tidy(dir), active: "", view: "files" });
   openPane("os");
 }
 

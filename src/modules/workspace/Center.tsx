@@ -75,7 +75,8 @@ export function Center({ away = false }: { away?: boolean }) {
 
   return (
     <div className="os-center">
-      <EditorGroup g={0} />
+      {/* As an Artifacts tab, its files are tabs of that strip: the group shows no strip of its own. */}
+      <EditorGroup g={0} bare={away} />
       {tabs.some((t) => t.in.includes(1)) ? <EditorGroup g={1} /> : null}
     </div>
   );
@@ -85,7 +86,7 @@ export function Center({ away = false }: { away?: boolean }) {
 let carried: string | null = null;
 
 /** One editor group: its tabs and the file it shows. Using it gives it the focus. Drag a tab sideways to move it. */
-function EditorGroup({ g }: { g: Group }) {
+function EditorGroup({ g, bare = false }: { g: Group; bare?: boolean }) {
   const all = useStore(ide, (s) => s.tabs);
   const active = useStore(ide, (s) => (g ? s.activeRight : s.active));
   const focused = useStore(ide, (s) => s.focus === g);
@@ -144,7 +145,7 @@ function EditorGroup({ g }: { g: Group }) {
       onDragOverCapture={guard}
       onDropCapture={guard}
     >
-      {tabs.length ? (
+      {!bare && tabs.length ? (
         <div
           className="tabs"
           role="tablist"

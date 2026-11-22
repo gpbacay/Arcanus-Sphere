@@ -13,7 +13,7 @@ const TOKENS = [
 
 /**
  * In every artifact, before its own code: `arcanus.call(name, ...args)` and `arcanus.on(topic, fn)`, the bridge's two
- * ends (bridge.ts). A web link pressed opens in a tab of your browser, unless the page handled the press itself. An
+ * ends (bridge.ts), and `arcanus.modules(name, paths)`, a library's ES modules linked as blob: URLs (modules.ts). A web link pressed opens in a tab of your browser, unless the page handled the press itself. An
  * error the page doesn't catch, thrown or rejected, is sent to its pane, which shows it: sealed, a page has no console.
  */
 const BRIDGE = `(()=>{let n=0;const waiting=new Map(),subs={};
@@ -21,7 +21,10 @@ addEventListener("message",(e)=>{if(e.source!==parent)return;const d=e.data||{};
 if(d.arcanus==="reply"){const p=waiting.get(d.id);waiting.delete(d.id);if(p)"error"in d?p[1](new Error(d.error)):p[0](d.result);}
 else(subs[d.arcanus]||[]).forEach((fn)=>fn(d));});
 window.arcanus={call:(name,...args)=>new Promise((ok,fail)=>{const id=++n;waiting.set(id,[ok,fail]);parent.postMessage({arcanus:"call",id,name,args},"*");}),
-on:(topic,fn)=>{(subs[topic]||=[]).push(fn);}};
+on:(topic,fn)=>{(subs[topic]||=[]).push(fn);},
+modules:async(name,paths)=>{const got=await arcanus.call("modules",name,paths),urls=[];
+for(const text of got.modules)urls.push(URL.createObjectURL(new Blob([text.replace(/@lib:([0-9]+)/g,(m,i)=>urls[i])],{type:"text/javascript"})));
+return Promise.all(got.entries.map((i)=>import(urls[i])));}};
 addEventListener("click",(e)=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented||!/^https?:/i.test(a.href))return;e.preventDefault();arcanus.call("open",a.href).catch(()=>{});});
 const fault=(error,line)=>parent.postMessage({arcanus:"error",error:String(error||"Something went wrong").slice(0,300),line},"*");
 addEventListener("error",(e)=>fault(e.message,e.lineno));

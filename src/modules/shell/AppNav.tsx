@@ -1,9 +1,10 @@
 "use client";
 
-import { FolderOpen, Info, MessageSquare, Settings, Shapes, User, X } from "lucide-react";
+import { FolderOpen, Info, MessageSquare, Power, Settings, Shapes, User, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { account, passwordError, saveAccount, signOut } from "@/modules/account";
-import { pane, sectionOf, togglePane, TOP_ACTIONS, type Page } from "@/shared/pane";
+import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
+import { power, setPower } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
 import { modelSize, MODELS, setModelSize, type ModelSize } from "@/modules/llm";
@@ -14,8 +15,8 @@ import { voice } from "@/modules/voice";
 type DialogName = "about" | "settings" | "account";
 
 /**
- * The top bar: the mark, then Arcanus's Artifacts (the Graph of Thought, the search engine, the world map, AR) and Operating System (side panes), then Account, About
- * and Settings (dialogs), and at the right end a slot (TOP_ACTIONS) the studio fills with the orb's tools.
+ * The slim bar on top: the mark, the three pages (the chat, the Artifacts with the open files, the Operating System),
+ * then Arcanus's power switch and the Account, About and Settings dialogs.
  */
 export function AppNav() {
   const [open, setOpen] = useState<DialogName | null>(null);
@@ -23,40 +24,52 @@ export function AppNav() {
   const shown = useStore(pane, (s) => (["chat", "artifacts", "os"] as Page[]).filter((p) => sectionOf(s, p)).join(" "));
   const isOpen = (page: Page) => shown.split(" ").includes(page);
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active"));
+  const on = useStore(power, (s) => s.on);
+  const changing = useStore(power, (s) => s.changing);
   return (
     <nav className="app-topbar" aria-label="Arcanus">
       <div className="app-nav-brand" title="Arcanus">
-        <Logo size={26} />
+        <Logo size={20} />
         <span className="app-topbar-title">Arcanus</span>
       </div>
       <button type="button" className="app-nav-btn" aria-label="Chat" title="Chat" aria-expanded={isOpen("chat")} onClick={() => togglePane("chat")}>
-        <MessageSquare size={17} aria-hidden />
+        <MessageSquare size={15} aria-hidden />
       </button>
       <button
         type="button"
         className="app-nav-btn"
         aria-label="Artifacts"
-        title="Artifacts: the Graph of Thought, the Graph Engine, the search engine, the world map and AR"
+        title="Artifacts: the sphere, the Graph of Thought, the Graph Engine, the search engine, the world map, AR and your open files"
         aria-expanded={isOpen("artifacts")}
         data-live={thinking || undefined}
         onClick={() => togglePane("artifacts")}
       >
-        <Shapes size={17} aria-hidden />
+        <Shapes size={15} aria-hidden />
       </button>
-      <button type="button" className="app-nav-btn" aria-label="Operating System" title="Operating System: files, editor, git and terminal" aria-expanded={isOpen("os")} onClick={() => togglePane("os")}>
-        <FolderOpen size={17} aria-hidden />
+      <button type="button" className="app-nav-btn" aria-label="Operating System" title="Operating System: files, version control, git graph, agents and terminal" aria-expanded={isOpen("os")} onClick={() => togglePane("os")}>
+        <FolderOpen size={15} aria-hidden />
       </button>
       <div className="app-nav-gap" />
+      <button
+        type="button"
+        className="app-nav-btn power-btn"
+        data-changing={changing || undefined}
+        aria-pressed={on}
+        aria-label={on ? "Turn Arcanus off" : "Turn Arcanus on"}
+        title={on ? "Turn Arcanus off" : "Turn Arcanus on"}
+        onClick={() => setPower(!on)}
+      >
+        <Power size={15} aria-hidden />
+      </button>
       <button type="button" className="app-nav-btn" aria-label="Account" title="Account" aria-expanded={open === "account"} aria-haspopup="dialog" onClick={() => setOpen("account")}>
-        <User size={17} aria-hidden />
+        <User size={15} aria-hidden />
       </button>
       <button type="button" className="app-nav-btn" aria-label="About" title="About" aria-expanded={open === "about"} aria-haspopup="dialog" onClick={() => setOpen("about")}>
-        <Info size={17} aria-hidden />
+        <Info size={15} aria-hidden />
       </button>
       <button type="button" className="app-nav-btn" aria-label="Settings" title="Settings" aria-expanded={open === "settings"} aria-haspopup="dialog" onClick={() => setOpen("settings")}>
-        <Settings size={17} aria-hidden />
+        <Settings size={15} aria-hidden />
       </button>
-      <div id={TOP_ACTIONS} className="app-topbar-actions" />
       {open === "about" ? <AboutDialog onClose={() => setOpen(null)} /> : null}
       {open === "settings" ? <SettingsDialog onClose={() => setOpen(null)} /> : null}
       {open === "account" ? <AccountDialog onClose={() => setOpen(null)} /> : null}
@@ -204,6 +217,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
       <p>Arcanus is a local assistant created by Gianne Bacay. It answers in this browser, speaks the reply, and the sphere moves with the voice.</p>
       <ul>
         <li>Hippocampus decides what a message needs.</li>
+        <li>The sphere is its body, and one of its artifacts: a page Arcanus can read, edit and run like the others.</li>
         <li>The Graph of Thought shows what Arcanus is thinking and doing, live. It is one of its artifacts, beside the Graph Engine, the search engine, the world map and AR.</li>
         <li>The Graph Engine is a sphere of your folders and files, the root at the center, with Arcanus&apos;s Graph of Thought turning on rings around it, reaching for the files it reads as it thinks.</li>
         <li>SmolLM2 writes the reply on this device.</li>

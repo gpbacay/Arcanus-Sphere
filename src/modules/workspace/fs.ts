@@ -618,7 +618,7 @@ export async function writeArtifactData(artifact: string, data: Record<string, u
 /** Forget what an artifact kept: when the artifact itself is deleted. */
 export const removeArtifactData = (artifact: string) => remove(dataPath(artifact)).catch(() => undefined);
 /** The artifacts Arcanus ships (public/artifacts/). Each is copied into .arcanus/artifacts, where it is yours to edit. */
-export const BUILT_IN_ARTIFACTS = ["graph-of-thought.html", "search-engine.html", "world-map.html"];
+export const BUILT_IN_ARTIFACTS = ["sphere.html", "graph-of-thought.html", "search-engine.html", "world-map.html"];
 /** `off`: turned off, kept as <name>.off, so it has no tab and a shipped one isn't copied back in. */
 export type Artifact = { name: string; path: string; text: string; off?: boolean };
 const OFF = ".off";

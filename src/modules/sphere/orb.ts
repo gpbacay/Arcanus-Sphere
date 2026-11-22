@@ -20,8 +20,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
  * - Speaking (`analyser`): swells roll across the shells and round the rings in waves that keep changing direction, the
  *   sections rising well past their idle beat, louder voice higher; the core jumps like a mouth.
  *
- * This file is the orb alone, with no renderer: the studio (SphereScene) and the AR view (ar.ts) each add `root`
- * to their own three.js scene and call `update(dt)` once per frame.
+ * This file is the orb alone, with no renderer, for the AR view (ar.ts), which adds `root` to its three.js scene and
+ * calls `update(dt)` once per frame. The sphere artifact (public/artifacts/sphere.html) has its own copy, Arcanus's to
+ * edit: a change to how the orb looks belongs in both.
  */
 export type Orb = {
   /** Add this to a scene. The studio and AR views wrap it in their own group to move, turn and resize the orb. */

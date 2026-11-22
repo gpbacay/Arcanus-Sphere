@@ -23,6 +23,7 @@ const eslintConfig = [
       "public/external/**",
       "public/ort/**",
       "public/maplibre/**",
+      "public/three/**",
       // Editor skills (impeccable), copied in per tool; not part of the app.
       ".claude/**",
       ".cursor/**",

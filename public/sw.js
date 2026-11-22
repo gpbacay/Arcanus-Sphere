@@ -12,7 +12,7 @@ const SHELL = ["/", "/geo/countries.json", "/geo/places.json", "/manifest.webman
 // ponytail: kept until the browser clears site data, never refreshed or capped. Expire them if the cache grows too big.
 const TILES = "map-tiles-v1";
 const isTile = (href) => ["tile.openstreetmap.org", "server.arcgisonline.com"].includes(new URL(href).hostname);
-const UNVERSIONED = new Set(["/orb.glb", "/artifacts/graph-of-thought.html", "/artifacts/search-engine.html", "/artifacts/world-map.html"]); // add a public file here when it is redrawn without changing its name
+const UNVERSIONED = new Set(["/orb.glb", "/artifacts/sphere.html", "/artifacts/graph-of-thought.html", "/artifacts/search-engine.html", "/artifacts/world-map.html"]); // add a public file here when it is redrawn without changing its name
 
 // /api/ is live (the browser relay): never cached. /models/ is kept by the model caches (above).
 const cacheable = (href) => {

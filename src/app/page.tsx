@@ -7,28 +7,29 @@ import { View, Waypoints } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Gate } from "@/modules/account";
-import { Artifacts, type ArtifactPage } from "@/modules/artifacts";
+import { Artifacts, Dock, type ArtifactPage } from "@/modules/artifacts";
 import { brainEngine } from "@/modules/brain";
-import { cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
+import { Agents, cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
 import { listen, listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
 import { mind } from "@/modules/mind";
 import { offlineReady } from "@/modules/offline";
-import { AppNav } from "@/modules/shell";
-import { ArLink, Sphere } from "@/modules/sphere";
+import { AppNav, StatusBar } from "@/modules/shell";
+import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
 import { EDITOR_PAGE, OperatingSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
-import { closeAllPanes, editorInArtifacts, pane } from "@/shared/pane";
+import { closeAllPanes, editorInArtifacts, pane, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
+import { showStage } from "@/shared/stage";
 import { bootInTurn, useStore } from "@/shared/store";
 
 // Speech waits until the mic is opened and stays on the CPU. The others start together.
 const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
 
-// The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the Graph of Thought, the search
-// engine, the world map). The Graph Engine and AR are app code: the graph is a WebGL scene of the open files, and
+// The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the sphere, the Graph of Thought,
+// the search engine, the world map). The Graph Engine and AR are app code: the graph is a WebGL scene of the open files, and
 // the camera can't work in a sealed frame. To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
 const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").then((m) => m.KnowledgeGraph), {
   ssr: false,
@@ -95,25 +96,27 @@ function Home() {
     };
   }, [on, hydrated]);
 
-  // Left: the Artifacts (the Graph of Thought, the search engine, the world map, AR). Center: the chat, over the orb. Right: the Operating System.
+  // The workbench: a slim bar on top, the chat as the left sidebar, the Artifacts and the open files in the center (the
+  // sphere first), the Operating System (files, version control, git graph, agents) on the right, a status bar below.
   return (
     <main className="app-shell">
-      <Stage />
+      <Body />
       <AppNav />
-      <Boundary fallback={null}>
-        {/* The editor is an Artifacts tab while the Operating System isn't drawing it, and it stays after that pane closes. */}
-        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} />
-        <OperatingSystem />
-      </Boundary>
       <Boundary fallback={<ChatFallback />}>
         <ChatPanel />
       </Boundary>
+      <Boundary fallback={null}>
+        {/* The editor's files are Artifacts tabs while the Operating System isn't drawing them, and stay after that pane closes. */}
+        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} />
+        <OperatingSystem agents={<Agents />} dock={<Dock />} />
+      </Boundary>
+      <StatusBar />
     </main>
   );
 }
 
-/** The sphere. Its own component, so voice updates re-render only this, never the chat. Replies live in the chat. */
-function Stage() {
+/** What the sphere artifact is told (sphere's `body`). Its own component, so voice updates re-render only this. */
+function Body() {
   const busy = useBusy();
   const analyser = useStore(voice.state, (s) => s.analyser);
   const speaking = useStore(voice.state, (s) => s.speaking);
@@ -121,12 +124,17 @@ function Stage() {
   const on = useStore(power, (s) => s.on);
   // A model loading, or the boot greeting being written: the same work as a reply, before there is any reply.
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active" && t.operation !== "speak"));
-  const state = !on ? "off" : speaking ? "speaking" : busy ? "thinking" : "idle";
-  return (
-    <div className="app-stage">
-      {/* Paradee's audio runs through this analyser, so the sphere moves with the voice. */}
-      {/* While a model works, the sphere draws fewer frames: the models get the machine. */}
-      <Sphere analyser={analyser} state={state === "off" ? "idle" : state} on={on} working={on && (busy || heard || thinking)} />
-    </div>
-  );
+  // Paradee's audio runs through this analyser, so the sphere moves with the voice. While a model works, the sphere
+  // draws fewer frames: the models get the machine.
+  useBody({ analyser, state: !on ? "idle" : speaking ? "speaking" : busy ? "thinking" : "idle", on, working: on && (busy || heard || thinking) });
+
+  // The greeting waits for Arcanus's body to be on screen: the sphere's first frame (Artifacts.tsx hears it). While the
+  // sphere isn't the tab shown there is no body to wait for. ponytail: 15 s, in case the sphere never draws.
+  const sphere = useStore(pane, (s) => !!shownAt(s, "artifacts") && (!s.artifact || s.artifact === "sphere.html"));
+  useEffect(() => {
+    if (!sphere) return showStage();
+    const late = setTimeout(showStage, 15_000);
+    return () => clearTimeout(late);
+  }, [sphere]);
+  return null;
 }

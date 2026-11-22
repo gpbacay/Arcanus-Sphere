@@ -14,10 +14,10 @@ assert.equal(s.left, "chat");
 assert.equal(s.center, "artifacts");
 assert.equal(s.right, "os");
 
-// Opening a page into the chat's section replaces the chat, the same as any other page.
-s = placed({ ...blank(), left: "chat", center: null }, "artifacts");
-assert.equal(s.left, "artifacts");
-assert.equal(s.center, null);
+// Opening a page into the chat's section replaces the chat, the same as any other page. The Artifacts' home is the center.
+s = placed({ ...blank(), left: null, center: "chat" }, "artifacts");
+assert.equal(s.left, null);
+assert.equal(s.center, "artifacts");
 assert.equal(s.right, "os");
 
 // Opening a file switches to the editor and remembers the artifact. Closing the Operating System keeps the editor tab.

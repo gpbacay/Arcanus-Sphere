@@ -1,0 +1,659 @@
+<!--
+  The sphere: Arcanus's body, a holographic orb of gold circuit traces standing in a 3D space grid. It is an artifact
+  like the others, so this page is Arcanus's own to read, edit and run: change a colour, a speed or the grid, save, and
+  the sphere is the new one. It runs sealed, so it is told everything through the bridge
+  (src/modules/artifacts/bridge.ts lists it all):
+    arcanus.on("orb", ({ state, on, boost, cap, level }) => …)
+        state  "idle" | "thinking" | "speaking"      on     Arcanus's power switch (it plays the boot-up and shutdown)
+        boost  0..1, how busy while it thinks         level  0..1, the voice's loudness while it speaks
+        cap    the frames a second the models leave it while one works, 0 for no limit. Drawing more slows the reply.
+    await arcanus.modules("three", [paths])   three.js (build/three.module.min.js) and its addons (examples/jsm/…)
+    await arcanus.call("fetch", "/orb.glb")   the orb's shape (made by scripts/export-orb.mjs)
+    parent.postMessage({ arcanus: "stage" }, "*")   the first frame is on screen: Arcanus speaks its greeting then
+  Drag to orbit, the wheel to come closer. The tools at the top left move, rotate or resize the orb with a gizmo.
+  An error in this page shows at the top of its pane. "Restore the original" in the pane's menu puts it back.
+-->
+<title>Sphere</title>
+<meta name="description" content="Arcanus's body: the orb that moves with its voice, in a 3D space grid. Drag to orbit.">
+<style>
+  html, body { overflow: hidden; background: var(--bg-root); }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  .tools { position: fixed; top: 10px; left: 10px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); background: rgba(4, 6, 10, 0.7); }
+  .tools[hidden] { display: none; }
+  .tools button { height: 26px; padding: 0 9px; border: 0; background: none; color: var(--text-muted); font: 600 11px/1 var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+  .tools button:hover { background: var(--surface-2); color: var(--text); }
+  .tools button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+  /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
+  .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(circle, #fff1c9 0 3%, rgba(255, 154, 46, 0.55) 10%, rgba(255, 154, 46, 0.12) 42%, transparent 70%);
+    opacity: 0.45; animation: breathe 4s ease-in-out infinite; transition: opacity 1.2s; }
+  .fallback[data-ready] { opacity: 1; }
+  .fallback[data-state="thinking"] { animation-duration: 1.4s; }
+  .fallback[data-state="speaking"] { animation-duration: 0.7s; }
+  .fallback[data-off] { opacity: 0.06; animation: none; }
+  .fallback[hidden] { display: none; }
+  @keyframes breathe { 50% { transform: scale(1.06); filter: brightness(1.3); } }
+  @media (prefers-reduced-motion: reduce) { .fallback { animation: none; } }
+</style>
+<div id="stage"></div>
+<div class="fallback" id="fallback" aria-hidden="true"></div>
+<div class="tools" id="tools" role="toolbar" aria-label="Edit the orb" hidden>
+  <button type="button" data-tool="view" aria-pressed="true" title="Drag to orbit the camera">Orbit</button>
+  <button type="button" data-tool="move" aria-pressed="false" title="Move the orb">Move</button>
+  <button type="button" data-tool="rotate" aria-pressed="false" title="Rotate the orb">Rotate</button>
+  <button type="button" data-tool="scale" aria-pressed="false" title="Resize the orb">Size</button>
+  <button type="button" data-tool="reset" title="Put the orb and the camera back">Reset</button>
+</div>
+<script type="module">
+  // What Arcanus tells the sphere. Listened for first: the first message comes as the page loads.
+  let body = { state: "idle", on: true, boost: 0, cap: 0, level: 0 };
+  const fallback = document.getElementById("fallback");
+  const showBody = () => {
+    fallback.dataset.state = body.state;
+    fallback.toggleAttribute("data-off", !body.on);
+  };
+  arcanus.on("orb", (data) => {
+    body = data;
+    showBody();
+  });
+  const stage = () => parent.postMessage({ arcanus: "stage" }, "*");
+
+  const canDraw = (() => {
+    try {
+      const canvas = document.createElement("canvas");
+      return Boolean(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+    } catch {
+      return false;
+    }
+  })();
+  if (!canDraw) {
+    // No WebGL: the stand-in is the sphere, so it is on screen now.
+    fallback.dataset.ready = "";
+    stage();
+    throw new Error("This browser can't draw WebGL, so the sphere is its stand-in.");
+  }
+
+  const [THREE, { OrbitControls }, { TransformControls }, { GLTFLoader }, { EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] =
+    await arcanus.modules("three", [
+      "build/three.module.min.js",
+      "examples/jsm/controls/OrbitControls.js",
+      "examples/jsm/controls/TransformControls.js",
+      "examples/jsm/loaders/GLTFLoader.js",
+      "examples/jsm/postprocessing/EffectComposer.js",
+      "examples/jsm/postprocessing/RenderPass.js",
+      "examples/jsm/postprocessing/UnrealBloomPass.js",
+      "examples/jsm/postprocessing/OutputPass.js",
+    ]);
+
+  // ---------------------------------------------------------------- the orb
+  // Each shell is a layer of separate thick sections, and every ring a solid bar cut into slices. Idle, the core and
+  // shells beat like a resting heart and the rings tick like clockwork, blinking now and then; thinking (boost) turns
+  // the parts faster; speaking (level) rolls swells across the shells and round the rings, the core jumping like a mouth.
+  // The shape is orb.glb; these shaders and the mover loop are what make it Arcanus.
+  /** Bloom the studio composites over the orb. AR uses the same numbers so the two views stay one look. */
+  // Kept low and tight with a high threshold: only pads and pulses bloom, so the traces stay crisp instead of a haze.
+  const ORB_BLOOM = { strength: 0.28, radius: 0.15, threshold: 0.25 };
+  const GOLD = new THREE.Color("#ff9a2e");
+  const HOT = new THREE.Color("#fff1c9");
+  const rand = (a, b) => a + Math.random() * (b - a);
+  // ------------------------------------------------------------------ shaders
+  // Everything that depends only on a trace's seed (twinkle, where its pulse is, whether and where it fires) is worked out
+  // once per vertex here, not once per pixel. Both ends of a segment share a seed, so the values interpolate unchanged.
+  const LINE_VERTEX = /* glsl */ `
+    uniform float uTime;
+    uniform float uPhase;
+    uniform float uTalk;
+    uniform float uBoost;
+    uniform float uLift;
+    uniform vec2 uReach; // the furthest a shell section (x) or ring slice (y) ever moves, as a share of its distance
+    uniform vec4 uBeat; // xyz: the side the shell sections lift toward, w: how strong the heartbeat is (0 when busy)
+    uniform float uBeatAge; // seconds since the last heartbeat began at the very centre
+    uniform float uWave; // seconds the heartbeat takes to travel one unit out from the centre
+    uniform float uScatter; // 0: one side of a shell rises and the other sinks; 1: scattered sections rise, others sink
+    uniform float uBeatSeed;
+    uniform float uBlink; // the outer rings' blink, 0..1
+    uniform float uBlinkSeed;
+    attribute float along;
+    attribute float seed;
+    #ifdef PANELS
+    attribute vec4 panel; // the shell section or ring slice this vertex belongs to: the way it moves, and a seed
+    #endif
+    varying float vAlong;
+    varying float vTwinkle;
+    varying float vHead;
+    varying float vTip;
+    varying float vFire;
+    varying float vRaise;
+    float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+    // Smooth random in [-1, 1]: a new level every whole step of x, eased into from the last one.
+    float wander(float x, float id) {
+    float i = floor(x);
+    return mix(hash(i + id), hash(i + 1.0 + id), smoothstep(0.0, 1.0, x - i)) * 2.0 - 1.0;
+    }
+    // A pulse over 0..1: a quick rise, then a slower fall; 0 outside. Matches bump() in orb.ts.
+    float bump(float x) { return x < 0.3 ? smoothstep(0.0, 0.3, x) : 1.0 - smoothstep(0.3, 1.0, x); }
+    // Lub-dub, \`age\` seconds after the beat reached this point. Matches heartAt() in orb.ts.
+    float heart(float age) { return bump(age / 0.22) + 0.6 * bump((age - 0.28) / 0.2); }
+    void main() {
+    vec3 p = position;
+    vRaise = 0.0;
+    #ifdef PANELS
+    // Every shell section and ring slice rises and sinks on its own, each at its own pace. Thinking: a restless wander.
+    // Talking: quick, uneven jumps, as if it were speaking. Idle, the shells and core beat like a heart (a slow breath
+    // between beats), while the outer rings blink like eyes.
+    float kind = floor(panel.w); // 0: shell section, 1: outer ring slice, 2: core ring slice
+    float id = panel.w * 97.0;
+    float beats = kind == 1.0 ? 0.0 : 1.0;
+    float breathe = sin(uTime * (0.35 + hash(id) * 1.1) + hash(id + 1.0) * 6.28) * beats;
+    float think = wander(uTime * (1.2 + hash(id + 2.0) * 2.0), id + 3.0);
+    float speak = wander(uTime * (4.0 + hash(id + 4.0) * 10.0), id + 5.0);
+    // A heartbeat: on each pulse some sections spring up while others drop. Core ring slices pick at random, so the
+    // ring ripples around its circle.
+    float side = clamp(dot(panel.xyz, uBeat.xyz) * 2.0, -1.0, 1.0);
+    float pick = hash(id + uBeatSeed);
+    float scattered = pick > 0.66 ? 1.0 : (pick < 0.33 ? -1.0 : 0.0);
+    // The beat travels out from the centre like a wave: the further out, the later it arrives, and within a shell it
+    // reaches the sections on the beat's side first, each a touch early or late.
+    float arrive = length(position) * uWave + (0.5 - 0.5 * dot(panel.xyz, uBeat.xyz)) * 0.1 + hash(id + 6.0) * 0.05;
+    float beat = (kind == 0.0 ? mix(side, scattered, uScatter) : scattered) * heart(uBeatAge - arrive) * uBeat.w * beats;
+    // A blink: every slice of an outer ring snaps up or down and back, quick as an eyelid.
+    float blink = (hash(id + uBlinkSeed) > 0.5 ? 1.0 : -1.0) * uBlink * (1.0 - beats);
+    // Talking: swells roll across each shell and round each ring like waves, in directions that keep wandering, every
+    // section a touch early or late, so it never repeats. It leans outward, so the orb visibly grows with the voice.
+    vec3 n = kind == 0.0 ? panel.xyz : normalize(vec3(position.x, 0.0, position.z) + 0.0001); // where round the ring
+    vec3 d1 = normalize(vec3(wander(uTime * 1.3, 11.0), wander(uTime * 1.3, 23.0), wander(uTime * 1.3, 37.0)) + 0.0001);
+    vec3 d2 = normalize(vec3(wander(uTime * 0.9, 41.0), wander(uTime * 0.9, 53.0), wander(uTime * 0.9, 67.0)) + 0.0001);
+    float wave = 0.6 * sin(dot(n, d1) * 4.0 - uTime * 18.0 + hash(id + 7.0) * 1.2)
+           + 0.4 * sin(dot(n, d2) * 2.5 - uTime * 11.0 + hash(id + 8.0) * 1.2);
+    float talking = 0.3 + 0.7 * wave + 0.3 * speak;
+    // The idle moves keep their old size: the reach was raised (export-orb.mjs) only to give talking more room.
+    float idle = kind == 0.0 ? 0.05 / uReach.x : 0.1 / uReach.y;
+    float raw = (breathe * 0.2 + think * 0.35 * uBoost + beat * 0.6 + blink * 0.8) * idle + talking * uTalk;
+    // Held to the reach the orb was laid out for, so a lifted section or slice never touches its neighbour.
+    vRaise = clamp(raw, -1.0, 1.0) * (kind == 0.0 ? uReach.x : uReach.y) * uLift;
+    p += panel.xyz * vRaise * length(position);
+    #endif
+    vAlong = along;
+    vTwinkle = 0.65 + 0.35 * sin(uTime * (1.0 + seed * 2.5) + seed * 50.0);
+    // A pulse of light runs down each trace, each at its own pace.
+    vHead = fract(uPhase * (0.6 + seed * 0.8) + seed * 7.0);
+    // On top of that glow, neurons: now and then, at random, a trace fires. A sharp spike of light runs down it and
+    // dies out, then it is quiet again until its next turn. Talking and thinking (uPhase) fire them faster.
+    float cycle = (uTime * 0.3 + uPhase * 1.5) * (0.6 + seed * 0.8) + seed * 31.0;
+    float fires = step(0.86, hash(floor(cycle) + seed * 57.0)); // about one turn in seven
+    float t = fract(cycle) / 0.3; // the spike runs down the trace in the first part of the turn
+    vTip = t * 1.25 - 0.1;
+    vFire = fires * step(t, 1.0) * (1.0 - smoothstep(0.6, 1.0, t));
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }
+  `;
+  const LINE_FRAGMENT = /* glsl */ `
+    uniform vec3 uColor;
+    uniform vec3 uHot;
+    uniform float uFlow;
+    uniform float uBase;
+    uniform float uPower;
+    varying float vAlong;
+    varying float vTwinkle;
+    varying float vHead;
+    varying float vTip;
+    varying float vFire;
+    varying float vRaise;
+    void main() {
+    float pulse = smoothstep(0.15, 0.0, abs(vAlong - vHead)) * uFlow;
+    float spike = 0.0;
+    if (vFire > 0.0) {
+      float behind = vTip - vAlong;
+      spike = (behind >= 0.0 ? exp(-behind * 14.0) : exp(behind * 45.0)) * vFire;
+    }
+    // Thousands of lines overlap, so brightness is only ever this line's own base, scaled.
+    // A raised shell section catches more light, a sunken one less.
+    float glow = uBase * (vTwinkle + pulse * 4.0 + spike * 5.0) * uPower * (1.0 + vRaise * 6.0);
+    vec3 color = mix(uColor, uHot, clamp(pulse * 0.6 + spike, 0.0, 1.0));
+    gl_FragColor = vec4(color * glow, 1.0);
+    }
+  `;
+  // A shaded sphere for the core: brightest face-on, deeper gold toward the rim, so it reads as a ball, not a disc.
+  const CORE_VERTEX = /* glsl */ `
+    varying vec3 vNormal;
+    void main() {
+    vNormal = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+  const CORE_FRAGMENT = /* glsl */ `
+    uniform vec3 uColor;
+    uniform vec3 uHot;
+    uniform float uGlow;
+    varying vec3 vNormal;
+    void main() {
+    float f = pow(clamp(vNormal.z, 0.0, 1.0), 1.4);
+    gl_FragColor = vec4(mix(uColor, uHot, f) * (0.5 + 0.9 * f) * uGlow, 1.0);
+    }
+  `;
+  const twitch = () => ({ target: 0, value: 0, next: 0 });
+  const tick = (w, t, snap) => {
+    if (t >= w.next) {
+      w.target = rand(-1, 1);
+      w.next = t + rand(0.03, 0.09);
+    }
+    return (w.value += (w.target - w.value) * snap);
+  };
+  // Full jitter at the core, fading with distance to 12% at the outermost rings (radius ~1.45).
+  // ponytail: linear falloff; tune the 1.5 / 1.3 if the shells read too still or too busy.
+  const jitterAt = (radius) => Math.min(1, Math.max(0.12, (1.5 - radius) / 1.3));
+  const mover = (obj, { kind, radius, spin, size, axes = [1, 1, 1], shrink = 0.5, grow = 1.5 }) => ({
+    obj,
+    kind,
+    shrink,
+    grow,
+    spin,
+    axes,
+    drift: [rand(0.05, 0.35), rand(0.05, 0.35), rand(0.05, 0.35)],
+    phase: [rand(0, 6.3), rand(0, 6.3), rand(0, 6.3)],
+    bias: [rand(-0.7, 0.7), rand(-0.7, 0.7), rand(-0.7, 0.7)],
+    size,
+    jitter: jitterAt(radius),
+    delay: Math.min(1, radius / 1.45) * 0.5,
+    radius,
+    twitch: twitch(),
+    period: rand(0.3, 1.1),
+    nextTick: 0,
+    ready: false,
+    want: [0, 0, 0],
+    held: [0, 0, 0],
+    shown: [0, 0, 0],
+    act: "turn",
+    actStart: 0,
+    actLen: 0,
+  });
+  const ACTS = ["turn", "grow", "shrink"];
+  const BEAT = 60 / 55; // seconds between heartbeats: a calm resting pulse, about 55 a minute
+  // Seconds a heartbeat takes to travel one unit out from the centre: the eye beats first, then the core, then each shell
+  // in turn. Keep WAVE * 1.05 + 0.15 (the outer shell's latest start) + 0.48 (one lub-dub) under BEAT * 0.92.
+  const WAVE = 0.3;
+  const BOOT = 1.0; // seconds from dark to fully on
+  const SHUT = 0.7; // seconds from fully on to dark
+  const smooth = (x) => {
+    const t = Math.min(1, Math.max(0, x));
+    return t * t * (3 - 2 * t);
+  };
+  /**
+   * A size change `dev` (0 is as baked) squeezed softly into [shrink - 1, grow - 1]: small changes pass as they are,
+   * big ones flatten out before the part would reach its neighbour.
+   */
+  const within = (dev, shrink, grow) => {
+    const room = dev > 0 ? grow - 1 : 1 - shrink;
+    return room > 0 ? room * Math.tanh(dev / room) : 0;
+  };
+  /** The shape of a pulse over `len` seconds from `start`: a quick rise to 1, then a slower fall back to 0. */
+  const bump = (t, start, len) => {
+    const x = len ? (t - start) / len : 1;
+    if (x <= 0 || x >= 1)
+      return 0;
+    return x < 0.3 ? smooth(x / 0.3) : 1 - smooth((x - 0.3) / 0.7);
+  };
+  const disposeDraw = (object) => {
+    if (object instanceof THREE.LineSegments || object instanceof THREE.Mesh) {
+      object.geometry.dispose();
+      object.material.dispose();
+    }
+  };
+  /** The file stores the shells, rings, and core. These shaders and the mover loop are what make it Arcanus. */
+  async function loadOrb(bytes, { level: levelIn = () => 0, boost: boostIn = () => 0, on = () => true } = {}) {
+    const gltf = await new GLTFLoader().parseAsync(bytes, "");
+    // Shared uniforms: every material reads the same objects, so one write per frame drives them all.
+    const shared = {
+      uColor: { value: GOLD },
+      uHot: { value: HOT },
+      uTime: { value: 0 },
+      uPhase: { value: 0 },
+      uFlow: { value: 0.35 },
+      uPower: { value: 0 },
+      uTalk: { value: 0 },
+      uBoost: { value: 0 },
+      uLift: { value: 1 },
+      uReach: { value: new THREE.Vector2() },
+      uBeat: { value: new THREE.Vector4() },
+      uBeatAge: { value: 10 },
+      uWave: { value: WAVE },
+      uScatter: { value: 0 },
+      uBeatSeed: { value: 0 },
+      uBlink: { value: 0 },
+      uBlinkSeed: { value: 0 },
+    };
+    const reach = gltf.scene.userData.reach;
+    if (!reach)
+      throw new Error("orb.glb has no reach: re-run npm run orb");
+    shared.uReach.value.set(reach.shell, reach.ring);
+    // Heartbeat (the core and shells): lub-dub, like a resting heart. Blinks (the outer rings): every few seconds at
+    // random, now and then twice in a row, like eyes.
+    let nextBeat = 1;
+    let beatAt = -10;
+    let nextBlink = rand(2, 4);
+    let blinkAt = -10;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = reduced ? 0.25 : 1;
+    shared.uLift.value = motion;
+    const ease = (from, to, attack, release) => from + (to - from) * (to > from ? attack : release);
+    let talk = 0;
+    let boost = 0;
+    let flick = 1; // lightbulb: held for a few tens of ms, then re-rolled
+    let nextFlick = 0;
+    let power = 0; // 0 is dark, 1 is fully on; it moves toward the switch at BOOT / SHUT speed
+    const coreTwitch = twitch();
+    const movers = [];
+    const coreGlow = { value: 1 };
+    gltf.scene.traverse((obj) => {
+      const data = obj.userData;
+      if (data.part)
+        movers.push(mover(obj, data));
+      if (obj instanceof THREE.LineSegments) {
+        const along = obj.geometry.getAttribute("_along");
+        const seed = obj.geometry.getAttribute("_seed");
+        const panel = obj.geometry.getAttribute("_panel");
+        if (along)
+          obj.geometry.setAttribute("along", along);
+        if (seed)
+          obj.geometry.setAttribute("seed", seed);
+        if (panel)
+          obj.geometry.setAttribute("panel", panel);
+        // Raised sections reach past the baked bounds.
+        if (panel)
+          obj.frustumCulled = false;
+        obj.material.dispose();
+        obj.material = new THREE.ShaderMaterial({
+          defines: panel ? { PANELS: "" } : {},
+          // ponytail: one global dimmer for the denser sliced shells; tune 0.8 (or the baked bases) if it reads too dark.
+          uniforms: { ...shared, uBase: { value: (data.base ?? 0.13) * 0.8 } },
+          vertexShader: LINE_VERTEX,
+          fragmentShader: LINE_FRAGMENT,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+      }
+      if (obj.name === "core-eye" && obj instanceof THREE.Mesh) {
+        obj.material.dispose();
+        obj.material = new THREE.ShaderMaterial({
+          uniforms: { ...shared, uGlow: coreGlow },
+          vertexShader: CORE_VERTEX,
+          fragmentShader: CORE_FRAGMENT,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+      }
+    });
+    const core = gltf.scene.getObjectByName("core");
+    const mouth = gltf.scene.getObjectByName("core-eye");
+    if (!core || !mouth || movers.length === 0)
+      throw new Error("orb.glb is missing the orb parts");
+    const { shrink: mouthShrink = 0.5, grow: mouthGrow = 1.25 } = mouth.userData;
+    const update = (dt) => {
+      // Power: ramp toward the switch. Fully dark costs nothing: nothing is drawn or moved.
+      const goal = on() ? 1 : 0;
+      power = goal > power ? Math.min(goal, power + dt / BOOT) : Math.max(goal, power - dt / SHUT);
+      gltf.scene.visible = power > 0;
+      if (power === 0)
+        return;
+      // Lightbulb: while the power is changing the light stutters on and off, more often on the nearer it is to full.
+      // The same dice run both ways, so it sputters into life and sputters out.
+      if (power < 1 && shared.uTime.value >= nextFlick) {
+        nextFlick = shared.uTime.value + rand(0.025, 0.07);
+        flick = Math.random() < smooth((power - 0.1) / 0.8) ? 1 : 0.12;
+      }
+      else if (power === 1)
+        flick = 1;
+      shared.uPower.value = smooth(power / 0.6) * flick;
+      // While changing, everything whirls: fastest halfway through, calm at both ends.
+      const whirl = 1 + 24 * power * (1 - power);
+      const t = (shared.uTime.value += dt);
+      // Voice: the overall level over the speech range says whether Arcanus is talking.
+      const level = levelIn();
+      talk = ease(talk, Math.min(1, Math.max(0, (level - 0.1) * 2.5)), 0.7, 0.3);
+      boost = ease(boost, boostIn(), 0.05, 0.05);
+      const busy = Math.max(talk, boost);
+      shared.uFlow.value = 0.35 + 0.15 * busy;
+      shared.uPhase.value += dt * (0.15 + boost * 0.3 + talk * 0.8);
+      shared.uTalk.value = talk;
+      shared.uBoost.value = boost;
+      // Both idle rhythms fade out while Arcanus thinks or talks.
+      const calm = (1 - smooth(busy / 0.3)) * power;
+      if (t >= nextBeat) {
+        // A new beat: a fresh pick of which sections and slices rise and which drop.
+        beatAt = t;
+        nextBeat = t + BEAT * rand(0.92, 1.08);
+        const axis = new THREE.Vector3().randomDirection();
+        shared.uBeat.value.set(axis.x, axis.y, axis.z, 0);
+        shared.uScatter.value = Math.random() < 0.5 ? 1 : 0;
+        shared.uBeatSeed.value = rand(0, 100);
+      }
+      // Lub-dub: a strong pulse, then a softer one right after, reaching each part `delay` seconds after the centre.
+      const heartAt = (delay) => (bump(t, beatAt + delay, 0.22) + 0.6 * bump(t, beatAt + delay + 0.28, 0.2)) * calm;
+      const pulse = heartAt(0); // the eye, at the very centre, beats first
+      shared.uBeat.value.w = calm;
+      shared.uBeatAge.value = t - beatAt;
+      if (t >= nextBlink) {
+        blinkAt = t;
+        nextBlink = t + (Math.random() < 0.2 ? 0.4 : rand(2.5, 7)); // now and then a double blink
+        shared.uBlinkSeed.value = rand(0, 100);
+        // Now and then a blink also sets a ring or two off on a gesture.
+        if (busy < 0.15 && power === 1 && Math.random() < 0.5) {
+          const rings = movers.filter((m) => m.kind === "ring");
+          for (let n = Math.floor(rand(1, 3)); n > 0; n--) {
+            const m = rings[Math.floor(Math.random() * rings.length)];
+            m.act = ACTS[Math.floor(Math.random() * ACTS.length)];
+            m.actStart = t;
+            m.actLen = rand(0.5, 1.2);
+          }
+        }
+      }
+      shared.uBlink.value = bump(t, blinkAt, 0.25) * calm;
+      // Each part: its own drifting turn and a twitching size. Talking never speeds the turn up: the parts only swell
+      // and shrink with the voice, like a mouth. Thinking flutters a little and slowly: the twitch is smoothed harder for it.
+      const pace = (1 + boost * 2.5) * whirl * motion * dt;
+      // Talking mostly moves the sections in waves (the shader), so whole parts only twitch a little, not all at once.
+      const flutter = Math.max(talk * 0.4, boost * 0.35) * motion;
+      const snap = 1 - Math.exp(-dt * (boost > talk ? 12 : 45));
+      const tickSnap = 1 - Math.exp(-dt * 30);
+      for (const m of movers) {
+        const { rotation } = m.obj;
+        // Far parts also follow their turn more softly, which smooths what shake is left.
+        const easeSnap = 1 - Math.exp(-dt * (busy > 0.15 ? 10 + 30 * m.jitter : 10));
+        if (!m.ready) {
+          m.want = [rotation.x, rotation.y, rotation.z];
+          m.held = [...m.want];
+          m.shown = [...m.want];
+          m.ready = true;
+        }
+        // A gesture, if this part is in one: swing back the other way (fast), or swell, or shrink.
+        const act = bump(t, m.actStart, m.actLen) * motion;
+        const turn = m.act === "turn" ? 1 - 6 * act : 1;
+        const swell = m.act === "grow" ? 1 + 0.15 * act : m.act === "shrink" ? 1 - 0.15 * act : 1;
+        // Each part keeps turning smoothly in `want`; it is drawn from there, or stepped in clockwork fashion.
+        for (let i = 0; i < 3; i++) {
+          m.want[i] += turn * pace * m.spin * m.axes[i] * (Math.sin(t * m.drift[i] + m.phase[i]) + m.bias[i]);
+        }
+        const clockwork = m.kind === "ring" && busy < 0.15 && motion === 1 && act === 0;
+        if (clockwork && t >= m.nextTick) {
+          m.nextTick = t + m.period * rand(0.85, 1.15);
+          // A tick: catch up with the smooth turn in one quick step, with a small mechanical shiver.
+          for (let i = 0; i < 3; i++)
+            m.held[i] = m.want[i] + (Math.random() - 0.5) * 0.015 * m.axes[i];
+        }
+        const k = clockwork ? tickSnap : easeSnap;
+        for (let i = 0; i < 3; i++)
+          m.shown[i] += ((clockwork ? m.held[i] : m.want[i]) - m.shown[i]) * k;
+        rotation.set(m.shown[0], m.shown[1], m.shown[2]);
+        // Each part grows out of the core as the power comes up, and falls back into it as it goes down.
+        const grown = Math.max(0.001, smooth((power - m.delay) / 0.5));
+        // The core and shells swell a touch on each heartbeat; the rings don't beat.
+        const heart = m.kind === "shell" || m.kind === "core" ? 1 + 0.03 * heartAt(m.radius * WAVE) * motion : 1;
+        // While talking the far rings and shells swell too, not just the parts near the core.
+        const reach = m.jitter + (1 - m.jitter) * talk * 0.6;
+        const size = (1 + flutter * m.size * reach * tick(m.twitch, t, snap)) * swell * heart;
+        m.obj.scale.setScalar((1 + within(size - 1, m.shrink, m.grow)) * grown);
+      }
+      // The core is the mouth: while talking its size twitches between small and large in quick jumps, and it glows a
+      // little brighter when large.
+      const jump = tick(coreTwitch, t, snap);
+      // The core is first to light and last to go out, and it flickers with the rest.
+      const lit = smooth(power / 0.3);
+      // Only the eye itself jumps, inside the cage, so it never breaks through it.
+      mouth.scale.setScalar(1 + within(((talk * 0.7 + boost * 0.12) * jump + 0.12 * pulse) * motion, mouthShrink, mouthGrow));
+      core.scale.setScalar(0.3 + 0.7 * lit);
+      coreGlow.value = (1 + 0.25 * talk * (0.5 + 0.5 * jump) + 0.35 * pulse) * lit * flick;
+    };
+    return { root: gltf.scene, update, dispose: () => gltf.scene.traverse(disposeDraw) };
+  }
+
+  // ---------------------------------------------------------------- the studio
+  // The orb standing in a 3D space grid. Drag to orbit the camera, the wheel or a pinch to zoom, and a tool to move,
+  // rotate or resize the orb with a gizmo.
+  const GRID_Y = -1.75; // just under the outermost ring
+  const SCALE_RANGE = [0.3, 3];
+  const homeFor = (width) => (width <= 720 ? new THREE.Vector3(0, 0.15, 5.8) : new THREE.Vector3(0, 2.4, 4.2));
+  const MODES = { move: "translate", rotate: "rotate", scale: "scale" };
+
+  // One big quad that follows the camera, the lines drawn in its shader: 1 m cells, a stronger line every 5 m, fading
+  // out with distance. Unlike a mesh of long line segments it can't be clipped away at the camera.
+  const grid = new THREE.Mesh(
+    new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color("#6fe0ff") } },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        void main() {
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vWorld = world.xyz;
+          gl_Position = projectionMatrix * viewMatrix * world;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        varying vec3 vWorld;
+        float lines(vec2 p) {
+          vec2 g = abs(fract(p - 0.5) - 0.5) / fwidth(p);
+          return 1.0 - min(min(g.x, g.y), 1.0);
+        }
+        void main() {
+          float fade = 1.0 - smoothstep(6.0, 30.0, distance(vWorld.xz, cameraPosition.xz));
+          float a = (lines(vWorld.xz) * 0.22 + lines(vWorld.xz / 5.0) * 0.35) * fade;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  grid.position.y = GRID_Y;
+  grid.frustumCulled = false;
+
+  const mount = document.getElementById("stage");
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(1, 1, false);
+  renderer.setClearColor(0x000000, 1);
+  mount.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.add(grid);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  camera.position.copy(homeFor(innerWidth));
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.05;
+  controls.enablePan = false;
+  controls.minDistance = 2.2;
+  controls.maxDistance = 9;
+  controls.maxPolarAngle = 1.7; // never dip under the grid
+
+  // The orb moves inside its own parts; this rig is what the gizmo moves, turns and resizes as a whole.
+  const rig = new THREE.Group();
+  scene.add(rig);
+  const gizmo = new TransformControls(camera, renderer.domElement);
+  gizmo.setSize(0.8);
+  gizmo.attach(rig);
+  const helper = gizmo.getHelper();
+  scene.add(helper);
+  let dragStartScale = 1;
+  gizmo.addEventListener("dragging-changed", (event) => {
+    controls.enabled = !event.value;
+    dragStartScale = rig.scale.x;
+  });
+  // Resizing is uniform: the orb never stretches. Of the three axes, take the one the drag actually moved.
+  gizmo.addEventListener("objectChange", () => {
+    if (gizmo.mode !== "scale") return;
+    const { x, y, z } = rig.scale;
+    const moved = [x, y, z].reduce((a, b) => (Math.abs(Math.log(b / dragStartScale)) > Math.abs(Math.log(a / dragStartScale)) ? b : a));
+    rig.scale.setScalar(Math.min(SCALE_RANGE[1], Math.max(SCALE_RANGE[0], moved)));
+  });
+
+  const tools = document.getElementById("tools");
+  const useTool = (tool) => {
+    gizmo.enabled = tool !== "view";
+    helper.visible = tool !== "view";
+    if (tool !== "view") gizmo.setMode(MODES[tool]);
+    for (const button of tools.querySelectorAll("[aria-pressed]")) button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+  };
+  tools.addEventListener("click", (event) => {
+    const tool = event.target.closest("button")?.dataset.tool;
+    if (!tool) return;
+    if (tool !== "reset") return useTool(tool);
+    rig.position.set(0, 0, 0);
+    rig.rotation.set(0, 0, 0);
+    rig.scale.setScalar(1);
+    camera.position.copy(homeFor(innerWidth));
+    controls.target.set(0, 0, 0);
+    useTool("view");
+  });
+  useTool("view");
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), ORB_BLOOM.strength, ORB_BLOOM.radius, ORB_BLOOM.threshold));
+  composer.addPass(new OutputPass());
+
+  const fit = () => {
+    const w = innerWidth;
+    const h = innerHeight;
+    if (w < 2 || h < 2) return;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+  };
+  fit();
+  new ResizeObserver(fit).observe(document.documentElement);
+
+  const orb = await loadOrb(await arcanus.call("fetch", "/orb.glb"), { level: () => body.level, boost: () => body.boost, on: () => body.on });
+  rig.add(orb.root);
+  fallback.hidden = true;
+  tools.hidden = false;
+
+  // While a model works the sphere draws only `cap` frames a second: drawing and the models share one machine, and a
+  // sphere at full rate leaves the reply a fraction of its speed (src/modules/sphere/pace.ts has the measurements).
+  const clock = new THREE.Clock();
+  let last = 0;
+  let drawn = false;
+  const render = (now = 0) => {
+    requestAnimationFrame(render);
+    if (body.cap > 0 && now - last < 1000 / body.cap - 2) return; // 2 ms: a frame a hair early still counts
+    last = now;
+    controls.update();
+    grid.position.x = camera.position.x;
+    grid.position.z = camera.position.z;
+    orb.update(Math.min(clock.getDelta(), 0.1)); // 0.1 s: a held frame is ~0.08 s, and the orb must not slow down for it
+    composer.render();
+    // The next frame starts once this one is presented, which is when it can be seen: the greeting waits for that.
+    if (!drawn) {
+      drawn = true;
+      requestAnimationFrame(stage);
+    }
+  };
+  clock.getDelta();
+  render();
+</script>

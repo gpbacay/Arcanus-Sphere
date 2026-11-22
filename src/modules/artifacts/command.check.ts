@@ -27,6 +27,8 @@ const cases: [string, unknown][] = [
   ["open the knowledge graph", { kind: "open", name: "knowledge graph" }],
   ["open the graph engine", { kind: "open", name: "graph engine" }],
   ["rename the clock artifact to Big Clock", { kind: "rename", name: "clock", to: "Big Clock" }],
+  ["edit the sphere", { kind: "edit", name: "sphere" }],
+  ["open the 3D viewer", { kind: "open", name: "3D viewer" }],
 ];
 for (const [text, want] of cases) assert.deepEqual(artifactCommand(text), want, text);
 
@@ -46,4 +48,5 @@ assert.equal(matchArtifact("pomodoro timer", items)?.name, "pomodoro-timer.html"
 assert.equal(matchArtifact("Pomodoro", items)?.name, "pomodoro-timer.html");
 assert.equal(matchArtifact("pomodoro-timer.html", items)?.name, "pomodoro-timer.html");
 assert.equal(matchArtifact("clock", items), undefined);
+assert.equal(matchArtifact("orb", [...items, { name: "sphere.html", title: "Sphere" }])?.name, "sphere.html");
 console.log("artifact command ok");
