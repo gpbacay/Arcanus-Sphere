@@ -8,7 +8,7 @@
 import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, Network, Orbit, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
-import { dockInArtifacts, DOCKED, pane, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
+import { AR_ENGINE, dockInArtifacts, DOCKED, pane, showAr, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -36,12 +36,14 @@ const fileTab = (file: Artifact): Tab => ({
 });
 
 /** The Artifacts, in whichever section they were put. Rendered only while open, so a closed pane costs nothing. */
-export function Artifacts({ pages }: { pages: ArtifactPage[] }) {
+/** `ar`: View in AR, drawn beside the AR Engine when it asks (its camera and QR code can't work sealed). */
+export function Artifacts({ pages, ar }: { pages: ArtifactPage[]; ar?: ReactNode }) {
   const { home, at, wide, front } = usePlace("artifacts");
-  return home ? <ArtifactsPane pages={pages} at={at} wide={wide} front={front} /> : null;
+  return home ? <ArtifactsPane pages={pages} ar={ar} at={at} wide={wide} front={front} /> : null;
 }
 
-function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: Section | null; wide: boolean; front: boolean }) {
+function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; ar?: ReactNode; at: Section | null; wide: boolean; front: boolean }) {
+  const arOpen = useStore(pane, (s) => s.arOpen);
   const chosen = useStore(pane, (s) => s.artifact);
   const back = useStore(pane, (s) => s.artifactBack);
   // An artifact's page saved, added or deleted: the tabs are read again. Not for other files, or what an artifact keeps.
@@ -81,7 +83,9 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
           return { key: `file:${path}`, id: "editor", label: path.split("/").pop() ?? path, icon: FileCode, view: editor.view, path, dirty: line.startsWith("*") };
         })
       : [];
-  const tabs: Tab[] = [...mine.filter((t) => shipped(t.file!)), ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened];
+  // The shipped ones in the order Arcanus ships them (the AR Engine first), not the order the folder lists them in.
+  const ships = mine.filter((t) => shipped(t.file!)).sort((a, b) => BUILT_IN_ARTIFACTS.indexOf(a.id) - BUILT_IN_ARTIFACTS.indexOf(b.id));
+  const tabs: Tab[] = [...ships, ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened];
   // Until the files are read the first tab isn't known, so nothing is shown in its place.
   // A tab that left (the editor, once the Operating System draws it) returns to the previous artifact, not the Graph of Thought.
   const pick = (id: string) => (id === "editor" ? (opened.find((t) => t.path === editing) ?? opened[0]) : tabs.find((t) => t.id === id));
@@ -174,7 +178,24 @@ function ArtifactsPane({ pages, at, wide, front }: { pages: ArtifactPage[]; at: 
         </div>
       </header>
       <div className="art-panel" role="tabpanel" id="artifact-panel" aria-labelledby={active ? tabId(active) : undefined}>
-        {file ? <Frame key={file.name} file={file} label={active.label} /> : active?.view}
+        {file ? (
+          // A row, so View in AR opens beside the AR Engine and the scene narrows to make room, without reloading it.
+          <div className="art-split">
+            <div className="art-main">
+              <Frame key={file.name} file={file} label={active.label} />
+            </div>
+            {arOpen && ar && file.name === AR_ENGINE ? (
+              <aside className="ar-drawer" aria-label="View in AR">
+                {ar}
+                <button type="button" className="icon-btn ar-drawer-close" aria-label="Close View in AR" title="Close" onClick={() => showAr(false)}>
+                  <X size={15} />
+                </button>
+              </aside>
+            ) : null}
+          </div>
+        ) : (
+          active?.view
+        )}
       </div>
       {/* The bottom panel (the terminal, the Graph of Thought), at the foot of the center: the Operating System draws it
           only while it draws the editor too. */}

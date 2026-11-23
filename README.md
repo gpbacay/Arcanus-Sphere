@@ -7,7 +7,7 @@ A fully local AI assistant embodied as an audio-reactive 3D sphere. Every model 
 Arcanus is laid out like a code workbench. A slim bar on top holds the mark, the three pages (chat, Artifacts, Operating System), the power switch and the Account, About and Settings dialogs. Under it are three sections:
 
 - **Left: the chat**, as a sidebar. The conversation switcher is its title.
-- **Center: the Artifacts and your open files**, one strip of tabs. The sphere is the first tab; a file opened from the Operating System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
+- **Center: the Artifacts and your open files**, one strip of tabs. The AR Engine (the orb) is the first tab; a file opened from the Operating System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
 - **Bottom of the center: the panel**, VS Code's: the **Terminal** and the **Graph of Thought** as its tabs, dragged taller or shorter by its top edge, closed with its ×. Both are artifacts: the Graph of Thought is a file, and the terminal a page built into Arcanus (it runs the shell, which a sealed page can't). "Open the graph of thought" opens it here. While the Operating System draws the editor itself (expanded, or in the center), the panel moves to its foot.
 - **Right: the Operating System**, with a view strip at its head: **Files**, **Source control** (what changed, commit, pull, push), **Git graph** and **Agents** (put the team in `AGENTS.md` to work, start a conversation with a role, open the agents' conversations). The menu bar stays with every view.
 
@@ -88,7 +88,7 @@ A script runs sealed: a sandboxed frame with no origin and no network, with the 
 
 An artifact is an `.html` page in `.arcanus/artifacts/`, run as a tab of the Artifacts pane: sealed, with no network, reaching Arcanus only through `arcanus.on(topic, fn)` and `arcanus.call(name, ...args)` ([bridge.ts](src/modules/artifacts/bridge.ts) lists them all).
 
-- **The sphere is one.** Arcanus's body, the orb in its 3D grid, is `sphere.html`: "edit the sphere" opens its code, and a saved change is the new sphere. It is told Arcanus's state, power, voice loudness and frame budget as the `orb` topic, and gets three.js with `arcanus.modules("three", [paths])`: the library's files, copied to `public/three/` at install, linked inside the sealed page as blob: modules (`src/modules/artifacts/modules.ts`). Its first frame is what the spoken greeting waits for.
+- **The AR Engine is one.** Arcanus's body, the orb in its 3D grid, is `sphere.html` (its tab is the AR Engine): "edit the AR engine" opens its code, and a saved change is the new orb. Its toolbar is icon buttons: power, orbit, move, rotate, scale, undo (Ctrl+Z), redo (Ctrl+Y), save (Ctrl+S, kept in its own file) and View in AR, which opens beside it (that part is app code: the camera and the QR code can't work sealed). It is told Arcanus's state, power, voice loudness and frame budget as the `orb` topic, and gets three.js with `arcanus.modules("three", [paths])`: the library's files, copied to `public/three/` at install, linked inside the sealed page as blob: modules (`src/modules/artifacts/modules.ts`). Its first frame is what the spoken greeting waits for.
 - **Made by name.** "Make a timer artifact" gives a working one, not a blank page. The templates are a clock, timer, checklist, notes and counter. They ship inside Arcanus's code, so they work offline from the first visit. Any other name gets a blank starter page to write yourself.
 - **Keeps its data on your device.** `arcanus.call("store.set", key, value)` and `("store.get", key)` keep what an artifact needs in its own file, `.arcanus/artifacts/data/<name>.json`, with no network and no permission asked: that file is all it reaches. Deleting the artifact deletes its data.
 - **Shows its errors.** A sealed page has no console, so an error it doesn't catch appears at the top of its pane, with its line and a button that opens its code.
@@ -160,9 +160,9 @@ Headphones make barge-in the most reliable. The microphone needs HTTPS (or local
 
 ## 3D studio and AR
 
-The orb stands in a 3D space grid, in the sphere artifact. Its toolbar picks what a drag does: orbit the camera, or move, rotate or resize the orb with a gizmo. Reset puts everything back. The power button on the top bar plays its boot-up and shutdown.
+The orb stands in a 3D space grid, in the AR Engine artifact. Its toolbar picks what a drag does: orbit the camera, or move, rotate or resize the orb with a gizmo; undo and redo step back and forth through those changes, and save keeps where the orb stands. Its power button (and the one on the top bar) plays the boot-up and shutdown.
 
-The View in AR artifact opens the AR view (`/ar`). On a desktop it shows a QR code for the phone; on a phone it goes straight there. AR uses the 8th Wall XR engine (`@8thwall/engine-binary`, copied to `public/external/xr` by `npm install`) for world tracking: tap a surface to place the orb, drag it to move, pinch to resize, twist to turn.
+Its View in AR button opens the AR view (`/ar`). On a desktop it shows a QR code for the phone; on a phone it goes straight there. AR uses the 8th Wall XR engine (`@8thwall/engine-binary`, copied to `public/external/xr` by `npm install`) for world tracking: tap a surface to place the orb, drag it to move, pinch to resize, twist to turn.
 
 The phone's camera needs HTTPS. To try it on a phone, run `npm run dev:https` and open the computer's network address, or use a tunnel, then edit the link in the QR dialog (or set `NEXT_PUBLIC_APP_URL`).
 

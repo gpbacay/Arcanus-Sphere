@@ -1660,6 +1660,7 @@ textarea.field {
   flex: none;
   flex-direction: column;
   min-height: 0;
+  margin-top: auto; /* at the foot, however little the page above it fills */
   border-top: 1px solid var(--line-strong);
   background: var(--pane-bg);
 }
@@ -3768,4 +3769,35 @@ button.md-wiki:hover {
     width: 34px;
     height: 36px;
   }
+}
+
+/* A file artifact fills the center; View in AR opens as a column beside the AR Engine, the scene narrowing for it. */
+.art-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.art-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.ar-drawer {
+  position: relative;
+  display: flex;
+  flex: 0 0 min(380px, 50%);
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--line-strong);
+  background: var(--pane-bg);
+}
+.ar-drawer > .pane-head {
+  padding-right: 44px; /* room for the close button */
+}
+.ar-drawer-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
 }

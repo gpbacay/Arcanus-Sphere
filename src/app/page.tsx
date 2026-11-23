@@ -3,7 +3,7 @@
 // The composition root: the only place that knows every module. Modules talk through their public APIs
 // (src/modules/<name>/index.ts); to add an engine, append it to ENGINES and it gets a line in the chat's boot log.
 // Moonshine (speech to text) is not in this boot: it loads when the mic opens, on the CPU, so it never shares SmolLM2's GPU.
-import { View, Waypoints } from "lucide-react";
+import { Waypoints } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Gate } from "@/modules/account";
@@ -20,7 +20,7 @@ import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
 import { EDITOR_PAGE, OperatingSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
-import { closeAllPanes, editorInArtifacts, pane, shownAt } from "@/shared/pane";
+import { AR_ENGINE, closeAllPanes, editorInArtifacts, pane, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
 import { showStage } from "@/shared/stage";
 import { bootInTurn, useStore } from "@/shared/store";
@@ -28,16 +28,16 @@ import { bootInTurn, useStore } from "@/shared/store";
 // Speech waits until the mic is opened and stays on the CPU. The others start together.
 const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
 
-// The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the sphere, the Graph of Thought,
-// the search engine, the world map). The Graph Engine and AR are app code: the graph is a WebGL scene of the open files, and
-// the camera can't work in a sealed frame. To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
+// The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the AR Engine, the search engine,
+// the world map; the Graph of Thought is in the bottom panel). The Graph Engine is app code, a WebGL scene of the open
+// files; so is View in AR (`ar` below), drawn beside the AR Engine, since the camera can't work in a sealed frame.
+// To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
 const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").then((m) => m.KnowledgeGraph), {
   ssr: false,
   loading: () => <p className="pane-note">Opening the Graph Engine…</p>,
 });
 const PAGES: ArtifactPage[] = [
   { id: "knowledge-graph", label: "Graph Engine", icon: Waypoints, view: <KnowledgeGraph /> }, // the id stays: saved layouts name it
-  { id: "ar", label: "View in AR", icon: View, view: <ArLink /> },
 ];
 
 export default function Page() {
@@ -107,7 +107,7 @@ function Home() {
       </Boundary>
       <Boundary fallback={null}>
         {/* The editor's files are Artifacts tabs while the Operating System isn't drawing them, and stay after that pane closes. */}
-        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} />
+        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} />
         <OperatingSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
       <StatusBar />
@@ -130,7 +130,7 @@ function Body() {
 
   // The greeting waits for Arcanus's body to be on screen: the sphere's first frame (Artifacts.tsx hears it). While the
   // sphere isn't the tab shown there is no body to wait for. ponytail: 15 s, in case the sphere never draws.
-  const sphere = useStore(pane, (s) => !!shownAt(s, "artifacts") && (!s.artifact || s.artifact === "sphere.html"));
+  const sphere = useStore(pane, (s) => !!shownAt(s, "artifacts") && (!s.artifact || s.artifact === AR_ENGINE));
   useEffect(() => {
     if (!sphere) return showStage();
     const late = setTimeout(showStage, 15_000);

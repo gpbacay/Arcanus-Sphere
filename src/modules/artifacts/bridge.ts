@@ -29,7 +29,8 @@ import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
-import { pane, pin } from "@/shared/pane";
+import { pane, pin, showAr } from "@/shared/pane";
+import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { linkModules } from "./modules";
 
@@ -160,6 +161,10 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "location.ask": () => askLocation(),
   "location.recalibrate": () => recalibrate(),
   "mind.clear": () => clearMind(),
+  // The AR Engine's own buttons: Arcanus's power switch, and View in AR beside it (Artifacts.tsx draws that: the camera
+  // and the QR code can't work sealed).
+  power: onGesture((on: boolean) => setPower(Boolean(on))),
+  "ar.view": onGesture(() => showAr(true)),
   fetch: async (url: string) => {
     if (!FETCHABLE.some((ok) => ok.test(String(url)))) throw new Error(`${url} can't be fetched from an artifact.`);
     const res = await fetch(String(url));

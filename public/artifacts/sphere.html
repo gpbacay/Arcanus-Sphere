@@ -1,29 +1,35 @@
 <!--
-  The sphere: Arcanus's body, a holographic orb of gold circuit traces standing in a 3D space grid. It is an artifact
-  like the others, so this page is Arcanus's own to read, edit and run: change a colour, a speed or the grid, save, and
-  the sphere is the new one. It runs sealed, so it is told everything through the bridge
-  (src/modules/artifacts/bridge.ts lists it all):
+  The AR Engine: Arcanus's body, a holographic orb of gold circuit traces standing in a 3D space grid, and the way to see
+  it in your space (AR). It is an artifact like the others, so this page is Arcanus's own to read, edit and run: change a
+  colour, a speed or the grid, save, and the orb is the new one. It runs sealed, so it is told everything through the
+  bridge (src/modules/artifacts/bridge.ts lists it all):
     arcanus.on("orb", ({ state, on, boost, cap, level }) => …)
         state  "idle" | "thinking" | "speaking"      on     Arcanus's power switch (it plays the boot-up and shutdown)
         boost  0..1, how busy while it thinks         level  0..1, the voice's loudness while it speaks
         cap    the frames a second the models leave it while one works, 0 for no limit. Drawing more slows the reply.
     await arcanus.modules("three", [paths])   three.js (build/three.module.min.js) and its addons (examples/jsm/…)
     await arcanus.call("fetch", "/orb.glb")   the orb's shape (made by scripts/export-orb.mjs)
+    await arcanus.call("store.get" | "store.set", "orb", …)   where you saved the orb, in this artifact's own file
+    arcanus.call("power", on)   switch Arcanus on or off        arcanus.call("ar.view")   open View in AR beside it
     parent.postMessage({ arcanus: "stage" }, "*")   the first frame is on screen: Arcanus speaks its greeting then
-  Drag to orbit, the wheel to come closer. The tools at the top left move, rotate or resize the orb with a gizmo.
+  Drag to orbit, the wheel to come closer. The toolbar at the top left: power; orbit, move, rotate or resize the orb with
+  a gizmo; undo (Ctrl+Z), redo (Ctrl+Y) and save (Ctrl+S) where it stands; and view it in AR.
   An error in this page shows at the top of its pane. "Restore the original" in the pane's menu puts it back.
 -->
-<title>Sphere</title>
-<meta name="description" content="Arcanus's body: the orb that moves with its voice, in a 3D space grid. Drag to orbit.">
+<title>AR Engine</title>
+<meta name="description" content="Arcanus's body, the orb that moves with its voice, in a 3D space grid, and the way to see it in AR.">
 <style>
   html, body { overflow: hidden; background: var(--bg-root); }
   #stage { position: fixed; inset: 0; }
   #stage canvas { display: block; width: 100%; height: 100%; }
-  .tools { position: fixed; top: 10px; left: 10px; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); background: rgba(4, 6, 10, 0.7); }
-  .tools[hidden] { display: none; }
-  .tools button { height: 26px; padding: 0 9px; border: 0; background: none; color: var(--text-muted); font: 600 11px/1 var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
-  .tools button:hover { background: var(--surface-2); color: var(--text); }
-  .tools button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+  .tools { position: fixed; top: 10px; left: 10px; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); background: rgba(4, 6, 10, 0.72); }
+  .tools button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; background: none; color: var(--text-muted); cursor: pointer; }
+  .tools button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+  .tools button:disabled { opacity: 0.35; cursor: default; }
+  .tools button[aria-pressed="true"]:not([data-act="power"]) { background: var(--accent-soft); color: var(--accent); }
+  .tools button[data-act="power"][aria-pressed="false"] { color: var(--danger); }
+  .tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tools .sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line-strong); }
   /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
   .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;
     background: radial-gradient(circle, #fff1c9 0 3%, rgba(255, 154, 46, 0.55) 10%, rgba(255, 154, 46, 0.12) 42%, transparent 70%);
@@ -38,26 +44,55 @@
 </style>
 <div id="stage"></div>
 <div class="fallback" id="fallback" aria-hidden="true"></div>
-<div class="tools" id="tools" role="toolbar" aria-label="Edit the orb" hidden>
-  <button type="button" data-tool="view" aria-pressed="true" title="Drag to orbit the camera">Orbit</button>
-  <button type="button" data-tool="move" aria-pressed="false" title="Move the orb">Move</button>
-  <button type="button" data-tool="rotate" aria-pressed="false" title="Rotate the orb">Rotate</button>
-  <button type="button" data-tool="scale" aria-pressed="false" title="Resize the orb">Size</button>
-  <button type="button" data-tool="reset" title="Put the orb and the camera back">Reset</button>
+<div class="tools" id="tools" role="toolbar" aria-label="AR Engine">
+  <button type="button" data-act="power" aria-pressed="true" aria-label="Turn Arcanus off" title="Turn Arcanus off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></button>
+  <span class="sep"></span>
+  <button type="button" data-tool="view" aria-pressed="true" aria-label="Orbit" title="Orbit: drag to look around" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/></svg></button>
+  <button type="button" data-tool="move" aria-pressed="false" aria-label="Move" title="Move the orb" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v16h16"/><path d="m5 19 6-6"/><path d="m2 6 3-3 3 3"/><path d="m18 16 3 3-3 3"/></svg></button>
+  <button type="button" data-tool="rotate" aria-pressed="false" aria-label="Rotate" title="Rotate the orb" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2"/><path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4"/></svg></button>
+  <button type="button" data-tool="scale" aria-pressed="false" aria-label="Scale" title="Resize the orb" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7v11a1 1 0 0 0 1 1h11"/><path d="M5.293 18.707 11 13"/><circle cx="19" cy="19" r="2"/><circle cx="5" cy="5" r="2"/></svg></button>
+  <span class="sep"></span>
+  <button type="button" data-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+  <button type="button" data-act="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
+  <button type="button" data-act="save" aria-label="Save" title="Save where the orb stands (Ctrl+S)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></button>
+  <span class="sep"></span>
+  <button type="button" data-act="ar" aria-label="View in AR" title="View in AR: on your phone, in your space"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2"/><path d="M21 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2"/><circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/></svg></button>
 </div>
 <script type="module">
   // What Arcanus tells the sphere. Listened for first: the first message comes as the page loads.
   let body = { state: "idle", on: true, boost: 0, cap: 0, level: 0 };
   const fallback = document.getElementById("fallback");
+  const tools = document.getElementById("tools");
+  const button = (name) => tools.querySelector(`[data-act="${name}"], [data-tool="${name}"]`);
   const showBody = () => {
     fallback.dataset.state = body.state;
     fallback.toggleAttribute("data-off", !body.on);
+    const power = button("power");
+    power.setAttribute("aria-pressed", String(body.on));
+    power.title = power.ariaLabel = body.on ? "Turn Arcanus off" : "Turn Arcanus on";
   };
   arcanus.on("orb", (data) => {
     body = data;
     showBody();
   });
   const stage = () => parent.postMessage({ arcanus: "stage" }, "*");
+
+  // The toolbar. Power and AR work from the start, WebGL or not; the orb's tools are added once it has loaded.
+  const acts = {
+    power: () => arcanus.call("power", !body.on),
+    ar: () => arcanus.call("ar.view"),
+  };
+  tools.addEventListener("click", (event) => {
+    const pressed = event.target.closest("button");
+    if (pressed && !pressed.disabled) acts[pressed.dataset.act ?? "tool"]?.(pressed.dataset.tool);
+  });
+  addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    const act = { z: event.shiftKey ? "redo" : "undo", y: "redo", s: "save" }[event.key.toLowerCase()];
+    if (!act || !acts[act]) return;
+    event.preventDefault();
+    if (!button(act).disabled) acts[act]();
+  });
 
   const canDraw = (() => {
     try {
@@ -592,25 +627,59 @@
     rig.scale.setScalar(Math.min(SCALE_RANGE[1], Math.max(SCALE_RANGE[0], moved)));
   });
 
-  const tools = document.getElementById("tools");
-  const useTool = (tool) => {
-    gizmo.enabled = tool !== "view";
-    helper.visible = tool !== "view";
-    if (tool !== "view") gizmo.setMode(MODES[tool]);
-    for (const button of tools.querySelectorAll("[aria-pressed]")) button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+  // Orbit, or a gizmo to move, rotate or resize the orb. Pressing the tool in use again goes back to orbiting.
+  let tool = "view";
+  const useTool = (next) => {
+    tool = next;
+    gizmo.enabled = next !== "view";
+    helper.visible = next !== "view";
+    if (next !== "view") gizmo.setMode(MODES[next]);
+    for (const each of tools.querySelectorAll("[data-tool]")) each.setAttribute("aria-pressed", String(each.dataset.tool === next));
   };
-  tools.addEventListener("click", (event) => {
-    const tool = event.target.closest("button")?.dataset.tool;
-    if (!tool) return;
-    if (tool !== "reset") return useTool(tool);
-    rig.position.set(0, 0, 0);
-    rig.rotation.set(0, 0, 0);
-    rig.scale.setScalar(1);
-    camera.position.copy(homeFor(innerWidth));
-    controls.target.set(0, 0, 0);
-    useTool("view");
-  });
   useTool("view");
+
+  // Where the orb stands: what undo and redo step through, and what Save keeps in this artifact's own file.
+  const pose = () => ({ p: rig.position.toArray(), r: rig.rotation.toArray().slice(0, 3), s: rig.scale.x });
+  const put = (q) => {
+    rig.position.fromArray(q.p);
+    rig.rotation.set(q.r[0], q.r[1], q.r[2]);
+    rig.scale.setScalar(q.s);
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const undos = [];
+  const redos = [];
+  const kept = await arcanus.call("store.get", "orb").catch(() => null);
+  if (kept?.p && kept?.r) put(kept);
+  let saved = pose();
+  const refresh = () => {
+    button("undo").disabled = !undos.length;
+    button("redo").disabled = !redos.length;
+    button("save").disabled = same(pose(), saved);
+  };
+  gizmo.addEventListener("mouseDown", () => {
+    undos.push(pose());
+    redos.length = 0;
+  });
+  gizmo.addEventListener("mouseUp", () => {
+    if (undos.length && same(undos.at(-1), pose())) undos.pop(); // a press that moved nothing
+    refresh();
+  });
+  const step = (from, to) => {
+    to.push(pose());
+    put(from.pop());
+    refresh();
+  };
+  Object.assign(acts, {
+    tool: (next) => useTool(next === tool && next !== "view" ? "view" : next),
+    undo: () => undos.length && step(undos, redos),
+    redo: () => redos.length && step(redos, undos),
+    save: async () => {
+      const now = pose();
+      await arcanus.call("store.set", "orb", now);
+      saved = now;
+      refresh();
+    },
+  });
 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -632,7 +701,8 @@
   const orb = await loadOrb(await arcanus.call("fetch", "/orb.glb"), { level: () => body.level, boost: () => body.boost, on: () => body.on });
   rig.add(orb.root);
   fallback.hidden = true;
-  tools.hidden = false;
+  for (const name of ["view", "move", "rotate", "scale"]) button(name).disabled = false;
+  refresh();
 
   // While a model works the sphere draws only `cap` frames a second: drawing and the models share one machine, and a
   // sphere at full rate leaves the reply a fraction of its speed (src/modules/sphere/pace.ts has the measurements).

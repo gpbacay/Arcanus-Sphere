@@ -16,10 +16,10 @@ export type Pinned = { label: string; text: string; href?: string };
 
 const ARTIFACT_KEY = "arcanus.artifact";
 
-/** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("ar" or "editor"); "" is the first tab.
+/** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph" or "editor"); "" is the first tab.
  *  `artifactBack`: the last tab that isn't the editor, so closing the editor's place doesn't land on the Graph of Thought.
  *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows. */
-export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string };
+export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean };
 
 /** The artifacts in the bottom panel, not the top strip: the terminal (a page built into Arcanus: it runs the shell,
  *  which a sealed frame can't) and the Graph of Thought (a file, .arcanus/artifacts/graph-of-thought.html). */
@@ -38,6 +38,7 @@ export const pane = new Store<State>({
   front: "chat",
   dock: true,
   bottom: "terminal",
+  arOpen: false, // View in AR, open beside the AR Engine
 });
 
 /** Where a page sits and shows: `home` its section, `at` where it is drawn (null: closed or covered), `wide` expanded, `front` the phone's top page. */
@@ -65,6 +66,7 @@ export const pickArtifact = (id: string) => pane.set(picked(pane.state, id));
 /** Show one artifact: its tab, with the Artifacts page opened if it was closed. A docked one opens the bottom panel. */
 export function openArtifact(artifact: string) {
   if (DOCKED.includes(artifact)) return openDock(artifact);
+  if (artifact === "ar") return showAr(true); // View in AR is part of the AR Engine now
   pickArtifact(artifact);
   openPane("artifacts");
 }
@@ -110,3 +112,10 @@ export const pin = (pinned: Pinned | null) => pane.set({ pinned });
 /** Send a line to the chat as if typed there; false when it wasn't taken. The chat module fills it in (conversation.ts),
  *  so the Operating System can run a skill without importing the chat. */
 export const chatLine: { send: (line: string) => boolean } = { send: () => false };
+
+/** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
+export const AR_ENGINE = "sphere.html";
+export function showAr(open: boolean) {
+  pane.set({ arOpen: open });
+  if (open) openArtifact(AR_ENGINE);
+}
