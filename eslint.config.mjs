@@ -18,7 +18,6 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
-      "src/modules/brain/arcane/**", // vendored ARCANE sources, kept byte-for-byte
       // Copied from node_modules at install (scripts/copy-*.mjs), minified, not ours to lint.
       "public/external/**",
       "public/ort/**",

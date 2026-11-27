@@ -4,8 +4,8 @@
 // Paragraphs (and Occipital's chunk() for long ones) make the passages, and Hippocampus's word search (BM25) finds
 // them. Occipital's letter search is left out: measured on a 2 MB text it made indexing 7x slower (27 s against 3.7 s) and each search about 6x slower,
 // for typo recall that questions about a book rarely need.
-import { Hippocampus } from "./arcane/hippocampus.mjs";
-import { chunk } from "./arcane/occipital.mjs";
+import { Hippocampus } from "gpbacay-arcane/hippocampus";
+import { chunk } from "gpbacay-arcane/occipital";
 
 export type Book = { id: string; stamp: string; text: string };
 export type Passage = { book: string; text: string };

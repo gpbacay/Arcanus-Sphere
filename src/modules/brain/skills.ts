@@ -2,8 +2,8 @@
 // phrasings and claims, are in routes.ts. To teach Arcanus a new capability, add a route there and its runner here:
 // Hippocampus and the chat pick it up with no other change.
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
-import { Hippocampus } from "./arcane/hippocampus.mjs";
-import { Occipital } from "./arcane/occipital.mjs";
+import { Hippocampus } from "gpbacay-arcane/hippocampus";
+import { Occipital } from "gpbacay-arcane/occipital";
 import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
 import { browse, browser, browserUrl, commandTool, isSite, mergeCall, openMany, search, SEARCH, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";

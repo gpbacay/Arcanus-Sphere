@@ -2,7 +2,7 @@
 // message's own words, so it cannot make a value up. Measured on held-out messages it found the city 6 of 6 times.
 // It routes whole conversations poorly, so Hippocampus still chooses the skill (routes.ts); ARC 1 chooses the tool.
 import { ORT_PATH } from "@/shared/served";
-import { load, type Arc1Agent } from "./arcane/web.mjs";
+import { load, type Arc1Agent } from "gpbacay-arcane/web";
 
 let agent: Promise<Arc1Agent> | null = null;
 

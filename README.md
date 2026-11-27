@@ -185,7 +185,7 @@ Arcanus is a modular monolith: one Next.js app, split into feature modules that 
 src/
   app/            composition root: page.tsx wires the modules together and boots the engines
   modules/
-    brain/        routing (routes.ts, measured by routing.check.ts), skills (skills.ts), ARC 1 arguments (arc1.ts), knowledge.ts, ARCANE in arcane/
+    brain/        routing (routes.ts, measured by routing.check.ts), skills (skills.ts), ARC 1 arguments (arc1.ts), knowledge.ts, ARCANE from `gpbacay-arcane`
     harness/      personality, tools, MCP, and context engineering (skill files, the context budget)
     workspace/    Arcanus's own files: .arcanus/ in the browser's private storage or a folder you open, its source mounted at .arcanus/source (through src/pages/api/source.ts), the Operating System with its code editor and git
     web/          Arcanus's browser: history, reader view, the Browser pane (pages come through src/app/api/web)

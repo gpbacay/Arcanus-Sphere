@@ -12,8 +12,8 @@
 // - Occipital tuned (minCoverage .15, weight .7): +5 on sets 1 and 2, 0 on set 3, so fitted to sets 1 and 2.
 //   Occipital at its defaults is within one message of no Occipital at all, typos included; it stays because it is
 //   cheap and is what lets a misspelled seed word still count.
-import { Hippocampus, type Neighbor } from "./arcane/hippocampus.mjs";
-import { Occipital } from "./arcane/occipital.mjs";
+import { Hippocampus, type Neighbor } from "gpbacay-arcane/hippocampus";
+import { Occipital } from "gpbacay-arcane/occipital";
 import { findExpression, numerals, spoken } from "./tools.ts"; // with its extension, so Node runs routing.check.ts
 // eslint-disable-next-line no-restricted-imports -- as above: location/geo.ts is pure
 import { placeAsk, tripAsk } from "../location/geo.ts";
