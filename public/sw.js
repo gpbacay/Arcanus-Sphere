@@ -7,7 +7,7 @@
 //   ("transformers-cache") and the Paradee voice worker ("paradee-v1.2") already keep them in Cache Storage and read
 //   that before the network. Caching them here too would store ~250 MB twice.
 const CACHE = "arcanus-v2"; // v2: the runtime moved from jsDelivr to /ort/, so the old CDN copies are dropped
-const SHELL = ["/", "/geo/countries.json", "/geo/places.json", "/manifest.webmanifest", "/arcane/arc1.onnx", "/arcane/arc1.json", "/vad/silero_vad.onnx", "/icon-192.png", "/icon-512.png"];
+const SHELL = ["/", "/geo/countries.json", "/geo/places.json", "/geo/airports.json", "/manifest.webmanifest", "/arcane/arc1.onnx", "/arcane/arc1.json", "/vad/silero_vad.onnx", "/icon-192.png", "/icon-512.png"];
 // Map tiles you have looked at (streets and satellite), so those places still show offline. Not "arcanus-": a new deploy keeps them.
 // ponytail: kept until the browser clears site data, never refreshed or capped. Expire them if the cache grows too big.
 const TILES = "map-tiles-v1";

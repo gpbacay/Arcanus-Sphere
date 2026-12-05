@@ -8,9 +8,11 @@
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at } | null, status, error, prompting, place }
-    arcanus.on("trip", (t) => …)   t.current: { kind, from, to, line, steps, label } or null. What Arcanus last showed:
-                                   kind "road": the router's way, and its turns in steps ([{ text, km }]);
-                                   "straight": the great circle where no road goes; "place": a place pinned, no line.
+    arcanus.on("trip", (t) => …)   t.current: { kind, mode, from, to, legs, steps, label } or null. What Arcanus last showed:
+                                   kind "road": a routed way (car, foot, bike, sea, public transport or air), its
+                                   stretches in legs ([{ mode, line, color? }]: drive, walk, bike, ferry, flight, or a
+                                   transit vehicle in its line's colour) and its steps ([{ text, km }]);
+                                   "straight": the great circle where no way is known; "place": a place pinned, no line.
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
     arcanus.call("lib", "maplibre")       MapLibre's code, its worker and its stylesheet, as text
     arcanus.call("fetch", url)            a map tile from the tile servers, or /geo/countries.json, as bytes
@@ -304,9 +306,29 @@
       { id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } },
       { id: "labels", type: "raster", source: "labels", layout: { visibility: "none" } },
       { id: "borders", type: "line", source: "world", paint: { "line-color": "#6fe0ff", "line-opacity": 0.35, "line-width": 0.7 } },
-      { id: "way-line", type: "line", source: "trip", paint: { "line-color": "#e8c56a", "line-width": 3.5, "line-opacity": 0.95 } },
+      // The way, stretch by stretch, each drawn as what it is. A transit line keeps its own colour, over a light casing
+      // so a black or navy line still shows on the dark map. Walks are dots; a flight, or a line with no way known, dashes.
+      { id: "way-casing", type: "line", source: "trip", filter: ["has", "color"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#f4f7fa", "line-width": 7, "line-opacity": 0.6 } },
+      {
+        id: "way-line",
+        type: "line",
+        source: "trip",
+        filter: ["!", ["in", ["get", "mode"], ["literal", ["walk", "flight", "straight"]]]],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["coalesce", ["get", "color"], ["match", ["get", "mode"], "ferry", "#5fb4ff", "bike", "#8fd694", "#e8c56a"]], "line-width": 4, "line-opacity": 0.95 },
+      },
+      { id: "way-walk", type: "line", source: "trip", filter: ["==", ["get", "mode"], "walk"], layout: { "line-cap": "round" }, paint: { "line-color": "#d6e2ea", "line-width": 4, "line-dasharray": [0.1, 2] } },
+      {
+        id: "way-air",
+        type: "line",
+        source: "trip",
+        filter: ["in", ["get", "mode"], ["literal", ["flight", "straight"]]],
+        paint: { "line-color": ["match", ["get", "mode"], "flight", "#f4f7fa", "#e8c56a"], "line-width": 3, "line-opacity": 0.95, "line-dasharray": [2, 2] },
+      },
     ],
   };
+  // How each way is travelled, said in the directions' heading.
+  const BY = { driving: "by car", foot: "on foot", cycling: "by bike", sea: "by road and sea", transit: "by public transport", flying: "by air" };
 
   let map = null;
   let maplibregl = null;
@@ -326,11 +348,11 @@
     return new maplibregl.Marker({ element: el }).setLngLat([at.lon, at.lat]).addTo(map);
   };
 
-  /** Every turn of a road way, as the router gave it. Hidden for a place or a straight line. */
-  function showSteps(steps) {
+  /** Every turn, ride and flight of a way, as the router or planner gave it. Hidden for a place or a straight line. */
+  function showSteps(steps, mode) {
     $("steps").hidden = !steps || !steps.length;
     if ($("steps").hidden) return;
-    $("steps-head").textContent = `Directions · ${steps.length} steps`;
+    $("steps-head").textContent = `Directions${BY[mode] ? ` ${BY[mode]}` : ""} · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
     $("steps-list").replaceChildren(
       ...steps.map((s) => {
         const li = document.createElement("li");
@@ -346,19 +368,25 @@
     );
   }
 
-  /** What Arcanus last showed: a road with its turns, a great circle where no road goes (dashed), or a place pinned. Null clears it. */
+  /**
+   * What Arcanus last showed: a way in its legs (a drive, a walk, a subway line in its colour, a ferry, a flight) with
+   * its steps, a great circle where no way is known (dashed), or a place pinned. Null clears it.
+   */
   function showWay(current) {
     if (!map || !map.getSource("trip")) return;
     const kind = (current && current.kind) || "road";
-    const line = current && current.line && current.line.length > 1 ? current.line : [];
-    map.getSource("trip").setData(line.length ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } } : { type: "FeatureCollection", features: [] });
-    map.setPaintProperty("way-line", "line-dasharray", kind === "straight" ? [2, 2] : [1, 0]);
+    const legs = ((current && current.legs) || []).filter((leg) => leg.line && leg.line.length > 1);
+    const line = legs.flatMap((leg) => leg.line);
+    map.getSource("trip").setData({
+      type: "FeatureCollection",
+      features: legs.map((leg) => ({ type: "Feature", properties: leg.color ? { mode: leg.mode, color: leg.color } : { mode: leg.mode }, geometry: { type: "LineString", coordinates: leg.line } })),
+    });
     for (const marker of [dest, origin]) marker?.remove();
     dest = origin = null;
     const shown = !!current && !!current.to && (line.length > 0 || kind === "place");
     $("way").hidden = !shown;
     $("place").hidden = $("state").hidden = shown;
-    showSteps(shown && kind === "road" ? current.steps : null);
+    showSteps(shown && kind === "road" ? current.steps : null, current && current.mode);
     if (!shown) return;
     $("way").textContent = current.label || "";
     dest = pin("dest", current.to);

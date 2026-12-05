@@ -49,6 +49,50 @@ assert.equal(quick(s(10, 0.95), true)[0][0], 7, "over Arcanus: 8 frames, not 12"
 assert.ok(quick([...s(31, 0.9), ...s(31, 0)]).at(-1)![0] < run([...s(31, 0.9), ...s(31, 0)]).at(-1)![0], "the turn ends sooner");
 assert.equal(quick([...s(10, 0), ...s(3, 0.9), ...s(40, 0)]).length, 0, "a 3-frame blip is still not speech");
 
+// With a turn detector (judge): each pause asks it once, and its answer decides how long the pause must be.
+// `answer(quiet)` is what it says, and when (frames into the pause); returns each event and the frame it came at.
+const judged = (probs: number[], answer: (asked: number) => [at: number, done: boolean | null] | null) => {
+  const seg = new Segmenter();
+  seg.judge = true;
+  seg.fast = true; // Silero scores the frames: the turn detector only runs beside it
+  const out: [number, string][] = [];
+  let reply: { id: number; at: number; done: boolean | null } | null = null;
+  probs.forEach((p, i) => {
+    const event = seg.push(new Float32Array(FRAME).fill(i), p);
+    if (event) out.push([i, typeof event === "string" ? event : `clip ${event.length / FRAME}`]);
+    if (event === "ask") {
+      const a = answer(seg.asking);
+      if (a) reply = { id: seg.asking, at: i + a[0], done: a[1] };
+    }
+    if (reply && i === reply.at) {
+      const clip = seg.verdict(reply.id, reply.done);
+      if (clip) out.push([i, `clip ${clip.length / FRAME}`]);
+      reply = null;
+    }
+  });
+  return out;
+};
+const said = [...s(10, 0), ...s(31, 0.9)]; // speech from frame 10 to 40; the clip is it with 9 frames either side
+// Done, answered 2 frames after asking: the turn ends at 9 frames of quiet, not 16, with the same clip.
+assert.deepEqual(judged([...said, ...s(40, 0)], () => [2, true]), [[13, "start"], [46, "ask"], [49, "clip 49"]]);
+// Done, answered late (12 frames into the pause): it ends the moment the answer comes, still with the same clip.
+assert.deepEqual(judged([...said, ...s(40, 0)], () => [6, true]), [[13, "start"], [46, "ask"], [49, "pause"], [52, "clip 49"]]);
+// Not done: the turn waits ~2 s, so speech 1 s into the pause is the same message.
+assert.deepEqual(
+  judged([...said, ...s(31, 0), ...s(20, 0.9), ...s(60, 0)], (id) => (id === 1 ? [2, false] : [2, true])).map(([, e]) => e),
+  ["start", "ask", "pause", "resume", "ask", "clip 100"],
+);
+// Not done and nothing more said: it still ends, at 63 frames of quiet.
+assert.deepEqual(judged([...said, ...s(70, 0)], () => [2, false]).at(-1), [103, "clip 49"]);
+// No answer yet: it holds up to 19 frames, then ends anyway. No answer at all (null): the plain 16-frame pause.
+assert.deepEqual(judged([...said, ...s(40, 0)], () => null).at(-1), [59, "clip 49"]);
+assert.deepEqual(judged([...said, ...s(40, 0)], () => [2, null]).at(-1), [56, "clip 49"]);
+// An answer about a pause that speech already ended changes nothing: the next pause asks again and decides.
+assert.deepEqual(
+  judged([...said, ...s(7, 0), ...s(10, 0.9), ...s(40, 0)], (id) => (id === 1 ? [3, true] : [2, true])).map(([, e]) => e),
+  ["start", "ask", "ask", "clip 66"],
+);
+
 // Loudness: a quiet room scores as silence, a voice 30 dB over it as speech, and back to quiet as silence again.
 const loud = new Loudness();
 const tone = (amp: number) => Float32Array.from({ length: FRAME }, (_, i) => amp * Math.sin(i / 3));

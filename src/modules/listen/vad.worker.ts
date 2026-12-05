@@ -2,7 +2,7 @@
 // frame, that the frame holds speech. It runs here, off the main thread and apart from Moonshine's worker, so a long
 // transcription never holds up the next frame's score. One WASM thread: ~1 ms a frame, 3% of one core.
 import * as ort from "onnxruntime-web/wasm";
-import { ORT_PATH } from "@/shared/served";
+import { ORT_PATH, VAD_PATH } from "@/shared/served";
 
 ort.env.wasm.wasmPaths = ORT_PATH;
 ort.env.wasm.numThreads = 1;
@@ -21,7 +21,7 @@ let sid = -1; // the listening session whose frames the state belongs to
 let loading: Promise<ort.InferenceSession> | null = null;
 function load() {
   loading ??= (async () => {
-    const response = await fetch("/vad/silero_vad.onnx");
+    const response = await fetch(`${VAD_PATH}silero_vad.onnx`);
     if (!response.ok) throw new Error(`The voice detector didn't load (HTTP ${response.status}).`);
     const session = await ort.InferenceSession.create(new Uint8Array(await response.arrayBuffer()), { executionProviders: ["wasm"] });
     await session.run({ input: inputTensor, state, sr }); // warm up now, not on the first word

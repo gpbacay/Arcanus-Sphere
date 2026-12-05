@@ -23,7 +23,7 @@ import { Boundary } from "@/shared/boundary";
 import { AR_ENGINE, closeAllPanes, editorInArtifacts, pane, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
 import { showStage } from "@/shared/stage";
-import { bootInTurn, useStore } from "@/shared/store";
+import { bootInTurn, engineSettled, useStore } from "@/shared/store";
 
 // Speech waits until the mic is opened and stays on the CPU. The others start together.
 const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
@@ -90,8 +90,12 @@ function Home() {
     greet(ENGINES);
     let current = true;
     void offlineReady().then(() => bootInTurn(ENGINES, () => current));
+    // Once the language model has loaded, the detectors the microphone needs load too, so the first tap is ready.
+    const prepare = () => engineSettled(llmEngine) && (listen.prepare(), true);
+    const unwatch = prepare() ? () => undefined : llmEngine.state.subscribe(() => prepare() && unwatch());
     return () => {
       current = false;
+      unwatch();
       cancelGreet();
     };
   }, [on, hydrated]);

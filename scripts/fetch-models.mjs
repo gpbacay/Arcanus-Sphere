@@ -1,18 +1,19 @@
 // Downloads Arcanus's models from Hugging Face into public/models, so the app serves them itself: a first visit then
 // loads them from this server (at once on localhost) and needs no outside service. Without this step Arcanus still
 // works; each browser downloads the models from Hugging Face on its first visit instead. Run: npm run models
-// Also what `npm run eval` reads SmolLM2 from. The folder is git-ignored (~250 MB). Safe to run again: finished files are skipped.
+// Also what `npm run eval` reads SmolLM2 from. The folder is git-ignored (~280 MB). Safe to run again: finished files are skipped.
 import { createWriteStream, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
-// [repo, revision, files]. Keep in step with llm.worker.ts, listen.worker.ts and tts.worker.ts.
+// [repo, revision, files]. Keep in step with llm.worker.ts, listen.worker.ts, turn.worker.ts and tts.worker.ts.
 const MODELS = [
   ["HuggingFaceTB/SmolLM2-135M-Instruct", "main", ["config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "onnx/model_q4.onnx"]],
   ["onnx-community/moonshine-tiny-ONNX", "main", ["config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json", "onnx/encoder_model.onnx", "onnx/decoder_model_merged_quantized.onnx"]],
   ["sahilmahendrakar/Paradee-8M-v1.2", "v1.2", ["config.json", "onnx/paradee_int8.onnx"]],
+  ["pipecat-ai/smart-turn-v3", "f766f81d3cfdf7737ac64aad813d91bbfd56bf93", ["smart-turn-v3.2-gpu.onnx"]], // 32 MB, WebGPU
 ];
 // The larger SmolLM2 (Settings, "Language model"): `npm run models -- --large` fetches it as well (~390 MB more).
 const LARGE = ["HuggingFaceTB/SmolLM2-360M-Instruct", "main", MODELS[0][2]];

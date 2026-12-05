@@ -68,7 +68,7 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     id: "local",
     title: "Fully local and private",
     content:
-      "I run entirely in your web browser. Every model I use runs on your device with ONNX Runtime Web. No server sees your messages. My models download once and are cached, so later visits load from your device. Two things need a connection: a web page or search you ask for, fetched through the app's relay, and the roads to a place, so I can draw them on my world map. Where you are, and a straight line to a city I already know, work offline.",
+      "I run entirely in your web browser. Every model I use runs on your device with ONNX Runtime Web. No server sees your messages. My models download once and are cached, so later visits load from your device. Two things need a connection: a web page or search you ask for, fetched through the app's relay, and the way to a place by road, sea or public transport, so I can draw it on my world map. Where you are, a straight line to a city I already know, and a flight between airports work offline.",
   },
   {
     id: "smollm2",

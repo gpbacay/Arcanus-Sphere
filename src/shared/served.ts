@@ -12,3 +12,7 @@ export const ORT_PATH = `${origin}/ort/1.22.0-dev.20250409-89f8206ba4/`;
 /** Model files fetched by `npm run models` (scripts/fetch-models.mjs), laid out as <repo>/<file>. When a file is not
  *  there, the model is downloaded from Hugging Face instead, as it always was. */
 export const MODELS_PATH = `${origin}/models/`;
+
+/** The voice and turn detectors (Silero, Smart Turn), shipped in public/vad. A worker is started from a blob: URL,
+ *  where fetch("/vad/…") can't even be parsed: it has to be this whole address. */
+export const VAD_PATH = `${origin}/vad/`;

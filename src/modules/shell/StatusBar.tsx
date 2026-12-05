@@ -18,13 +18,14 @@ export function StatusBar() {
   const busy = useBusy();
   const speaking = useStore(voice.state, (s) => s.speaking);
   const hearing = useStore(listen.state, (s) => s.on);
+  const turn = useStore(listen.state, (s) => s.turn);
   const muted = useStore(voice.state, (s) => !!s.off);
   const model = useStore(llm.state, (s) => s.status);
   const online = useOnline();
   const user = useStore(account, (s) => s.user?.username ?? "");
   const mood = !on ? "off" : speaking ? "speaking" : busy ? "thinking" : "ready";
   return (
-    <footer className="app-status" aria-label="Status">
+    <footer className="app-status" aria-label="Status" data-turn={turn || undefined}>
       <span className="status-item" data-mood={mood}>
         <i className="status-dot" aria-hidden />
         {{ off: "Off", speaking: "Speaking", thinking: "Thinking", ready: "Ready" }[mood]}
@@ -38,7 +39,7 @@ export function StatusBar() {
         {muted ? "Voice off" : "Voice on"}
       </span>
       {hearing ? (
-        <span className="status-item" data-live>
+        <span className="status-item" data-live title={turn ? "Smart Turn hears when you've finished" : "A pause ends what you say"}>
           <Mic size={12} aria-hidden />
           Listening
         </span>

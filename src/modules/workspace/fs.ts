@@ -647,7 +647,7 @@ export async function restoreArtifact(name: string) {
 const SHIPPED_BEFORE: Record<string, string[]> = {
   "graph-of-thought.html": ["625118225"],
   "search-engine.html": ["2903988870", "567525691", "355730594"],
-  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122"],
+  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006"],
 };
 
 /** Copy a shipped artifact in when it is missing, or when the copy is still one that was shipped before: a new version

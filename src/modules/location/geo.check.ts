@@ -1,5 +1,32 @@
 import assert from "node:assert/strict";
-import { ago, choosePlace, closestCalled, directions, distanceKm, formatSpan, greatCircle, nearest, placeAsk, placeLabel, placeLine, placeName, steady, tripAsk, wayReply, whereLine, type Hit, type Place, type RouteStep } from "./geo.ts";
+import {
+  ago,
+  airportFor,
+  choosePlace,
+  closestCalled,
+  decodePolyline,
+  directions,
+  distanceKm,
+  flightMinutes,
+  flightPlan,
+  formatSpan,
+  greatCircle,
+  nearest,
+  placeAsk,
+  placeLabel,
+  placeLine,
+  placeName,
+  splitFerries,
+  steady,
+  transitWay,
+  tripAsk,
+  wayReply,
+  whereLine,
+  type Airport,
+  type Hit,
+  type Place,
+  type RouteStep,
+} from "./geo.ts";
 
 // London to Paris is about 344 km.
 assert.ok(Math.abs(distanceKm(51.5074, -0.1278, 48.8566, 2.3522) - 344) < 2);
@@ -56,6 +83,18 @@ assert.equal(tripAsk("how far is the moon"), null);
 assert.equal(tripAsk("take me to wikipedia"), null);
 assert.equal(tripAsk("what time is it in paris"), null);
 assert.equal(tripAsk("how do I get to my car"), null); // yours, not a place
+// The way of travel: said beside the place and not part of it; a vehicle word counts only as one ("by bus"), so Metro Manila stays a place.
+const subway = { from: null, to: "Shibuya", mode: "transit", part: "way", via: "SUBWAY,METRO" };
+assert.deepEqual(tripAsk("take the subway to Shibuya"), subway);
+assert.deepEqual(tripAsk("how do I get to Shibuya by subway?"), subway);
+assert.deepEqual(tripAsk("directions to Shibuya on the metro"), subway);
+assert.deepEqual(tripAsk("trains from Paris to Berlin"), { from: "Paris", to: "Berlin", mode: "transit", part: "way", via: "RAIL" });
+assert.deepEqual(tripAsk("how long will it take to get to Toril by public transport"), { from: null, to: "Toril", mode: "transit", part: "long" });
+assert.deepEqual(tripAsk("how do I get from Davao to Samal by boat"), { from: "Davao", to: "Samal", mode: "sea", part: "way" });
+assert.deepEqual(tripAsk("fly from Davao to Tokyo"), { from: "Davao", to: "Tokyo", mode: "flying", part: "way" });
+assert.deepEqual(tripAsk("how long is the flight to Tokyo"), { from: null, to: "Tokyo", mode: "flying", part: "long" });
+assert.deepEqual(tripAsk("how far is Metro Manila"), { from: null, to: "Metro Manila", mode: "driving", part: "far" });
+assert.deepEqual(tripAsk("directions to Busan"), { from: null, to: "Busan", mode: "driving", part: "way" });
 
 // "Where is Kyoto" is a place in the world. Where you are, and your own things, are not.
 assert.deepEqual(placeAsk("Where is Kyoto?"), { place: "Kyoto" });
@@ -183,6 +222,73 @@ assert.equal(
   "Honolulu, Hawaii, United States is 8,655 km in a straight line from you. I can't give a travel time: there's no road route between them.",
 );
 assert.match(wayReply({ ...toril9, part: "far", also: ["Toril, T'Boli, Philippines"] }).reply, /There's also Toril, T'Boli, Philippines: name it if you meant another\.$/);
+// Public transport says when to leave; a flight says its time is an estimate; a way not as asked says why.
+assert.equal(
+  wayReply({ ...toril9, mode: "transit", minutes: 17, leave: "7:35 AM", part: "way" }).label,
+  "Toril, Davao City is 8.4 km by public transport from you, 17 minutes by public transport, leaving at 7:35 AM.",
+);
+assert.equal(
+  wayReply({ to: "Tokyo, Japan", from: "you", straight: 3000, km: 3060, minutes: 255, mode: "flying", part: "long", note: "There's no road route between them, so this is by air." }).reply,
+  "There's no road route between them, so this is by air. About 4 hours 15 minutes in the air (an estimate: I have no flight schedules).",
+);
+assert.equal(wayReply({ ...toril9, mode: "sea", ferry: true, part: "far" }).reply, "Toril, Davao City is 8.4 km by road and sea from you.");
+
+// A polyline (Google's own example) decodes to [lon, lat].
+assert.deepEqual(decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@"), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]);
+
+// A way that takes a ferry is cut where it boards and lands, so the crossing draws as sea.
+const coast: [number, number][] = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0]];
+const crossing: RouteStep[] = [
+  { maneuver: { type: "depart", location: [0, 0] }, distance: 1, mode: "driving" },
+  { maneuver: { type: "turn", location: [2, 0] }, distance: 1, mode: "ferry" },
+  { maneuver: { type: "turn", location: [3, 0] }, distance: 1, mode: "ferry" },
+  { maneuver: { type: "turn", location: [4, 0.01] }, distance: 1, mode: "driving" },
+  { maneuver: { type: "arrive", location: [5, 0] }, distance: 0, mode: "driving" },
+];
+assert.deepEqual(splitFerries(coast, crossing, "drive"), [
+  { mode: "drive", line: [[0, 0], [1, 0], [2, 0]] },
+  { mode: "ferry", line: [[2, 0], [3, 0], [4, 0]] },
+  { mode: "drive", line: [[4, 0], [5, 0]] },
+]);
+assert.deepEqual(splitFerries(coast, crossing.slice(0, 1), "walk"), [{ mode: "walk", line: coast }]); // no ferry: one leg
+
+// Public transport: each walk and ride a leg, the ride in its line's colour and said the way a rider needs it.
+const ride = transitWay({
+  startTime: "2026-12-05T06:35:00Z",
+  endTime: "2026-12-05T06:52:00Z",
+  duration: 1020,
+  transfers: 0,
+  legs: [
+    { mode: "WALK", from: { name: "START", tz: "Europe/Paris" }, to: { name: "Hôtel de Ville" }, startTime: "2026-12-05T06:35:00Z", duration: 180, distance: 147, legGeometry: { points: "_p~iF~ps|U_ulLnnqC", precision: 5 } },
+    { mode: "SUBWAY", from: { name: "Hôtel de Ville", tz: "Europe/Paris" }, to: { name: "Charles de Gaulle - Étoile" }, startTime: "2026-12-05T06:38:00Z", duration: 660, routeShortName: "1", headsign: "La Défense", routeColor: "ffbe00", intermediateStops: new Array(8), legGeometry: { points: "_ulLnnqC_mqNvxq`@", precision: 5 } },
+    { mode: "WALK", from: { name: "Charles de Gaulle - Étoile", tz: "Europe/Paris" }, to: { name: "END" }, startTime: "2026-12-05T06:49:00Z", duration: 180, distance: 80 },
+  ],
+});
+assert.deepEqual(ride.steps.map((s) => s.text), [
+  "Walk to Hôtel de Ville",
+  "At 7:38 AM, take the subway 1 toward La Défense from Hôtel de Ville; ride 9 stops and get off at Charles de Gaulle - Étoile",
+  "Walk to your destination",
+]);
+assert.deepEqual(ride.legs.map((l) => [l.mode, l.color]), [["walk", undefined], ["subway", "#ffbe00"]]); // the last walk has no line to draw
+assert.equal(ride.minutes, 17);
+assert.equal(ride.leave, "7:35 AM");
+
+// By air: the airport each end would use (a big one counts as closer), the drive to it, the flight on its great circle.
+const fields: Airport[] = [
+  ["DVO", "Francisco Bangoy International Airport", "Davao", 7.1255, 125.646, 3],
+  ["XXX", "Small Strip", "Glan", 5.6, 125.2, 1],
+  ["NRT", "Narita International Airport", "Narita", 35.7686, 140.3887, 3],
+];
+assert.equal(airportFor(fields, { lat: 5.6, lon: 125.21 })?.[0], "XXX"); // next to the strip, the big airport 180 km off loses…
+assert.equal(airportFor(fields, { lat: 6.6, lon: 125.5 })?.[0], "DVO"); // …but 60 km from it and 115 km from the strip, it wins
+assert.equal(airportFor(fields, { lat: 0, lon: 0 }), null); // none within reach
+const trip = flightPlan(fields[0], fields[2], { legs: [{ mode: "drive", line: [[125.6, 7.07], [125.646, 7.1255]] }], km: 8, minutes: 20 }, null);
+assert.deepEqual(trip.steps.map((s) => s.text), [
+  "Drive to Francisco Bangoy International Airport (DVO), about 20 minutes by car",
+  "Fly from DVO (Davao) to NRT (Narita), about 4 hours 54 minutes in the air", // scheduled: about 4 h 50 min
+]);
+assert.deepEqual(trip.legs.map((l) => l.mode), ["drive", "flight"]);
+assert.equal(Math.round(trip.minutes), Math.round(flightMinutes(distanceKm(7.1255, 125.646, 35.7686, 140.3887))));
 
 assert.equal(
   placeLine({ name: "Kyoto", detail: "Kyoto Prefecture, Japan", lat: 35.0116, lon: 135.7681, km: 3271.4 }),

@@ -1,20 +1,27 @@
 // A place in the world, and the way to it. A page can't ask the geocoder or the router itself (they don't all allow
 // it), so this asks for the page.
-//   GET /api/way?q=Toril&lat=6.95&lon=125.47                  the place, and the road from that point to it
-//   GET /api/way?q=Digos&lat=6.95&lon=125.47&route=0          the place only, so a second call can start the road there
+//   GET /api/way?q=Toril&lat=6.95&lon=125.47                  the place, and the way from that point to it
+//   GET /api/way?q=Digos&lat=6.95&lon=125.47&route=0          the place only, so a second call can start the way there
 //   GET /api/way?q=Kyoto&route=0                              anywhere in the world, with no point to start from
-//   &profile=driving|foot|cycling                             each its own router, so a walk is timed as a walk
+//   GET /api/way?to=7.12,125.64&name=DVO&lat=…&lon=…          the way to a point (an airport), no place search
+//   &profile=driving|foot|cycling|sea|transit                 how it is travelled; &via=SUBWAY,METRO the transit kind
 // Photon is asked twice: around the point and with no point (Nominatim when Photon doesn't answer). A place with that
 // very name close to the point wins, otherwise the best known in the world (geo choosePlace). The road and its turns are OSRM's, on the FOSSGIS servers
-// (routing.openstreetmap.de), which keep a car, a foot and a bike profile; the OSRM demo server has only the car, and
-// timed walks as drives. Same gate as the web relay: only Arcanus's own page, via the x-arcanus header.
+// (routing.openstreetmap.de), which keep a car, a foot and a bike profile on OpenStreetMap's roads, paths and ferry
+// routes; the OSRM demo server has only the car, and timed walks as drives. sea is the car's, with the ferries drawn
+// as sea. Public transport is Transitous's (api.transitous.org, MOTIS on OpenStreetMap and the world's GTFS
+// timetables), leaving now; where it has no timetable, the drive, said so. Flights are the browser's own (airports.json).
+// Same gate as the web relay: only Arcanus's own page, via the x-arcanus header.
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
-import { choosePlace, directions, distanceKm, placeLabel, type Hit, type RouteStep } from "@/modules/location/geo";
+import { choosePlace, directions, distanceKm, placeLabel, splitFerries, transitWay, VIA_WORD, type Hit, type Itinerary, type RouteStep } from "@/modules/location/geo";
 
 export const dynamic = "force-dynamic";
 
 const UA = { "user-agent": "Arcanus/0.1 (local assistant)", accept: "application/json" };
-const ROUTER = { driving: "routed-car", foot: "routed-foot", cycling: "routed-bike" } as const;
+const ROUTER = { driving: "routed-car", sea: "routed-car", foot: "routed-foot", cycling: "routed-bike" } as const;
+const DRAWN = { driving: "drive", sea: "drive", foot: "walk", cycling: "bike" } as const;
+type Profile = keyof typeof ROUTER | "transit";
+type At = { lat: number; lon: number };
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
 type Feature = { properties?: { name?: string; osm_value?: string; city?: string; county?: string; state?: string; country?: string }; geometry?: { coordinates?: number[] } };
@@ -67,43 +74,91 @@ async function search(q: string, at: { lat: number; lon: number } | null): Promi
   return { near: found, world: found };
 }
 
+/** Transitous's best itinerary, leaving now: the soonest to arrive, then the fewest changes. Walking alone is no transit. */
+async function plan(a: At, b: At, modes?: string): Promise<Itinerary | null> {
+  const res = await fetch(`https://api.transitous.org/api/v5/plan?fromPlace=${a.lat},${a.lon}&toPlace=${b.lat},${b.lon}${modes ? `&transitModes=${modes}` : ""}`, {
+    headers: UA,
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  const found = ((await res.json()).itineraries ?? []) as Itinerary[];
+  return found.filter((it) => it.legs?.some((l) => l.mode !== "WALK")).sort((x, y) => Date.parse(x.endTime) - Date.parse(y.endTime) || x.transfers - y.transfers)[0] ?? null;
+}
+
+/** The public-transport way, or why there is none. A kind asked for ("by subway") that doesn't go there: any other, said so. */
+async function transit(a: At, b: At, via: string | null) {
+  try {
+    const kind = via && VIA_WORD[via] ? via : null;
+    const only = kind ? await plan(a, b, kind) : null;
+    const it = only ?? (await plan(a, b));
+    if (!it) return { why: "no public transport timetable I can read covers this trip" };
+    const note = kind && !only ? `No ${VIA_WORD[kind]} goes this way, so this takes other public transport.` : undefined;
+    return { ...transitWay(it), note, road: true, mode: "transit" };
+  } catch {
+    return { why: "the public transport planner didn't answer" };
+  }
+}
+
+/** OSRM's way from a to b, cut into legs where it takes a ferry, or why there is none. */
+async function road(a: At, b: At, profile: keyof typeof ROUTER) {
+  try {
+    // A long way's every bend is megabytes the map can't show anyway: its outline is enough past a few hundred km.
+    const overview = distanceKm(a.lat, a.lon, b.lat, b.lon) > 300 ? "simplified" : "full";
+    const res = await fetch(`https://routing.openstreetmap.de/${ROUTER[profile]}/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=${overview}&geometries=geojson&steps=true`, {
+      headers: UA,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = res.ok || res.status === 400 ? await res.json() : null;
+    const path = body?.code === "Ok" ? body.routes?.[0] : null;
+    if (path?.geometry?.coordinates?.length > 1 && Number.isFinite(path.distance) && Number.isFinite(path.duration)) {
+      const steps: RouteStep[] = path.legs?.flatMap((leg: { steps?: RouteStep[] }) => leg.steps ?? []) ?? [];
+      const ferry = steps.some((s) => s.mode === "ferry");
+      // By sea with no sea on the way: it's a drive, and said so.
+      const mode = profile === "sea" && !ferry ? "driving" : profile;
+      const note = profile === "sea" && !ferry ? "There's no sea crossing on this way: it's all by road." : undefined;
+      return { legs: splitFerries(path.geometry.coordinates, steps, DRAWN[profile]), km: path.distance / 1000, minutes: path.duration / 60, steps: directions(steps), ferry, road: true, mode, note };
+    }
+    // The router answered, and there is no way (an ocean between): said so, not guessed.
+    if (body?.code) return { road: false, why: `there's no ${profile === "foot" ? "walking" : profile === "cycling" ? "cycling" : profile === "sea" ? "road or ferry" : "road"} route between them` };
+  } catch {
+    /* the router didn't answer: below */
+  }
+  return { road: false, why: "the route service didn't answer" };
+}
+
 export async function GET(request: Request) {
   const site = request.headers.get("sec-fetch-site");
   if ((site && site !== "same-origin") || request.headers.get("x-arcanus") !== "way") return reply({ error: "Not available to other sites." }, 403);
   const params = new URL(request.url).searchParams;
   const q = params.get("q")?.trim().slice(0, 80) ?? "";
-  const [lat, lon] = [params.get("lat"), params.get("lon")].map((v) => (v === null || v === "" ? NaN : Number(v)));
-  const at = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
-  const profile = params.get("profile") === "foot" ? "foot" : params.get("profile") === "cycling" ? "cycling" : "driving";
+  const number = (v: string | null | undefined) => (v === null || v === undefined || v === "" ? NaN : Number(v));
+  const point = (lat: number, lon: number) => (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null);
+  const at = point(number(params.get("lat")), number(params.get("lon")));
+  const [toLat, toLon] = (params.get("to") ?? "").split(",");
+  const to = point(number(toLat), number(toLon));
+  const asked = params.get("profile");
+  const profile: Profile = asked === "foot" || asked === "cycling" || asked === "sea" || asked === "transit" ? asked : "driving";
   const route = params.get("route") !== "0" && !!at;
-  if (!q) return reply({ error: "Pass q." }, 400);
+  if (!q && !to) return reply({ error: "Pass q, or to=lat,lon." }, 400);
   try {
-    const { near, world } = await search(q, at);
-    const picked = choosePlace(q, near, world, at?.lat, at?.lon);
-    if (!picked) return reply({ error: `No place named ${q}.` }, 404);
-    const { hit, also } = picked;
-    const place = { name: hit.name, detail: hit.detail, kind: hit.kind, lat: hit.lat, lon: hit.lon, also: also.map((h) => placeLabel(h, true)) };
-    if (!route || !at) return reply(place);
-    const straight = distanceKm(at.lat, at.lon, hit.lat, hit.lon);
-    try {
-      // A long way's every bend is megabytes the map can't show anyway: its outline is enough past a few hundred km.
-      const overview = straight > 300 ? "simplified" : "full";
-      const road = await fetch(`https://routing.openstreetmap.de/${ROUTER[profile]}/route/v1/driving/${at.lon},${at.lat};${hit.lon},${hit.lat}?overview=${overview}&geometries=geojson&steps=true`, {
-        headers: UA,
-        signal: AbortSignal.timeout(15_000),
-      });
-      const body = road.ok || road.status === 400 ? await road.json() : null;
-      const path = body?.code === "Ok" ? body.routes?.[0] : null;
-      if (path?.geometry?.coordinates?.length > 1 && Number.isFinite(path.distance) && Number.isFinite(path.duration)) {
-        const steps: RouteStep[] = path.legs?.flatMap((leg: { steps?: RouteStep[] }) => leg.steps ?? []) ?? [];
-        return reply({ ...place, line: path.geometry.coordinates, km: path.distance / 1000, minutes: path.duration / 60, steps: directions(steps), ferry: steps.some((s) => s.mode === "ferry"), road: true });
-      }
-      // The router answered, and there is no way by road (an ocean between): said so, not guessed.
-      if (body?.code) return reply({ ...place, road: false, why: `there's no ${profile === "driving" ? "road" : profile === "foot" ? "walking" : "cycling"} route between them` });
-    } catch {
-      /* the router didn't answer: below */
+    let place: { name: string; detail: string; kind: string; lat: number; lon: number; also: string[] };
+    if (to) place = { name: params.get("name")?.slice(0, 80) ?? "", detail: "", kind: "", ...to, also: [] };
+    else {
+      const { near, world } = await search(q, at);
+      const picked = choosePlace(q, near, world, at?.lat, at?.lon);
+      if (!picked) return reply({ error: `No place named ${q}.` }, 404);
+      const { hit, also } = picked;
+      place = { name: hit.name, detail: hit.detail, kind: hit.kind, lat: hit.lat, lon: hit.lon, also: also.map((h) => placeLabel(h, true)) };
     }
-    return reply({ ...place, road: false, why: "the route service didn't answer" });
+    if (!route || !at) return reply(place);
+    if (profile === "transit") {
+      const ride = await transit(at, place, params.get("via"));
+      if ("legs" in ride) return reply({ ...place, ...ride });
+      // No timetable for it (most of the world outside Europe and North America): the drive, and why.
+      const drive = await road(at, place, "driving");
+      return reply({ ...place, ...drive, note: drive.road ? `${ride.why.charAt(0).toUpperCase()}${ride.why.slice(1)}, so this is the drive.` : undefined, why: drive.road ? undefined : ride.why });
+    }
+    return reply({ ...place, ...(await road(at, place, profile)) });
   } catch (err) {
     return reply({ error: err instanceof Error ? err.message : "The place search failed." }, 502);
   }

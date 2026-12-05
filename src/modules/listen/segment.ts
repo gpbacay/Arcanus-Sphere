@@ -20,6 +20,13 @@ const PAUSE = Math.round(0.7 * FPS); // this long under OFF ends the utterance
 const FAST_PAUSE = Math.round(0.5 * FPS);
 const PAD = Math.round(0.3 * FPS); // kept before and after, so the first and last words aren't clipped
 const MAX = Math.round(29 * FPS); // the speech model is trained on up to 30 s: a longer turn is cut here and the rest is the next
+// With a turn detector (Smart Turn, turn.worker.ts): asked this far into a pause, it says whether the speaker is done.
+// Done: the turn ends at PAD, sooner than FAST_PAUSE. Not done: it waits up to LONG for the rest, so "what time is it
+// in … Tokyo" is one message, not a reply to half of it. Not answered yet: up to HOLD, then the turn ends anyway.
+// ponytail: fixed waits. Lengthen LONG if slow speakers are still cut in two, shorten HOLD if a busy CPU makes turns lag.
+const ASK = Math.round(0.2 * FPS);
+const HOLD = Math.round(0.6 * FPS);
+const LONG = Math.round(2 * FPS);
 
 export class Segmenter {
   /** True once the scores come from a speech model rather than from loudness: shorter waits, same thresholds. */
@@ -28,13 +35,19 @@ export class Segmenter {
   private run = 0; // speech frames in a row, before a start
   private talking = false;
   private quiet = 0; // frames under OFF in a row, after a start
+  /** True while a turn detector answers: each pause then asks it ("ask"), and its answer comes back through verdict(). */
+  judge = false;
+  private asks = 0;
+  private asked = 0; // the question for the pause going on now, 0 when none is waiting
+  private wait: number | null = null; // frames of quiet that end this pause, when the detector has a say in it
 
   /**
    * Add one frame and its speech probability. `strict` while Arcanus is speaking. Besides "start" and the finished
    * clip: "pause" once the quiet is long enough that, if it lasts, clip() now is exactly the clip that will come out
-   * (so it can be written down while the pause runs out), and "resume" if speech comes back before it does.
+   * (so it can be written down while the pause runs out), and "resume" if speech comes back before it does. With
+   * `judge`: "ask" early in a pause, when the turn detector should be handed clip() and `asking` (the question's id).
    */
-  push(frame: Float32Array, p: number, strict = false): "start" | "pause" | "resume" | Float32Array | null {
+  push(frame: Float32Array, p: number, strict = false): "start" | "ask" | "pause" | "resume" | Float32Array | null {
     this.frames.push(frame);
     if (!this.talking) {
       this.run = p >= (strict ? STRICT_ON : ON) ? this.run + 1 : 0;
@@ -50,10 +63,43 @@ export class Segmenter {
     // Only clear speech resets the pause: a murmur of room noise between OFF and ON neither ends nor extends the turn.
     const was = this.quiet;
     this.quiet = p < OFF ? this.quiet + 1 : p >= ON ? 0 : this.quiet;
-    if (this.quiet < (this.fast ? FAST_PAUSE : PAUSE) && this.frames.length < MAX) {
+    if (!this.quiet && was) {
+      this.asked = 0; // talking again: whatever the detector says about that pause no longer matters
+      this.wait = null;
+    }
+    if (this.quiet < (this.wait ?? this.pause) && this.frames.length < MAX) {
+      if (this.judge && this.quiet === ASK && was < ASK) {
+        this.asked = ++this.asks;
+        this.wait = Math.max(HOLD, this.pause); // never shorter than the plain pause
+        return "ask";
+      }
       if (this.quiet === PAD && was < PAD) return "pause";
       return was >= PAD && !this.quiet ? "resume" : null;
     }
+    return this.end();
+  }
+
+  /** The question "ask" posed, while it is still the one that matters. */
+  get asking() {
+    return this.asked;
+  }
+
+  /**
+   * The turn detector's answer to question `id`: true, the speaker is done; false, more is coming; null, no answer.
+   * Returns the finished clip when that ends the turn at once (the quiet is already long enough), otherwise null.
+   */
+  verdict(id: number, done: boolean | null): Float32Array | null {
+    if (!this.talking || id !== this.asked) return null;
+    this.asked = 0;
+    this.wait = done === null ? null : done ? PAD : LONG;
+    return this.quiet >= (this.wait ?? this.pause) ? this.end() : null;
+  }
+
+  private get pause() {
+    return this.fast ? FAST_PAUSE : PAUSE;
+  }
+
+  private end() {
     const clip = join(this.frames.slice(0, this.frames.length - Math.max(0, this.quiet - PAD)));
     this.reset();
     return clip;
@@ -79,6 +125,8 @@ export class Segmenter {
     this.run = 0;
     this.talking = false;
     this.quiet = 0;
+    this.asked = 0;
+    this.wait = null;
   }
 }
 

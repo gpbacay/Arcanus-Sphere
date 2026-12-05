@@ -1124,7 +1124,7 @@ export function talk() {
       settle(
         id,
         mine
-          ? { content: mine, detail: `heard through the microphone · ${sound}, written in ${listen.took} ms` }
+          ? { content: mine, detail: `heard through the microphone · ${sound}, written in ${listen.took} ms${listen.ended ? ` · ${listen.ended}` : ""}` }
           : { content: echo ? "Only my own voice, echoing back" : "Only noise", detail: `ignored · ${sound}` },
       );
       // This carries your last message on: said right after it, or right after what led on from it.

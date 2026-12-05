@@ -2,11 +2,13 @@
 // loading, a reply without the language model, a reply written by it, and conversations surviving a reload.
 // Run: npm run build && npm run e2e      (add `-- --offline` to prove a boot with every outside host blocked;
 //                                         run it online once first, so the models are in the profile's cache)
+//      npm run e2e -- --voice             live voice instead, through a fake microphone (Windows: System.Speech says
+//                                         the lines). Add --control to block Smart Turn and see the pause alone decide.
 // It starts `next start` on port 3111 itself and drives Chrome over the DevTools protocol (Node 22 has WebSocket).
 // CHROME=<path> picks the browser. The profile is kept in the temp folder, so later runs find the models cached.
 // ponytail: one pass on a desktop-sized window. Live voice needs a fake microphone, and a phone layout its own run.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const PORT = 3111, DEBUG = 9333, URL_ = `http://localhost:${PORT}/`;
 const offline = process.argv.includes("--offline");
+const voice = process.argv.includes("--voice"), control = process.argv.includes("--control");
 const chromePath =
   process.env.CHROME ??
   ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
@@ -22,6 +25,45 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const started = Date.now();
 const log = (...a) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s`, ...a);
+
+// What the fake microphone plays, once: lines said by System.Speech, and seconds of near-silence between them.
+const LINES = [2.5, "I want to know, um, if", 1.6, "it will rain in Tokyo tomorrow.", 3, "What time is it in Tokyo?", 5];
+function speech(parts) {
+  const dir = join(tmpdir(), "arcanus-e2e-voice");
+  mkdirSync(dir, { recursive: true });
+  const lines = parts.filter((p) => typeof p === "string");
+  const say = lines.map((t, i) => `$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$s.SetOutputToWaveFile('${join(dir, `${i}.wav`)}',$f);$s.Speak('${t}');$s.Dispose()`);
+  const made = spawnSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Speech;$f=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono);${say.join(";")}`]);
+  if (made.status !== 0) throw new Error(`System.Speech failed: ${made.stderr}`);
+  const pcm = (file) => {
+    const b = readFileSync(file);
+    const at = b.indexOf("data") + 8; // the samples follow the "data" chunk's header, wherever the header puts it
+    const x = new Int16Array(b.buffer.slice(b.byteOffset + at, b.byteOffset + b.length - ((b.length - at) % 2)));
+    let from = 0, to = x.length;
+    while (from < to && Math.abs(x[from]) < 330) from++; // the synthesizer's own silence is left out: the gaps are ours
+    while (to > from && Math.abs(x[to - 1]) < 330) to--;
+    return x.subarray(from, to);
+  };
+  let n = 0, seed = 1;
+  const chunks = parts.map((p) => (typeof p === "string" ? pcm(join(dir, `${n++}.wav`)) : new Int16Array(Math.round(p * 16000))));
+  const out = new Int16Array(chunks.reduce((sum, c) => sum + c.length, 0));
+  let at = 0;
+  for (const c of chunks) out.set(c, (at += c.length) - c.length);
+  for (let i = 0; i < out.length; i++) out[i] += ((seed = (seed * 16807) % 2147483647) % 50) - 25; // a mic is never digitally silent
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0), header.writeUInt32LE(36 + out.length * 2, 4), header.write("WAVEfmt ", 8), header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20), header.writeUInt16LE(1, 22), header.writeUInt32LE(16000, 24), header.writeUInt32LE(32000, 28);
+  header.writeUInt16LE(2, 32), header.writeUInt16LE(16, 34), header.write("data", 36), header.writeUInt32LE(out.length * 2, 40);
+  const file = join(dir, "lines.wav");
+  writeFileSync(file, Buffer.concat([header, Buffer.from(out.buffer)]));
+  return file;
+}
+const microphone = voice ? speech(LINES) : null;
+// --control: Smart Turn can't load (its file set aside for the run, Hugging Face unreachable, its cached copy dropped
+// below), so the pause alone decides, as before it.
+const turnModel = join(root, "public", "models", "pipecat-ai", "smart-turn-v3", "smart-turn-v3.2-gpu.onnx");
+const setAside = control && existsSync(turnModel);
+if (setAside) renameSync(turnModel, `${turnModel}.off`);
 
 // Its own live-browser profile, new for every run: a dev server running on this computer already holds ~/.arcanus-browser,
 // a Chromium-based browser lets only one process use a profile, and a cookie kept from an earlier run (the gate below
@@ -38,7 +80,8 @@ const chrome = spawn(
     // A real GPU, or software rendering starves the models and every timing is wrong.
     "--headless=new", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist", "--no-first-run", "--window-size=1400,900",
     `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmpdir(), "arcanus-e2e-profile")}`,
-    ...(offline ? ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost"] : []),
+    ...(offline || control ? ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost"] : []),
+    ...(microphone ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${microphone}%noloop`, "--autoplay-policy=no-user-gesture-required"] : []),
     "about:blank",
   ],
   { stdio: "ignore" },
@@ -57,7 +100,7 @@ const gate = createServer((req, res) => {
 }).listen(GATE_PORT);
 // The server's whole tree, on Windows: it starts the live browser, which would otherwise outlive it and keep its profile.
 const kill = (child) => (process.platform === "win32" ? spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" }) : child.kill());
-const stop = (code) => (chrome.kill(), kill(server), gate.close(), rmSync(liveProfile, { recursive: true, force: true, maxRetries: 5 }), process.exit(code));
+const stop = (code) => (chrome.kill(), kill(server), gate.close(), rmSync(liveProfile, { recursive: true, force: true, maxRetries: 5 }), setAside && renameSync(`${turnModel}.off`, turnModel), process.exit(code));
 
 try {
   for (let i = 0; i < 60 && !(await fetch(URL_).then((r) => r.ok, () => false)); i++) await sleep(500);
@@ -89,18 +132,20 @@ try {
   };
   const send = (method, params = {}, sessionId) => new Promise((r) => (waiting.set(++seq, r), ws.send(JSON.stringify({ id: seq, method, params, ...(sessionId ? { sessionId } : {}) }))));
   const page = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.value;
-  /** Run `expression` in the sealed frame of the search engine artifact, and return its value. */
-  const inSearchEngine = async (expression) => {
-    const evaluate = (params, sessionId) => send("Runtime.evaluate", { returnByValue: true, awaitPromise: true, ...params }, sessionId);
+  /** Run `expression` in the sealed frame of the artifact whose page is titled `title`, and return its value. */
+  const inArtifact = async (title, expression) => {
+    // A worker's thread can be blocked for good (the runtime's pool threads wait on a lock): never wait on one.
+    const evaluate = (params, sessionId) => Promise.race([send("Runtime.evaluate", { returnByValue: true, awaitPromise: true, ...params }, sessionId), sleep(3000).then(() => ({}))]);
     for (const sessionId of sessions) {
-      if ((await evaluate({ expression: "document.title" }, sessionId)).result?.value === "Search engine") return (await evaluate({ expression }, sessionId)).result?.value;
+      if ((await evaluate({ expression: "document.title" }, sessionId)).result?.value === title) return (await evaluate({ expression }, sessionId)).result?.value;
     }
     for (const c of [...contexts.values()].reverse()) {
       if (!c.auxData?.isDefault || c.auxData.frameId === undefined) continue;
-      if ((await evaluate({ expression: "document.title", contextId: c.id })).result?.value === "Search engine") return (await evaluate({ expression, contextId: c.id })).result?.value;
+      if ((await evaluate({ expression: "document.title", contextId: c.id })).result?.value === title) return (await evaluate({ expression, contextId: c.id })).result?.value;
     }
-    throw new Error("The search engine's frame wasn't found");
+    throw new Error(`The ${title} artifact's frame wasn't found`);
   };
+  const inSearchEngine = (expression) => inArtifact("Search engine", expression);
   const text = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].at(-1)?.textContent ?? ""`);
   /** Wait until `read()` returns something truthy, and return it. */
   const until = async (what, read, seconds = 20) => {
@@ -132,6 +177,7 @@ try {
   await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
   // A clean slate for accounts and conversations; the model caches (Cache Storage) are kept.
   await send("Storage.clearDataForOrigin", { origin: URL_.slice(0, -1), storageTypes: "local_storage,indexeddb,file_systems" });
+  if (control) await send("Storage.clearDataForOrigin", { origin: URL_.slice(0, -1), storageTypes: "cache_storage" }); // the models come back from /models/
   await send("Page.navigate", { url: URL_ });
 
   // Signing in: a wrong password is refused, a new account is let in.
@@ -155,6 +201,41 @@ try {
   const boot = await until("the models to load", async () => ((await text(".msg[data-kind=boot] .msg-trace button")).startsWith("Boot log") ? text(".msg[data-kind=boot] .msg-trace button") : ""), offline ? 60 : 900);
   if (!/3\/4 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
   log(`models ready ${since()}: ${boot}`);
+
+  if (voice) {
+    // Smart Turn (listen/turn.worker.ts) hears whether a pause ends what was being said. "I want to know, um, if" and
+    // 1.6 s later the rest must be one message; the plain pause would answer the first half on its own. "What time is
+    // it in Tokyo?" is finished, and its turn must end without the long wait.
+    const said = async () => JSON.parse(await page(`JSON.stringify([...document.querySelectorAll('.msg[data-role=user] .msg-bubble')].map((e) => e.textContent.trim()))`));
+    // The detectors load once the models have; Smart Turn's first run compiles its GPU shaders (2 to 12 s here).
+    if (!control) await until("Smart Turn to be ready", () => page(`!!document.querySelector(".app-status[data-turn]")`), 60);
+    await click('[aria-label="Talk to Arcanus"]');
+    const opened = Date.now();
+    let last = "", still = 0;
+    await until("what was said, written down", async () => {
+      const now = JSON.stringify(await said());
+      still = now === last && Date.now() - opened > 16000 ? still + 1 : 0;
+      last = now;
+      return still >= 16; // 4 s with nothing new, after the lines have all been played
+    }, 120);
+    const messages = await said();
+    await click('[aria-label="End the voice conversation"]');
+    // What Smart Turn said about each pause is in the Graph of Thought: its rows are the mind's thoughts.
+    await until("the replies to finish", () => page(`!document.querySelector('.msg[aria-busy]')`), 180);
+    await type(".composer textarea", "open the graph of thought");
+    await enter();
+    const turns = await until("the Graph of Thought", () => inArtifact("Graph of Thought", "document.body.innerText").catch(() => ""), 20);
+    const verdicts = [...String(turns ?? "").matchAll(/Smart Turn[^\n·]*/g)].map((m) => m[0]);
+    log(`heard ${messages.length} messages${control ? " (Smart Turn blocked)" : ""}:\n        ${messages.map((m) => JSON.stringify(m)).join("\n        ")}`);
+    log(`turns: ${verdicts.length ? verdicts.join(" | ") : "(not found in the Graph of Thought)"}`);
+    if (!control) {
+      const joined = messages.find((m) => /know/i.test(m));
+      if (!joined || !/tokyo/i.test(joined) || !/rain/i.test(joined)) throw new Error(`The sentence said in two breaths was not one message: ${JSON.stringify(messages)}`);
+      if (!messages.some((m) => /time/i.test(m) && /tokyo/i.test(m))) throw new Error(`The finished question was not heard: ${JSON.stringify(messages)}`);
+    }
+    console.log(`e2e voice ok${control ? " (control)" : ""}`);
+    stop(0);
+  }
 
   // Answered without the language model, and right.
   const sum = await ask("What's (12 + 8) * 3?");

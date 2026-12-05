@@ -33,10 +33,10 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 190 MB of models (SmolLM2 180 MB, Paradee 9 MB), and Moonshine's 51 MB the first time you talk; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
+Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 190 MB of models (SmolLM2 180 MB, Paradee 9 MB), Smart Turn's 32 MB once they are ready, and Moonshine's 51 MB the first time you talk; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
 
 ```bash
-npm run models              # optional, once: fetch the models into public/models (~250 MB, git-ignored)
+npm run models              # optional, once: fetch the models into public/models (~280 MB, git-ignored)
 npm run models -- --large   # the larger SmolLM2 too (~390 MB more)
 ```
 
@@ -147,7 +147,8 @@ That speed is what makes it live:
 
 - **Your words appear as you say them.** Every half second while you talk, what you have said so far is written again and shown.
 - **Talking over Arcanus stops it mid-sentence.** Two words of yours that are not its own echo are enough; it does not wait for you to finish. Only clear, sustained speech counts while it speaks, and anything that is mostly Arcanus's own words is dropped, so it doesn't answer itself through your speakers.
-- **A sentence said in two breaths is one message.** Speak again within about a second of pausing and both halves are answered together, in place of the reply to the first half ("what time is it … in Tokyo").
+- **It hears when you've finished, not just that you paused.** A fifth of a second into each pause, [Smart Turn](https://github.com/pipecat-ai/smart-turn) v3.2 (pipecat-ai, BSD-2; the 32 MB GPU build, in its own worker) listens to the last 8 s of sound and says whether you are done. Done: the turn ends at about 0.3 s of quiet instead of 0.5 s. More coming ("I want to know, um, if…"): it waits up to 2 s for the rest, so the first half is never answered on its own. No answer within 0.6 s: the turn ends anyway. It runs on WebGPU because everything else runs on the CPU: in Chrome on an Intel UHD laptop it answers in 110 to 340 ms, where one WASM thread took 250 ms idle and over 900 ms beside Moonshine and SmolLM2, too late for its pause. With no WebGPU it isn't used. Its input, Whisper's log-mel, is computed in `src/modules/listen/turn.ts` (about 6 ms a second of sound, five times faster than Transformers' extractor, checked against it by `npm run check`). It loads once the language model has, so the first tap is ready; the Graph of Thought shows its verdict beside what it heard. Until it's ready, or without it, the pause alone decides, as before.
+- **A sentence said in two breaths is one message.** Speak again within about a second of a turn ending and both halves are answered together, in place of the reply to the first half ("what time is it … in Tokyo"). With Smart Turn this is the fallback for when it guessed "done" too soon.
 - **The words are ready when you stop.** Writing starts as soon as you begin to pause, and replies start speaking at their first comma rather than their first full stop.
 
 Headphones make barge-in the most reliable. The microphone needs HTTPS (or localhost).
@@ -191,7 +192,7 @@ src/
     web/          Arcanus's browser: history, reader view, the Browser pane (pages come through src/app/api/web)
     llm/          SmolLM2: worker + client, with a cache of finished replies
     voice/        Paradee: worker + playback through the analyser, with a cache of spoken sentences
-    listen/       speech to text, full duplex: microphone frames, Silero voice detection (vad.worker.ts), the utterance segmenter (segment.ts), Moonshine tiny (listen.worker.ts)
+    listen/       speech to text, full duplex: microphone frames, Silero voice detection (vad.worker.ts), the utterance segmenter (segment.ts), Smart Turn end-of-turn detection (turn.ts, turn.worker.ts), Moonshine tiny (listen.worker.ts)
     mind/         the live Graph of Thought: every thought a node, its parents its edges, laid out as a graph (layout.ts)
     artifacts/    the Artifacts pane: a tab for each artifact and open file, the sealed frame a file artifact runs in (seal.ts), the bridge that is its only way in (bridge.ts), and the libraries it may import (modules.ts)
     chat/         conversations (store.ts), answering (conversation.ts), the chat panel UI
@@ -212,4 +213,4 @@ Three checks, from fast to whole:
 
 - `npm run check` runs the pure logic in Node: routing on held-out messages, retrieval, text handling, accounts.
 - `npm run eval` scores what SmolLM2 writes for a fixed set of messages, built into the same prompts the app sends (needs `npm run models`). A prompt or model change has to beat its count; `npm run eval -- HuggingFaceTB/SmolLM2-360M-Instruct` scores the larger model.
-- `npm run build && npm run e2e` boots the built app in Chrome and checks signing up, the greeting, the models loading, a sum, a written reply and a reload. Add `-- --offline` to prove a boot with every outside host blocked.
+- `npm run build && npm run e2e` boots the built app in Chrome and checks signing up, the greeting, the models loading, a sum, a written reply and a reload. Add `-- --offline` to prove a boot with every outside host blocked. `-- --voice` talks to it instead, through a fake microphone (Windows: System.Speech says the lines): a sentence said in two breaths must be one message. Add `--control` to keep Smart Turn from loading and see the pause alone decide.

@@ -6,11 +6,13 @@
 // order, so a slow score never stalls the mic. The segmenter cuts out each thing you say when you pause, and Moonshine
 // writes it down while the mic keeps listening. It also writes what you have said so far every half second while you
 // are still talking (onPartial): that is what shows your words as you say them, and what lets real words stop Arcanus
-// mid-sentence instead of after you finish.
+// mid-sentence instead of after you finish. Early in each pause Smart Turn (turn.worker.ts) hears whether you are done:
+// done, and the turn ends sooner than the pause alone would end it; not done, and it waits for the rest.
 import { afterGpu } from "@/shared/boot";
 import { Store, IDLE, errorText, startWorker, type Engine, type LoadState } from "@/shared/store";
 import { voice } from "@/modules/voice";
 import { detectorFree, FPS, FRAME, Loudness, RATE, Segmenter } from "./segment";
+import { COMPLETE } from "./turn";
 
 // Words so far, while you talk. The whole utterance is written again each time, so the cost grows with its length:
 // past PARTIAL_MOST nothing more is written until you pause, or the last words would wait behind it.
@@ -75,16 +77,19 @@ type Session = {
   since: number;
   /** When the last thing said was cut out of the stream. */
   cutAt: number;
+  /** What Smart Turn said about the pause that ended (or is ending) the utterance, for the Graph of Thought. */
+  turn: string;
 };
 
 class Listen {
-  state = new Store<LoadState & { on: boolean; hearing: boolean; writing: boolean; problem: string; partial: string }>({
+  state = new Store<LoadState & { on: boolean; hearing: boolean; writing: boolean; problem: string; partial: string; turn: boolean }>({
     ...IDLE,
     on: false,
     hearing: false,
     writing: false,
     problem: "",
     partial: "", // what is being said right now, as far as it has been written
+    turn: false, // Smart Turn is ready: pauses end when you are done, not after a fixed wait
   });
   private worker: Promise<Worker> | null = null;
   private pending = new Map<number, Pending>();
@@ -95,9 +100,14 @@ class Listen {
   private queued = 0; // transcriptions waiting or running
   /** How long the last thing took to write down, ms: the Graph of Thought shows it beside what was heard. */
   took = 0;
+  /** What Smart Turn said about the pause that ended it, or "" without Smart Turn: shown beside it too. */
+  ended = "";
   private jobs = 0;
   private vad: Worker | null = null;
   private vadReady = false;
+  private turn: Worker | null = null;
+  private turnReady = false;
+  private turnTried = false;
   private worklet = false;
   /** The one frame waiting on Silero. Flushed with loudness if the next frame arrives first, so the mic never queues. */
   private held: Held | null = null;
@@ -120,6 +130,12 @@ class Listen {
     }));
     this.worker.catch(() => (this.worker = null));
     return this.worker;
+  }
+
+  /** Load the voice and turn detectors ahead of the mic: Smart Turn's GPU compile takes seconds, and the first thing
+   *  said after a tap should already be heard by it. Small (Silero 2 MB, Smart Turn 32 MB), so it waits only for boot. */
+  prepare() {
+    if (Listen.supported()) this.detector();
   }
 
   /** Whether this browser can record at all. */
@@ -166,8 +182,9 @@ class Listen {
       mute.gain.value = 0;
       src = ctx.createMediaStreamSource(stream);
       src.connect(node).connect(mute).connect(ctx.destination);
-      this.session = { sid, stream, node, src, mute, seg: new Segmenter(), loud: new Loudness(), talk, guess: null, utterance: 0, since: 0, cutAt: -Infinity };
+      this.session = { sid, stream, node, src, mute, seg: new Segmenter(), loud: new Loudness(), talk, guess: null, utterance: 0, since: 0, cutAt: -Infinity, turn: "" };
       this.session.seg.fast = this.vadReady;
+      this.session.seg.judge = this.turnReady;
     } catch (error) {
       node?.disconnect();
       src?.disconnect();
@@ -204,6 +221,45 @@ class Listen {
       else if (data.type === "p") this.scoredBack(data.sid ?? -1, data.id ?? -1, data.p ?? -1);
     };
     worker.postMessage({ type: "load" });
+    this.turnDetector();
+  }
+
+  /** Start the turn detector (Smart Turn) once. Until it says ready, and for good if it can't (no WebGPU), pauses end
+   *  by their length alone. Its GPU compile waits its turn behind any other (afterGpu). */
+  private turnDetector() {
+    if (this.turn || this.turnTried) return;
+    this.turnTried = true;
+    const worker = new Worker(new URL("./turn.worker.ts", import.meta.url), { type: "module" });
+    this.turn = worker;
+    let settle = () => {};
+    const drop = () => {
+      settle();
+      worker.terminate();
+      this.turn = null;
+      this.turnReady = false;
+      this.state.set({ turn: false });
+      if (this.session) this.session.seg.judge = false;
+    };
+    worker.onerror = drop;
+    worker.onmessage = ({ data }: MessageEvent<{ type: string; sid?: number; id?: number; p?: number; ms?: number }>) => {
+      if (data.type === "ready") {
+        settle();
+        this.turnReady = true;
+        this.state.set({ turn: true });
+        if (this.session) this.session.seg.judge = true;
+      } else if (data.type === "error") drop();
+      else if (data.type === "p") this.judged(data.sid ?? -1, data.id ?? -1, data.p ?? -1, data.ms ?? 0);
+    };
+    void afterGpu(() => new Promise<void>((done) => ((settle = done), worker.postMessage({ type: "load" }))));
+  }
+
+  /** Smart Turn's answer about a pause: it may end the turn now, or let it wait for more. */
+  private judged(sid: number, id: number, p: number, ms: number) {
+    const s = this.session;
+    if (!s || s.sid !== sid || id !== s.seg.asking) return; // its pause is over: talked over, or ended without it
+    s.turn = p < 0 ? "Smart Turn failed, the pause decided" : `Smart Turn: ${p >= COMPLETE ? "done" : "more coming"} (${p.toFixed(2)}) in ${ms} ms`;
+    const clip = s.seg.verdict(id, p < 0 ? null : p >= COMPLETE);
+    if (clip) this.finish(s, clip);
   }
 
   /** One frame came in. Hear it now if Silero is busy or absent; otherwise hold it for the one frame Silero needs. */
@@ -250,20 +306,32 @@ class Listen {
       s.since = PARTIAL_EVERY - PARTIAL_FIRST;
       this.state.set({ hearing: true, partial: "" });
       s.talk.onSpeech(sure && strict, performance.now() - s.cutAt < RESUME_MS);
+    } else if (out === "ask") {
+      // Early in the pause: is that the end of what they're saying? The answer comes back through judged().
+      const clip = s.seg.clip();
+      s.turn = "Smart Turn: no answer in time";
+      this.turn?.postMessage({ type: "judge", sid: s.sid, id: s.seg.asking, samples: clip }, [clip.buffer]);
     } else if (out === "pause") {
       // The pause is already the finished clip. It is written while the pause runs out, so the words are ready when you stop.
       s.guess = this.sofar(s, s.seg.clip());
     } else if (out === "resume") {
       s.guess = null;
     } else if (out instanceof Float32Array) {
-      this.state.set({ hearing: false });
-      s.cutAt = performance.now();
-      this.write(s, s.guess ?? this.later(out), out.length / RATE);
-      s.guess = null;
+      this.finish(s, out);
     } else if (s.seg.speaking && ++s.since >= PARTIAL_EVERY && !this.queued && s.seg.samples <= PARTIAL_MOST) {
       // Mid-word and nothing else being written: write the words so far. In a pause it waits, so the last words never do.
       this.sofar(s, s.seg.clip());
     }
+  }
+
+  /** The utterance is over: write it down (it may already be written, from its pause) and hand its words on. */
+  private finish(s: Session, clip: Float32Array) {
+    this.state.set({ hearing: false });
+    s.cutAt = performance.now();
+    this.ended = s.turn;
+    s.turn = "";
+    this.write(s, s.guess ?? this.later(clip), clip.length / RATE);
+    s.guess = null;
   }
 
   /** Write the utterance so far, and hand its words on as soon as they are written, unless it was the one before. */
