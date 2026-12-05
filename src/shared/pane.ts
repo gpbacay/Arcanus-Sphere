@@ -4,7 +4,7 @@
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { Store, useStore } from "./store";
-import { closed, onlyChat, picked, placed, sectionOf, shifted, shownAt, toggled, type Page, type Section, type Side, type View } from "./sections";
+import { closed, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, toggled, type Page, type Section, type Side, type View } from "./sections";
 
 export { dockInArtifacts, editorInArtifacts, osDrawsEditor, sectionOf, SECTIONS, shownAt } from "./sections";
 export type { Page, Section, Side } from "./sections";
@@ -22,8 +22,8 @@ const ARTIFACT_KEY = "arcanus.artifact";
 export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean };
 
 /** The artifacts in the bottom panel, not the top strip: the terminal (a page built into Arcanus: it runs the shell,
- *  which a sealed frame can't) and the Graph of Thought (a file, .arcanus/artifacts/graph-of-thought.html). */
-export const DOCKED = ["terminal", "graph-of-thought.html"];
+ *  which a sealed frame can't). It belongs to the editor: it is drawn only with the editor, never under another artifact. */
+export const DOCKED = ["terminal"];
 
 // The chat (left sidebar), the Artifacts with the open files (center), the terminal under them, and the Operating
 // System (right) from the start; a phone shows the chat alone (app/page.tsx).
@@ -71,11 +71,15 @@ export function openArtifact(artifact: string) {
   openPane("artifacts");
 }
 
-/** Open the bottom panel on a tab (the one it had, unless told). It is drawn where the center is: with neither the
- *  Artifacts nor the Operating System open, the Artifacts open to hold it. */
+/** Open the bottom panel on a tab (the one it had, unless told). It goes with the editor: unless the Operating System is
+ *  drawing it or the Artifacts' Editor tab is open, the Operating System opens expanded to hold both. */
 export function openDock(bottom = pane.state.bottom) {
   pane.set({ dock: true, bottom });
-  if (!sectionOf(pane.state, "artifacts") && !sectionOf(pane.state, "os")) openPane("artifacts");
+  const s = pane.state;
+  if (osDrawsEditor(s) || (s.artifact === "editor" && shownAt(s, "artifacts"))) return;
+  openPane("os");
+  const side = shownAt(pane.state, "os");
+  if (side === "left" || side === "right") pane.set({ expanded: side });
 }
 export const closeDock = () => pane.set({ dock: false });
 export const toggleDock = () => (pane.state.dock ? closeDock() : openDock());

@@ -31,9 +31,9 @@ export const osDrawsEditor = (s: View) => (s.expanded !== null && s[s.expanded] 
  *  Closing the Operating System leaves the editor tab when it was the one open. */
 export const editorInArtifacts = (s: View) => !osDrawsEditor(s) && (shownAt(s, "os") != null || s.artifact === "editor");
 
-/** The bottom panel (the terminal, the Graph of Thought) sits at the foot of the Artifacts (the center, to start) while
- *  the Operating System isn't drawing the editor and the Artifacts are on screen; otherwise at the foot of the Operating System. */
-export const dockInArtifacts =(s: View) => !osDrawsEditor(s) && shownAt(s, "artifacts") != null;
+/** The bottom panel (the terminal) belongs to the editor: at the foot of the Operating System while it draws the editor,
+ *  otherwise at the foot of the Artifacts, on the Editor tab only. */
+export const dockInArtifacts = (s: View) => !osDrawsEditor(s);
 
 const openPage =(s: Layout) => SECTIONS.map((k) => s[k]).find((p): p is Page => !!p) ?? null;
 

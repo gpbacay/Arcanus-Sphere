@@ -70,10 +70,10 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   // The files open in the editor's first group, one line each ("*" first when unsaved), and the one it shows.
   const open = useStore(ide, (s) => s.tabs.filter((t) => t.in.includes(0)).map((t) => (t.text !== t.saved ? "*" : "") + t.path).join("\n"));
   const editing = useStore(ide, (s) => s.active);
-  const dock = useStore(pane, (s) => s.dock && dockInArtifacts(s));
+  const dockOpen = useStore(pane, (s) => s.dock && dockInArtifacts(s));
   // What Arcanus ships comes first, then its built-in pages, then the artifacts you or Arcanus added, then the open
   // files: the editor page is a tab per file, and none while no file is open.
-  const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name)).map(fileTab); // the Graph of Thought is in the bottom panel
+  const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name)).map(fileTab);
   const built: Tab[] = pages.filter((p) => p.id !== "editor").map((p) => ({ ...p, key: p.id }));
   const editor = pages.find((p) => p.id === "editor");
   const opened: Tab[] =
@@ -102,6 +102,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     if (current && shown && shown !== pane.state.artifact) pickArtifact(shown);
   }, [current, shown]);
   const file = active?.file;
+  const dock = dockOpen && active?.id === "editor"; // the terminal goes with the editor, not with every artifact
 
   const choose = (tab: Tab) => {
     if (tab.path) showTab(0, tab.path);
@@ -197,8 +198,8 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
           active?.view
         )}
       </div>
-      {/* The bottom panel (the terminal, the Graph of Thought), at the foot of the center: the Operating System draws it
-          only while it draws the editor too. */}
+      {/* The bottom panel (the terminal), at the foot of the Editor tab: the Operating System draws it while it draws the
+          editor itself. */}
       {dock ? <Dock /> : null}
     </section>
   );

@@ -3517,6 +3517,51 @@ button.md-wiki:hover {
   max-width: 760px;
 }
 
+/* The AR Engine in the center: the chat floats over it, as it did before the workbench. Its header, messages and composer
+   take clicks; the engine can be dragged between them. Any other artifact, or the editor, has the chat as a column. */
+@media (min-width: 768px) {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]):not(:has(> .side-pane[data-at="left"])) {
+    --left-w: 0px;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]):not(:has(> .side-pane[data-at="right"])) {
+    --right-w: 0px;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
+    --chat-w: min(620px, 100%);
+    grid-column: 2;
+    grid-row: 2;
+    z-index: 20;
+    align-items: center;
+    margin: 48px 0 8px; /* below the Artifacts' tab strip */
+    border: 0;
+    background: none;
+    pointer-events: none;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > * {
+    pointer-events: auto;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .thread {
+    pointer-events: none; /* its messages scroll it */
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) .thread > * {
+    pointer-events: auto;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.thread, .composer) {
+    width: 100%;
+    max-width: var(--chat-w);
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.panel-head, .undo) {
+    width: calc(100% - 16px);
+    max-width: calc(var(--chat-w) - 16px);
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .panel-head {
+    border: 1px solid rgba(150, 215, 245, 0.32);
+    border-radius: var(--r);
+    background: rgba(2, 6, 12, 0.58);
+    backdrop-filter: blur(12px) saturate(1.3);
+  }
+}
+
 /* The Artifacts' strip: an open file's tab has its own close button and shows when it has unsaved changes. */
 .art-file {
   display: inline-flex;
