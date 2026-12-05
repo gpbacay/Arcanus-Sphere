@@ -4,10 +4,11 @@
 // and a cache of finished replies.
 import { Lru } from "@/shared/lru";
 import { Store, IDLE, startWorker, type Engine, type LoadState } from "@/shared/store";
+import { cloudOn, cloudSettings, cloudWrite } from "./cloud";
 
 export type Turn = { role: "system" | "user" | "assistant"; content: string };
 /** `prompted`: the prompt's length in tokens; `reused`: how many of them came from the last reply's KV cache. */
-export type Written = { text: string; tokens: number; firstMs: number; perSecond: number; prompted?: number; reused?: number; cached?: boolean };
+export type Written = { text: string; tokens: number; firstMs: number; perSecond: number; prompted?: number; reused?: number; cached?: boolean; /** The cloud model that wrote it. */ cloud?: string; /** Why the cloud model didn't, so SmolLM2 did. */ fellBack?: string };
 type Pending = { onToken: (text: string) => void; resolve: (r: Written) => void; reject: (e: Error) => void };
 
 // The two sizes of SmolLM2. Scored by `npm run eval` on the same 26 messages: 135M passed 19 and 360M passed 24,
@@ -47,6 +48,7 @@ class Llm {
   private replies = new Lru<string, Written>(32);
   // The worker writes one thing at a time: a reply asked for while the boot greeting is written waits for it.
   private turn: Promise<unknown> = Promise.resolve();
+  private aborts = new Set<AbortController>();
 
   start() {
     // Its own worker, started with the sphere, not after it. The render loop never waits on this download.
@@ -68,6 +70,26 @@ class Llm {
     onToken: (text: string) => void,
     opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string },
   ): Promise<Written> {
+    // A cloud model of your own, when one is chosen (cloud.ts). It failing before a word: SmolLM2 writes instead.
+    let fellBack: string | undefined;
+    if (cloudOn()) {
+      const abort = new AbortController();
+      this.aborts.add(abort);
+      let wrote = false;
+      try {
+        return await cloudWrite(turns, (piece) => ((wrote = true), onToken(piece)), { signal: abort.signal, short: opts?.maxNewTokens !== undefined });
+      } catch (err) {
+        fellBack = `${cloudSettings().model}: ${err instanceof Error ? err.message : String(err)}`;
+        if (wrote) throw err; // half a reply is out: SmolLM2 starting over would say it twice
+      } finally {
+        this.aborts.delete(abort);
+      }
+    }
+    const local = await this.writeHere(turns, onToken, opts);
+    return fellBack ? { ...local, fellBack } : local;
+  }
+
+  private async writeHere(turns: Turn[], onToken: (text: string) => void, opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string }): Promise<Written> {
     const key = opts?.fresh || opts?.sample ? null : JSON.stringify(turns);
     const hit = key ? this.replies.get(key) : undefined;
     if (hit) {
@@ -94,11 +116,15 @@ class Llm {
   /** Stop what is being written now. */
   stop() {
     this.stopped = this.seq;
+    for (const abort of this.aborts) abort.abort();
     void this.worker?.then((w) => w.postMessage({ type: "stop" }), () => undefined);
   }
 }
 
 export const llm = new Llm();
+
+/** The model that writes replies now: the cloud model chosen in Settings, or SmolLM2 on this device. */
+export const writerLabel = () => (cloudOn() ? cloudSettings().model : MODELS[modelSize()].label);
 
 export const llmEngine: Engine = {
   name: "SmolLM2",

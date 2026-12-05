@@ -7,7 +7,7 @@ import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { power, setPower } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
-import { modelSize, MODELS, setModelSize, type ModelSize } from "@/modules/llm";
+import { CLAUDE_MODELS, cloudSettings, modelSize, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { mind } from "@/modules/mind";
 import { voice } from "@/modules/voice";
@@ -249,6 +249,71 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <option value="large">{MODELS.large.label} · better answers · 390 MB</option>
         </select>
       </label>
+      <CloudModel />
     </AppDialog>
+  );
+}
+
+/** Optional: your own cloud model (Claude, ChatGPT, or any OpenAI-compatible service) writes the replies. */
+function CloudModel() {
+  const [cloud, setCloud] = useState<Cloud>(cloudSettings);
+  const [saved, setSaved] = useState("");
+  const set = (patch: Partial<Cloud>) => (setCloud((c) => ({ ...c, ...patch })), setSaved(""));
+  const pick = (provider: Provider) =>
+    set({ provider, model: provider === "anthropic" ? CLAUDE_MODELS[0] : "", base: provider === "openai" ? OPENAI_BASES[0].url : "", key: "" });
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    saveCloud(cloud);
+    setSaved(cloud.provider === "off" ? "Replies are written on this device." : `Replies are written by ${cloud.model}.`);
+  };
+  const id = useId();
+  return (
+    <form className="model-row cloud-form" onSubmit={save}>
+      <span className="setting-label">Cloud model (optional)</span>
+      <span className="setting-note">
+        Bring your own: a model of yours writes the replies instead of SmolLM2. Your key stays in this browser and goes only to that provider. Everything else stays on this device, and if the cloud can&apos;t answer, SmolLM2 does.
+      </span>
+      <select className="field" aria-label="Provider" value={cloud.provider} onChange={(event) => pick(event.target.value as Provider)}>
+        <option value="off">Off · on this device only</option>
+        <option value="anthropic">Anthropic · Claude</option>
+        <option value="openai">OpenAI-compatible · ChatGPT, Gemini, OpenRouter, Groq, Ollama</option>
+      </select>
+      {cloud.provider === "off" ? null : (
+        <>
+          {cloud.provider === "openai" ? (
+            <>
+              <input className="field" aria-label="Base URL" placeholder="Base URL" list={`${id}-bases`} value={cloud.base} onChange={(event) => set({ base: event.target.value })} required />
+              <datalist id={`${id}-bases`}>
+                {OPENAI_BASES.map((b) => (
+                  <option key={b.url} value={b.url}>
+                    {b.label}
+                  </option>
+                ))}
+              </datalist>
+            </>
+          ) : null}
+          <input className="field" aria-label="Model" placeholder={cloud.provider === "anthropic" ? "claude-opus-5-5" : "Model name, as the provider calls it"} list={`${id}-models`} value={cloud.model} onChange={(event) => set({ model: event.target.value })} required />
+          <datalist id={`${id}-models`}>{cloud.provider === "anthropic" ? CLAUDE_MODELS.map((m) => <option key={m} value={m} />) : null}</datalist>
+          <input
+            className="field"
+            type="password"
+            autoComplete="off"
+            aria-label="API key"
+            placeholder={cloud.provider === "openai" ? "API key (none for Ollama)" : "API key"}
+            value={cloud.key}
+            onChange={(event) => set({ key: event.target.value })}
+            required={cloud.provider === "anthropic"}
+          />
+        </>
+      )}
+      <div className="row">
+        <button type="submit" className="btn btn-primary">
+          Save
+        </button>
+        <span className="setting-note" role="status">
+          {saved}
+        </span>
+      </div>
+    </form>
   );
 }

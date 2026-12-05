@@ -3817,3 +3817,12 @@ button.md-wiki:hover {
   top: 6px;
   right: 6px;
 }
+
+.cloud-form {
+  margin-top: 14px;
+}
+.cloud-form .row {
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}

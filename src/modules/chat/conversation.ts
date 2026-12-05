@@ -5,7 +5,7 @@ import { asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQue
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { listen } from "@/modules/listen";
-import { llm, modelSize, MODELS, type Turn } from "@/modules/llm";
+import { cloudOn, llm, modelSize, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
@@ -62,9 +62,11 @@ async function learnFacts(text: string, root: string) {
 // context, but on WebAssembly every token it reads costs time
 // before the first word, so the budget stays far below that. Older turns are cut short for the same reason.
 // ponytail: characters, not tokens (about 4 to 1 in English). Count tokens if the budget ever needs to be exact.
-const BUDGET = 3200;
-const HISTORY = 6;
-const HISTORY_CHARS = 600;
+// A cloud model of your own reads far more, and reading costs no time on this device: more notes, more turns.
+let BUDGET = 3200;
+let HISTORY = 6;
+let HISTORY_CHARS = 600;
+const sizeContext = () => ([BUDGET, HISTORY, HISTORY_CHARS] = cloudOn() ? [16000, 20, 4000] : [3200, 6, 600]);
 
 type Report = ReturnType<typeof assemble>["report"];
 /** The last reply's context, for /context. */
@@ -222,6 +224,7 @@ const conversed = (prior: Msg[]) => prior.filter((m) => !m.kind && m.text && !re
  * that. Small, and laid out so SmolLM2 reads only the new turn. `from` is the thought the context is built for.
  */
 async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Promise<Built> {
+  sizeContext();
   const [notes, guard, desk, handed] = await Promise.all([memories().catch(() => []), guardrails().catch(() => ""), deskNow(filesNow()), attachedSections()]);
   const recalled = recallNotes(user.text, notes);
   const talk = conversed(prior).map((m): Turn => ({ role: m.role, content: m.text }));
@@ -256,6 +259,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
 
 /** What a typed reply is written from. `from` is the thought the context is built for. */
 async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | undefined, from: string): Promise<Built> {
+  sizeContext();
   const text = ask(user, skill);
   const pinned = pinnedNow();
   // The user's books, for plain chat only: a skill, Arcanus's own facts or the web already say what to answer from.
@@ -661,13 +665,16 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const built = liveCall ? await buildLive(prior, user, plan, decision) : await buildTurns(prior, user, plan, skill, decision);
     if (stale()) return;
     if (built.step) trace = [...trace, built.step];
-    const writing = (description: string): ThoughtStep => ({ label: liveCall ? "SmolLM2 · spoken" : "SmolLM2", description, status: "active" });
-    const ready = llm.state.state.status === "ready";
-    show([...trace, writing(ready ? "Writing on this device" : "Waiting for the model to load on this device")]);
+    const writer = writerLabel();
+    const cloud = cloudOn();
+    const writing = (description: string): ThoughtStep => ({ label: liveCall ? `${writer} · spoken` : writer, description, status: "active" });
+    const ready = cloud || llm.state.state.status === "ready";
+    const where = cloud ? "Writing in the cloud" : "Writing on this device";
+    show([...trace, writing(ready ? where : "Waiting for the model to load on this device")]);
     const generating = thought("generate", "Writing the reply", {
       parents: [built.context],
       active: true,
-      detail: ready ? "SmolLM2 is writing" : "waiting for SmolLM2 to load",
+      detail: ready ? `${writer} is writing` : "waiting for SmolLM2 to load",
     });
     // A reply grounded in its own notes is about itself, so it is said by itself (asSelf), whatever the model slipped into.
     // Every reply with facts keeps their years and pronouns: "2015" and "she" from notes that say 2025 and he are put back.
@@ -704,7 +711,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
             voice.say(line);
           }
           if (sentences.length) speaking ??= voiced(generating);
-          show([...trace, writing("Writing on this device")], strayed ? said.join(" ") : own(shown));
+          show([...trace, writing(where)], strayed ? said.join(" ") : own(shown));
         },
         { maxNewTokens: spoken ? VOICE_TOKENS : undefined }
       );
@@ -723,7 +730,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     }
     if (stale()) return;
     // A spoken reply that hit its token cap ends mid-sentence: don't say, or keep, the broken end.
-    const cutOff = spoken && result.tokens >= VOICE_TOKENS;
+    const cutOff = spoken && !result.cloud && result.tokens >= VOICE_TOKENS; // a cloud reply is not capped by tokens
     if (unspoken.trim() && !cutOff && !strayed) {
       if (strays(own(unspoken))) strayed = true;
       else {
@@ -742,8 +749,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const wrote = result.cached
       ? { label: "Recalled an earlier reply", description: "Same prompt as before, and SmolLM2 writes the same words for it, so it didn't run again" }
       : {
-          label: `${MODELS[modelSize()].label} wrote this`,
-          description: `First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}`,
+          label: `${result.cloud ?? MODELS[modelSize()].label} wrote this`,
+          description: result.cloud
+            ? `First word in ${(result.firstMs / 1000).toFixed(1)} s · about ${result.tokens} tokens · in the cloud`
+            : `First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}${result.fellBack ? ` · the cloud model couldn't (${result.fellBack.slice(0, 120)})` : ""}`,
         };
     const grounded = built.evidence.length ? grounding(text, built.evidence) : null;
     // Grounded is not answered: "Arcanus" is in its notes, but it is not the name of its creator.

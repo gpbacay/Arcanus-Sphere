@@ -4,7 +4,7 @@ import { Cpu, Mic, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { account } from "@/modules/account";
 import { useBusy } from "@/modules/chat";
 import { listen } from "@/modules/listen";
-import { llm, modelSize, MODELS } from "@/modules/llm";
+import { cloudOn, llm, modelSize, MODELS, writerLabel } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
 import { power } from "@/shared/power";
@@ -32,7 +32,7 @@ export function StatusBar() {
       </span>
       <span className="status-item" title="The language model that writes replies, on this device" data-bad={model === "error" || undefined}>
         <Cpu size={12} aria-hidden />
-        {MODELS[modelSize()].label} · {MODEL_STATE[model]}
+        {cloudOn() ? `${writerLabel()} · cloud` : `${MODELS[modelSize()].label} · ${MODEL_STATE[model]}`}
       </span>
       <span className="status-item" title={muted ? "Replies are not spoken (Settings)" : "Replies are spoken"}>
         {muted ? <VolumeX size={12} aria-hidden /> : <Volume2 size={12} aria-hidden />}
