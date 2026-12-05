@@ -5,3 +5,4 @@ export { asksForFact, lookupQuery } from "./shelf";
 export { grounding } from "./ground";
 export { searchIntent } from "./arc1";
 export type { Outcome } from "./skills";
+export { coreOf, exchanges, factsIn, nextNote } from "./context";

@@ -14,6 +14,10 @@ import { Occipital } from "gpbacay-arcane/occipital";
 import { syncShelf } from "./library";
 import { arc1 } from "./arc1";
 import { ASK_WEB, GO, LINK, decide, rememberTrip, routerMemory } from "./routes";
+import { asksAgain, lastSubject, setSubject, withSubject } from "./context";
+
+/** The route the last message took, so a follow-up on a web search searches again. */
+let lastRoute: string | null = null;
 import { CHAT, SKILLS, selfNotes } from "./skills";
 
 export interface Plan {
@@ -140,14 +144,26 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
   teachTools(memory);
   // ponytail: waits at most 500 ms for the scripts to be read, so a slow first open of the files never holds a reply.
   await Promise.race([teachScripts(memory), new Promise((resolve) => setTimeout(resolve, 500))]);
-  const decided = await decide(memory, text, SKILLS);
+  const said = text;
+  let decided = await decide(memory, text, SKILLS);
+  // A follow-up that only points back ("how far is it", "who founded it") is read with the last subject put back in:
+  // taken when that wording is claimed outright, or, right after a web search, when it asks something again.
+  const about = !decided.claimed && !opts?.local ? withSubject(text, lastSubject()) : null;
+  let followed = false;
+  if (about) {
+    const again = await decide(memory, about, SKILLS);
+    if (again.claimed) [decided, text, followed] = [again, about, true];
+    else if (lastRoute === "web" && asksAgain(said)) [decided, text, followed] = [{ ...decided, route: "web", claimed: "a follow-up on the last search" }, about, true];
+  }
+  lastRoute = decided.route;
   if (decided.route !== "location") rememberTrip(null); // the talk moved on: "how long will it take" is no longer about that trip
+  if (decided.route !== "location" && decided.route !== "web") setSubject(null); // the skills that run set the next one
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
   // are bare expressions, whose only words are numbers, and numbers would vote math for any message holding them. Not
-  // device or source: they are decided by their claim alone (routes.ts).
-  if (decided.claimed && decided.route !== "math" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
+  // device or source: they are decided by their claim alone (routes.ts). Not a follow-up: its words came from before.
+  if (decided.claimed && !followed &&decided.route !== "math" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
   const voters = decided.neighbors.slice(0, 3);
   const why = decided.claimed
     ? ` · ${decided.claimed}, so ${decided.route}`
@@ -157,7 +173,7 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
         ? " · nothing similar, so chat"
         : "";
   const trace: ThoughtStep[] = [
-    read(text),
+    followed ? { ...read(said), description: `${read(said).description} → read as: ${text}` } : read(text),
     {
       label: `Hippocampus · ${decided.route}`,
       description: `${Math.round(decided.confidence * 100)}% of the vote · ${ms} ms${why}`,
@@ -196,15 +212,16 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
   return { route: "chat", trace };
 }
 
-let notes: { key: string; memory: Hippocampus } | null = null;
+const recallers = new Map<string, { key: string; memory: Hippocampus }>();
 
 /** The `k` notes most like `text`, by words and letters (Hippocampus + Occipital). Nothing when none share a word. */
-export function recallNotes<T extends { id: string; text: string }>(text: string, all: T[], k = 2): T[] {
+export function recallNotes<T extends { id: string; text: string }>(text: string, all: T[], k = 2, slot = "notes"): T[] {
   const key = JSON.stringify(all);
-  if (notes?.key !== key) {
+  let kept = recallers.get(slot);
+  if (kept?.key !== key) {
     const memory = new Hippocampus(null, { k, occipital: new Occipital() });
     for (const note of all) memory.remember(note.text, note.id);
-    notes = { key, memory };
+    recallers.set(slot, (kept = { key, memory }));
   }
-  return notes.memory.neighbors(text).flatMap((n) => all.filter((note) => note.id === n.label));
+  return kept.memory.neighbors(text).flatMap((n) => all.filter((note) => note.id === n.label));
 }

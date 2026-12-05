@@ -16,6 +16,7 @@ import { challenge, plainText, type Page } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
 import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, tripIn, type ArtifactCommand, type Route } from "./routes";
+import { setSubject } from "./context";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -317,6 +318,7 @@ export const SKILLS: Skill[] = [
       // so "where are you" is the same place, and "how far is Toril" is the way from here.
       const ask = tripIn(text); // a follow-up ("how long will it take") reuses the trip asked before
       rememberTrip(ask);
+      if (ask) setSubject(ask.to); // "how far is it", "what's the weather there" next is about it
       if (ask) {
         openArtifact(MAP);
         const reply = await showWay(ask);
@@ -325,6 +327,7 @@ export const SKILLS: Skill[] = [
       // A place anywhere in the world: pinned on the map and said from the geocoder. No such place: the chat answers.
       const place = placeAsk(text);
       if (place) {
+        setSubject(place.place);
         const reply = await showPlace(place.place);
         if (!reply) return null;
         openArtifact(MAP);
@@ -411,6 +414,7 @@ export const SKILLS: Skill[] = [
       const arc = await chooseTool(text, offered, fallback ? { [fallback.name]: 1 } : undefined);
       const call = mergeCall(arc, fallback) ?? { name: "search_web" as const, arguments: { query: text.replace(ASK_WEB, "").trim() || text } };
       const by = arc?.name === call.name ? "ARC 1" : "the command";
+      if (call.name === "search_web") setSubject(call.arguments.query); // "who founded it" next searches it again
       // Offline, a web search becomes a search of my own files: the search engine's other half, always there.
       if (call.name === "search_web" && !navigator.onLine) {
         const query = call.arguments.query?.trim() || text;

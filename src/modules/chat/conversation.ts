@@ -1,7 +1,7 @@
 // Answering a message: brain decides, the language model writes, the voice speaks, each sentence as it is written.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { asksForFact, grounding, lookupQuery, recallNotes, recallPassages, routeNames, teach, think, type Plan } from "@/modules/brain";
+import { asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, routeNames, teach, think, type Plan } from "@/modules/brain";
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { listen } from "@/modules/listen";
@@ -10,7 +10,7 @@ import { interrupted, revise, settle, thought, type Operation } from "@/modules/
 import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
 import { isEcho, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
-import { FILE_COMMANDS, HOME, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
+import { FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, shownAt } from "@/shared/pane";
 import { power, setPower } from "@/shared/power";
 import { stageShown, whenShown } from "@/shared/stage";
@@ -36,6 +36,24 @@ let gen = 0;
 let viaVoice = false;
 
 // ------------------------------------------------------------------ context
+/** What the user says about themself ("I live in Digos"), kept in .arcanus/memory, one file per thing: a newer fact on
+ *  the same thing ("I moved to Davao") comes first and the older is kept below it, dated as ended (nextNote).
+ *  Recalled into later replies like any note. */
+async function learnFacts(text: string, root: string) {
+  const day = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, this device's own day
+  for (const fact of factsIn(text)) {
+    const path = `${HOME}/memory/about-you-${slug(fact.key)}.md`;
+    try {
+      const note = nextNote(await readFile(path).catch(() => null), fact, day);
+      if (!note) continue; // known already
+      await writeFile(path, note);
+      thought("learn", `Remembered: ${fact.note}`, { parents: [root], detail: note.includes("No longer true") ? "the older fact kept as ended" : "kept in .arcanus/memory" });
+    } catch {
+      /* no workspace yet: nothing is kept, and the reply goes on */
+    }
+  }
+}
+
 // What the model reads besides the message, most important first, fitted into a character budget (harness assemble):
 // the skill being run and the facts a skill found, then ARCANUS.md, then the page or file you handed Arcanus, then
 // the files open in the editor and the artifact that is running, then recalled memory notes. A file attached with @
@@ -66,6 +84,15 @@ const recited = (m: Msg) =>
     /^I,\s/.test(m.text));
 
 const STANDING = "Your user's standing instructions (ARCANUS.md)";
+const CORE = "What you know about the user";
+const RECALLED = "Earlier in this conversation, about this";
+
+/** The exchange from before the window that this message is most about, recalled by Hippocampus (words and letters):
+ *  a long chat is not forgotten past its last turns, and no model is asked to summarize it. */
+const recallTurns = (text: string, talk: Turn[]) =>
+  recallNotes(text, exchanges(talk.slice(0, -HISTORY)), 1, "turns")
+    .map((e) => e.text)
+    .join("\n\n");
 const GUARD = "Guardrails you must never break (guardrails/rules.md)";
 
 /** Files picked with @, until their close button. `quiet` was removed and stays out of the reply until attached again. */
@@ -197,15 +224,19 @@ const conversed = (prior: Msg[]) => prior.filter((m) => !m.kind && m.text && !re
 async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Promise<Built> {
   const [notes, guard, desk, handed] = await Promise.all([memories().catch(() => []), guardrails().catch(() => ""), deskNow(filesNow()), attachedSections()]);
   const recalled = recallNotes(user.text, notes);
+  const talk = conversed(prior).map((m): Turn => ({ role: m.role, content: m.text }));
+  const back = recallTurns(user.text, talk);
   const own = plan.facts?.length && !plan.source ? plan.facts : [];
   const ownBlock = own.length ? `${own.map((f) => `- ${f}`).join("\n")}\n\n${ONLY_ASKED}` : "";
   const { turns, report, used, budget } = liveTurns(
-    conversed(prior).map((m): Turn => ({ role: m.role, content: m.text })),
+    talk,
     user.text,
     [
       { label: GUARD, text: guard, priority: 0 }, // with the message, not the system prompt, so the KV cache holds
       { label: "Facts you may use", text: ownBlock, priority: 0 },
       ...desk.map((s) => ({ ...s, priority: 1 })),
+      { label: CORE, text: coreOf(notes), priority: 1 },
+      { label: RECALLED, text: back, priority: 2 },
       { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 1 },
       // Last, so the spoken question is read right after the file.
       ...handed.map((s) => ({ ...s, text: `The question is about this file. Answer from it.\n\n${s.text}` })),
@@ -260,6 +291,8 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
   const { sections, report, used } = assemble(
     [
       { label: EARLIER, text: earlier(talk.slice(0, -HISTORY)), priority: 3 },
+      { label: CORE, text: coreOf(notes), priority: 1 },
+      { label: RECALLED, text: recallTurns(text, talk), priority: 2 },
       { label: GUARD, text: guard, priority: 0 },
       { label: STANDING, text: rules, priority: 1 },
       { label: `Instructions for the /${skill?.name} skill`, text: skill?.body ?? "", priority: 0 },
@@ -553,6 +586,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
   // The Graph of Thought: the message is the root; every thought of this reply grows from it.
   const root = heard ?? thought("perceive", user.text, { detail: "read from the chat" });
   heard = null;
+  if (!skill) void learnFacts(user.text, root);
   const decision = skill
     ? thought("execute", `Running /${skill.name}`, { parents: [root], detail: skill.path })
     : thought("keep_best", "Hippocampus is deciding what this needs", { parents: [root], active: true });
