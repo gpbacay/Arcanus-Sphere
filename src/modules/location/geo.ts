@@ -162,6 +162,38 @@ export function tripAsk(text: string): TripAsk | null {
   return null;
 }
 
+/** Ways of travel said as a verb or on their own: "walking", "what if I drive". */
+const MODE_WORD = /\b(?:on foot|walk(?:ing)?|driv(?:e|ing)|cycl(?:e|ing)|bik(?:e|ing)|fly(?:ing)?|sail(?:ing)?|commut(?:e|ing)|by (?:car|road))\b/gi;
+/** What is left of a follow-up once its way of travel and fillers are taken out. */
+const FOLLOW_UP = /^(?:how (?:long|far|many (?:hours|minutes))(?: (?:will|would|does|did|is|was|could) (?:it|that|this))?(?: (?:take|be|last))?(?: to (?:get|go|travel|reach))?(?: if (?:i|we))?|(?:show|give|get)? ?(?:the )?(?:way|directions|route)|)$/i;
+
+/**
+ * A follow-up that names no place, about the trip asked just before: "how long will it take", "how far",
+ * "by bus?", "what about walking", "show me the way". The same ends; the way of travel only if one is named.
+ */
+export function tripFollowUp(text: string, last: TripAsk | null): TripAsk | null {
+  if (!last) return null;
+  const said = asked(text);
+  const named = said.replace(BY_VEHICLE, "") !== said || said.replace(MODE_WORD, "") !== said;
+  const t = said
+    .replace(BY_VEHICLE, "")
+    .replace(MODE_WORD, "")
+    .replace(/\b(?:there|from here|for (?:me|us)|me|us|instead|then)\b/gi, "")
+    .replace(/^\s*(?:and|so|ok(?:ay)?|but|what about|how about|what if (?:i|we)|if (?:i|we))\b/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!FOLLOW_UP.test(t) || (!t && !named)) return null;
+  const part: TripAsk["part"] = /^how far\b/i.test(t) ? "far" : /^how (?:long|many)\b/i.test(t) ? "long" : t ? "way" : last.part;
+  const kind = named ? modeOf(said) : { mode: last.mode, via: last.via };
+  return { from: last.from, to: last.to, mode: kind.mode, part, ...(kind.via ? { via: kind.via } : {}) };
+}
+
+/** The trip asked last, for a follow-up; forgotten once the talk moves on (brain.ts). */
+let lastTrip: TripAsk | null = null;
+export const rememberTrip = (ask: TripAsk | null) => void (lastTrip = ask);
+/** A trip asked outright, or a follow-up on the last one. */
+export const tripIn = (text: string) => tripAsk(text) ?? tripFollowUp(text, lastTrip);
+
 /**
  * A question about where a place in the world is, or null: "where is Kyoto", "where's Mount Everest located",
  * "show me Lagos on the map", "what country is Timbuktu in". Not "where am I" (whereabouts) and not your own things.

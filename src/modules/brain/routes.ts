@@ -16,9 +16,9 @@ import { Hippocampus, type Neighbor } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { findExpression, numerals, spoken } from "./tools.ts"; // with its extension, so Node runs routing.check.ts
 // eslint-disable-next-line no-restricted-imports -- as above: location/geo.ts is pure
-import { placeAsk, tripAsk } from "../location/geo.ts";
+import { placeAsk, rememberTrip, tripAsk, tripIn } from "../location/geo.ts";
 
-export { placeAsk, tripAsk };
+export { placeAsk, rememberTrip, tripAsk, tripIn };
 // eslint-disable-next-line no-restricted-imports -- Node runs routing.check.ts and can't resolve "@/"; command.ts is pure
 import { deviceCommand } from "../device/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: workspace/command.ts is pure
@@ -170,11 +170,11 @@ export const ROUTES: Route[] = [
   {
     route: "location",
     description: "Asks where the user or Arcanus is, where a place in the world is, or how far a place is and the way there on the world map",
-    // No seeds, and no vote, like device: WHERE and tripAsk read every such question. Seeds would pull "where"
+    // No seeds, and no vote, like device: WHERE and tripIn read every such question (tripIn also a follow-up on the last trip: "how long will it take"). Seeds would pull "where"
     // questions about other things ("where are my notes kept") off their routes.
     seeds: [],
     claim(text) {
-      return tripAsk(text) ? "asked the way" : WHERE.test(text) ? "asked where we are" : placeAsk(text) ? "asked where a place is" : undefined;
+      return tripIn(text) ? "asked the way" : WHERE.test(text) ? "asked where we are" : placeAsk(text) ? "asked where a place is" : undefined;
     },
   },
   {

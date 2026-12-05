@@ -3750,6 +3750,22 @@ button.md-wiki:hover {
   .panel {
     padding-bottom: env(safe-area-inset-bottom);
   }
+  /* The chat in front with the orb open behind it: the orb takes the top of the screen, the chat the rest, so you see
+     Arcanus while you talk to it. Its tab strip goes: the Artifacts button brings the whole pane back to the front. */
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) {
+    grid-template-rows: var(--top-h) minmax(160px, 38svh) minmax(0, 1fr);
+  }
+  .app-shell:has(> .panel[data-front]) > .artifacts-pane[data-at][data-orb] {
+    grid-row: 2;
+    visibility: visible;
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .app-shell:has(> .panel[data-front]) > .artifacts-pane[data-at][data-orb] > .art-head {
+    display: none;
+  }
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] {
+    grid-row: 3;
+  }
   .app-status,
   .app-topbar-title,
   .pane-move,

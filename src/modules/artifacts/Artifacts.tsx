@@ -134,7 +134,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     : [];
 
   return (
-    <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
+    <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-orb={file?.name === AR_ENGINE || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
         <div className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
           {tabs.map((tab) => {

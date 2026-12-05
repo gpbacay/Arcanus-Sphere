@@ -95,8 +95,13 @@ export const movePane = (page: Page, to: Section) => pane.set(shifted(pane.state
 
 export const toggleExpand = (side: Side) => pane.set({ expanded: pane.state.expanded === side ? null : side });
 
-/** Every page but the chat put away: a phone, where a page takes the whole screen. */
-export const closeAllPanes = () => pane.set(onlyChat(pane.state));
+/** A phone: the chat in front with the orb (the AR Engine) open behind it, which the phone shows above the chat.
+ *  Every other page is put away: there a page takes the whole screen. */
+export function phoneLayout() {
+  pane.set(onlyChat(pane.state));
+  openArtifact(AR_ENGINE);
+  pane.set({ front: "chat" });
+}
 
 if (typeof window !== "undefined") {
   pane.subscribe(() => {

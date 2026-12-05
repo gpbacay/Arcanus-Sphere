@@ -15,7 +15,7 @@ import { openArtifact, openPane } from "@/shared/pane";
 import { challenge, plainText, type Page } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, scriptAsk, tripAsk, type ArtifactCommand, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, tripIn, type ArtifactCommand, type Route } from "./routes";
 import { calculate, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -315,7 +315,8 @@ export const SKILLS: Skill[] = [
     async run(text) {
       // From this device's GPS, said as it is: a small model would garble coordinates and minutes. Arcanus runs here,
       // so "where are you" is the same place, and "how far is Toril" is the way from here.
-      const ask = tripAsk(text);
+      const ask = tripIn(text); // a follow-up ("how long will it take") reuses the trip asked before
+      rememberTrip(ask);
       if (ask) {
         openArtifact(MAP);
         const reply = await showWay(ask);

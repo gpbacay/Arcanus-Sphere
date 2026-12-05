@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  tripFollowUp,
   ago,
   airportFor,
   choosePlace,
@@ -301,5 +302,29 @@ const arc = greatCircle({ lat: 7.07, lon: 125.61 }, { lat: 21.3, lon: -157.85 })
 assert.deepEqual(arc[0].map((x) => +x.toFixed(4)), [125.61, 7.07]);
 assert.ok(Math.abs(arc.at(-1)![0] - (360 - 157.85)) < 1e-6 && Math.abs(arc.at(-1)![1] - 21.3) < 1e-6); // past 180 rather than a jump
 assert.ok(arc.every((p, i) => i === 0 || Math.abs(p[0] - arc[i - 1][0]) < 10));
+
+// A follow-up naming no place is about the trip asked just before: "how long will it take" after "how far is Toril".
+const last = tripAsk("how far is Toril")!;
+const f = (t: string) => tripFollowUp(t, last);
+for (const [t, part, mode] of [
+  ["how long will it take", "long", "driving"],
+  ["How long would it take?", "long", "driving"],
+  ["how long", "long", "driving"],
+  ["how long will it take to get there", "long", "driving"],
+  ["how long by bus", "long", "transit"],
+  ["how long will it take if I walk", "long", "foot"],
+  ["and by bike?", "far", "cycling"],
+  ["what about walking", "far", "foot"],
+  ["show me the way", "way", "driving"],
+  ["how far by car", "far", "driving"],
+] as const) {
+  const got = f(t);
+  assert.ok(got, t);
+  assert.equal(got.to, "Toril", t);
+  assert.equal(got.part, part, t);
+  assert.equal(got.mode, mode, t);
+}
+for (const t of ["how long is the Nile", "how long have you been running", "tell me a joke", "thanks", "how far is it to the moon", "what about my notes"]) assert.equal(f(t), null, t);
+assert.equal(tripFollowUp("how long will it take", null), null);
 
 console.log("geo ok");

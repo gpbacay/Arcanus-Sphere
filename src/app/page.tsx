@@ -20,7 +20,7 @@ import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
 import { EDITOR_PAGE, OperatingSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
-import { AR_ENGINE, closeAllPanes, editorInArtifacts, pane, shownAt } from "@/shared/pane";
+import { AR_ENGINE, editorInArtifacts, pane, phoneLayout, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
 import { showStage } from "@/shared/stage";
 import { bootInTurn, engineSettled, useStore } from "@/shared/store";
@@ -69,10 +69,8 @@ function Home() {
     void hydrateChats().then(() => setHydrated(true));
     workspaceReady().catch(() => undefined); // .arcanus/: its error shows in the Operating System
     void trackIfAllowed(); // live GPS if this site may already use it; otherwise asked when you ask where you are, or on the map
-    // A phone opens on the sphere and the chat: there a pane takes the whole screen, so it waits to be asked for.
-    if (window.matchMedia("(max-width: 767px)").matches) {
-      closeAllPanes();
-    }
+    // A phone opens on the chat with the orb above it; every other page waits to be asked for.
+    if (window.matchMedia("(max-width: 767px)").matches) phoneLayout();
   }, []);
 
   useEffect(() => {

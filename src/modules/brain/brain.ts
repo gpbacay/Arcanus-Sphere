@@ -13,7 +13,7 @@ import { Hippocampus, type Example } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { syncShelf } from "./library";
 import { arc1 } from "./arc1";
-import { ASK_WEB, GO, LINK, decide, routerMemory } from "./routes";
+import { ASK_WEB, GO, LINK, decide, rememberTrip, routerMemory } from "./routes";
 import { CHAT, SKILLS, selfNotes } from "./skills";
 
 export interface Plan {
@@ -141,6 +141,7 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
   // ponytail: waits at most 500 ms for the scripts to be read, so a slow first open of the files never holds a reply.
   await Promise.race([teachScripts(memory), new Promise((resolve) => setTimeout(resolve, 500))]);
   const decided = await decide(memory, text, SKILLS);
+  if (decided.route !== "location") rememberTrip(null); // the talk moved on: "how long will it take" is no longer about that trip
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
