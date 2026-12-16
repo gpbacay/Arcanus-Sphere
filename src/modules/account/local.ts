@@ -7,7 +7,14 @@
 // tools can read every account's data. ponytail: derive a key from the password and encrypt each scope if that matters.
 import { argon2Verify, argon2id } from "hash-wasm";
 
-export type User = { id: string; username: string; name: string };
+/** How the user wants to be addressed: Arcanus says "Sir" or "Ma'am" (harness titleFor). "" is not said. */
+export type Gender = "male" | "female" | "";
+export const GENDERS: { value: Gender; label: string }[] = [
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+  { value: "", label: "Prefer not to say" },
+];
+export type User = { id: string; username: string; name: string; gender: Gender };
 type Account = User & { hash: string };
 
 const ACCOUNTS_KEY = "arcanus_accounts_v1";
@@ -20,6 +27,7 @@ const SEED: Account = {
   id: OWNER,
   username: "gpbacay",
   name: "Gianne Bacay",
+  gender: "male",
   hash: "$argon2id$v=19$m=19456,t=2,p=1$OjwEvnEMNdW8KY3TeO280w$RBYrTwttIYgHqan9hTJPxFVSXylEC28xLbR6kL9oj7c",
 };
 
@@ -38,7 +46,9 @@ function readAccounts(): Account[] {
   return saved.some((a) => a.id === SEED.id) ? saved : [SEED, ...saved];
 }
 const writeAccounts = (accounts: Account[]) => localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-const asUser = ({ id, username, name }: User): User => ({ id, username, name });
+const genderOf = (value: unknown): Gender => (value === "male" || value === "female" ? value : "");
+// An account saved before genders existed reads as "" until it is set in the Account dialog.
+const asUser = ({ id, username, name, gender }: User): User => ({ id, username, name, gender: genderOf(gender) });
 const norm = (username: string) => username.trim().toLowerCase();
 
 export const usernameError = (username: string) => (/^[a-z0-9][a-z0-9._-]{2,31}$/.test(norm(username)) ? "" : "Use 3 to 32 letters, numbers, dots, dashes or underscores.");
@@ -82,18 +92,19 @@ export async function signIn(username: string, password: string): Promise<User |
   return asUser(account);
 }
 
-export async function signUp(username: string, password: string, name = ""): Promise<User | string> {
+export async function signUp(username: string, password: string, name = "", gender: Gender = ""): Promise<User | string> {
   const error = usernameError(username) || passwordError(password);
   if (error) return error;
   const accounts = readAccounts();
   if (accounts.some((a) => a.username === norm(username))) return "That username is already taken on this device.";
-  const account: Account = { id: crypto.randomUUID(), username: norm(username), name: name.trim() || norm(username), hash: await hashPassword(password) };
+  const account: Account = { id: crypto.randomUUID(), username: norm(username), name: name.trim() || norm(username), gender: genderOf(gender), hash: await hashPassword(password) };
   writeAccounts([...accounts, account]);
   return asUser(account);
 }
 
-/** Change the name, and the password when `next` is given (the current one is asked for). The user, or what was wrong. */
-export async function updateAccount(id: string, body: { name: string; current?: string; next?: string }): Promise<User | string> {
+/** Change the name and gender, and the password when `next` is given (the current one is asked for). The user, or
+ *  what was wrong. A gender left out stays as it was. */
+export async function updateAccount(id: string, body: { name: string; gender?: Gender; current?: string; next?: string }): Promise<User | string> {
   const accounts = readAccounts();
   const account = accounts.find((a) => a.id === id);
   if (!account) return "Sign in on this device first.";
@@ -104,7 +115,7 @@ export async function updateAccount(id: string, body: { name: string; current?: 
     if (!(await argon2Verify({ password: body.current ?? "", hash }).catch(() => false))) return "Current password is incorrect.";
     hash = await hashPassword(body.next);
   }
-  const updated: Account = { ...account, name: body.name.trim(), hash };
+  const updated: Account = { ...account, name: body.name.trim(), gender: body.gender === undefined ? genderOf(account.gender) : genderOf(body.gender), hash };
   writeAccounts(accounts.map((a) => (a.id === id ? updated : a)));
   return asUser(updated);
 }

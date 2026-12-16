@@ -3,6 +3,7 @@ export { brainEngine, recallNotes, routeNames, teach, think, type Plan } from ".
 export { recallPassages } from "./library";
 export { asksForFact, lookupQuery } from "./shelf";
 export { grounding } from "./ground";
+export { research, worldly } from "./research";
 export { searchIntent } from "./arc1";
 export type { Outcome } from "./skills";
-export { coreOf, exchanges, factsIn, nextNote } from "./context";
+export { archive, coreOf, exchanges, factsIn, nextNote } from "./context";

@@ -1,9 +1,9 @@
 // Answering a message: brain decides, the language model writes, the voice speaks, each sentence as it is written.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, routeNames, teach, think, type Plan } from "@/modules/brain";
+import { archive, asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, worldly, teach, think, type Plan } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, modelSize, MODELS, writerLabel, type Turn } from "@/modules/llm";
@@ -96,6 +96,18 @@ const recallTurns = (text: string, talk: Turn[]) =>
   recallNotes(text, exchanges(talk.slice(0, -HISTORY)), 1, "turns")
     .map((e) => e.text)
     .join("\n\n");
+
+const ARCHIVED = "From an earlier conversation, about this";
+/** The exchange from another conversation that this message is most about, word for word, with where and when it was
+ *  said (brain archive). The conversation holding `user` is left out: recallTurns has it. */
+function recallArchive(text: string, user: Msg) {
+  const others = chatStore.state.chats
+    .filter((c) => !c.messages.some((m) => m.id === user.id))
+    .map((c) => ({ id: c.id, title: c.title, turns: conversed(c.messages).map((m) => ({ role: m.role, content: m.text, at: m.at })) }));
+  return recallNotes(text, archive(others), 1, "archive")
+    .map((e) => `In ${e.where}:\n${e.text}`)
+    .join("\n\n");
+}
 const GUARD = "Guardrails you must never break (guardrails/rules.md)";
 
 /** Files picked with @, until their close button. `quiet` was removed and stays out of the reply until attached again. */
@@ -241,6 +253,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
       ...desk.map((s) => ({ ...s, priority: 1 })),
       { label: CORE, text: coreOf(notes), priority: 1 },
       { label: RECALLED, text: back, priority: 2 },
+      { label: ARCHIVED, text: recallArchive(user.text, user), priority: 3 },
       { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 1 },
       // Last, so the spoken question is read right after the file.
       ...handed.map((s) => ({ ...s, text: `The question is about this file. Answer from it.\n\n${s.text}` })),
@@ -298,12 +311,14 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
       { label: EARLIER, text: earlier(talk.slice(0, -HISTORY)), priority: 3 },
       { label: CORE, text: coreOf(notes), priority: 1 },
       { label: RECALLED, text: recallTurns(text, talk), priority: 2 },
+      { label: ARCHIVED, text: recallArchive(text, user), priority: 3 },
       { label: GUARD, text: guard, priority: 0 },
       { label: STANDING, text: rules, priority: 1 },
       { label: `Instructions for the /${skill?.name} skill`, text: skill?.body ?? "", priority: 0 },
       { label: plan.source ?? "Facts you may use", text: facts, priority: 0 },
       ...desk,
-      { label: `What the user is showing you: ${pinned?.label}`, text: plainLinks(pinned?.text ?? ""), priority: 2 },
+      // A web page shown is outside text, as a search result is: it is read, never obeyed.
+      { label: `What the user is showing you: ${pinned?.label}`, text: pinned?.text ? `${plainLinks(pinned.text)}${pinned.href ? `\n\n${NOT_ORDERS}` : ""}` : "", priority: 2 },
       {
         label: `From your user's books (${[...new Set(passages.map((p) => p.book))].join(", ")})`,
         text: passages.length ? `${passages.map((p) => `[${p.book}] ${p.text}`).join("\n\n")}\n\nIf these answer the question, answer from them and name the book.` : "",
@@ -531,7 +546,7 @@ export function greet(list = engines) {
   stopGreeting();
   const when = moment();
   const name = account.state.user?.name;
-  const line = greeting({ when, name, last: lastTopic(chat.id) });
+  const line = greeting({ when, name, title: titleFor(account.state.user?.gender), last: lastTopic(chat.id) });
   const intro: Msg = { id: crypto.randomUUID(), role: "assistant", text: line, at: Date.now(), kind: "boot" };
   write(chat.id, (c) => ({ ...c, messages: [...(c.messages.at(-1)?.kind === "boot" ? c.messages.slice(0, -1) : c.messages), intro] }));
   watchBoot(chat.id, intro.id);
@@ -576,9 +591,14 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
   const stale = () => mine !== gen;
   const begun = Date.now();
   const show = (trace: ThoughtStep[], text = "") => !stale() && live.set({ reply: { chatId, trace, text, begun } });
+  // Manners: "Sir" or "Ma'am" from the account, once, where a person would say it (harness courteous). Not in an
+  // agent's work, which is read as a document. Said and shown alike, since both pass through polite().
+  const title = skill ? "" : titleFor(account.state.user?.gender);
+  const polite = (text: string) => courteous(text, title);
+  const say = (text: string) => sayAll(polite(text));
   const finish = (text: string, trace: ThoughtStep[]) => {
     if (stale()) return;
-    push(chatId, { id: crypto.randomUUID(), role: "assistant", text, at: Date.now(), trace, ms: Date.now() - begun });
+    push(chatId, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace, ms: Date.now() - begun });
     live.set({ reply: null });
   };
   voice.cancel();
@@ -608,7 +628,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       const line = await answerCall(chatId, user, decision, stale);
       if (stale()) return;
       if (line) {
-        sayAll(line.text);
+        say(line.text);
         voiced(line.said)();
         finish(line.text, line.trace);
         return;
@@ -622,7 +642,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const waiting = spoken && !skill ? setTimeout(() => !stale() && voice.say(WAIT_LINE), WAIT_MS) : undefined;
     const plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
-      : await think(asked, { local }).finally(() => clearTimeout(waiting));
+      : await think(asked, { local, stale }).finally(() => clearTimeout(waiting));
     trace = plan.trace;
     if (!skill) {
       const [, decided, ...rest] = plan.trace;
@@ -632,12 +652,15 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     if (stale()) return;
     if (plan.reply) {
       const said = thought("generate", "Wrote the reply", { parents: [decision], detail: "answered without the language model" });
-      sayAll(plan.reply);
+      say(plan.reply);
       voiced(said)();
       finish(plan.reply, trace);
       return;
     }
-    // Fact lookup stays in the books you added. The web is only the web skill (search / look up / a link / go to).
+    // A fact question goes to the books you added first. When they don't have it, I don't know it: SmolLM2 would
+    // only make an answer up. So the web is searched, and its answer said only when independent sites agree on it
+    // (brain research, verify). When they don't, I say I don't know and why. A question about you or me never leaves
+    // this device (worldly), and offline SmolLM2 answers as before.
     if (!skill && plan.route === "chat" && !plan.facts?.length && asksForFact(user.text) && !local) {
       const earlier = prior.findLast((m) => m.role === "user" && m.text && !m.kind)?.text ?? "";
       const query = lookupQuery(user.text, earlier);
@@ -646,19 +669,31 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       if (passages[0]) {
         const line = `${spokenLine(passages[0].text)} (${passages[0].book})`;
         const said = thought("generate", "Quoted a passage from your books", { parents: [decision], detail: passages[0].book });
-        sayAll(line);
+        say(line);
         voiced(said)();
         finish(line, [...trace, { label: "From your books", description: passages[0].book }]);
         return;
       }
-      // Books missed: let the language model answer. Do not scrape the internet as a default knowledge base.
+      if (navigator.onLine && worldly(query)) {
+        if (spoken) voice.say(WAIT_LINE); // a search takes seconds: the silence shouldn't sound like not being heard
+        show([...trace, { label: "Not in my books", description: "Searching the web, then checking it", status: "active" }]);
+        const found = await research(query, decision);
+        if (stale()) return;
+        if (found) {
+          const said = thought("generate", found.known ? "Said what the sources agree on" : "Said I don't know", { parents: [found.kept], detail: "no language model" });
+          say(found.line);
+          voiced(said)();
+          finish(found.line, [...trace, { label: "Not in my books", description: query }, found.step]);
+          return;
+        }
+      }
     }
     // A tool or a web result is spoken as it is. SmolLM2 rewrites those into something else, so it is not called.
     // A note about Arcanus, including who made it, is written by SmolLM2.
     if (!skill && plan.source && plan.facts?.length) {
       const line = spokenLine(plan.facts[0]);
       const said = thought("generate", "Spoke the result as it is", { parents: [decision], detail: "not rewritten by the language model" });
-      sayAll(line);
+      say(line);
       voiced(said)();
       finish(line, [...trace, { label: plan.source ?? "ARC 1", description: plan.source ? "Answered from the result, not rewritten" : "Spoke the note that answers it" }]);
       return;
@@ -690,6 +725,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     let strayed = false;
     const strays = (line: string) => strict && said.length > 0 && (strayed || grounding(line, built.evidence).unsupported.length > 0);
     let speaking: (() => void) | null = null;
+    let titled = !title;
     let shown = "";
     let unspoken = "";
     let spoke = false;
@@ -706,7 +742,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
           unspoken = rest;
           spoke ||= sentences.length > 0;
           for (const s of sentences) {
-            const line = own(s);
+            // The title goes into the first whole sentence spoken; a clause before it ("Yes, I am here,") waits.
+            const line = titled ? own(s) : polite(own(s));
+            titled ||= line !== own(s) || /\b(?:sir|ma['’]am)\b/i.test(line);
             if (strays(line)) {
               strayed = true;
               llm.stop();
@@ -725,7 +763,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       // Without SmolLM2, recalled notes are still an answer; anything else gets an honest "not now".
       // Arcanus's own notes are short enough to read out; a web page or search results are not.
       const notes = plan.source ? undefined : plan.facts?.join(" ");
-      sayAll(notes ?? NO_MODEL);
+      say(notes ?? NO_MODEL);
       finish(notes ?? NO_MODEL, [
         ...trace,
         { label: "SmolLM2 unavailable", description: errorText(err) },
@@ -739,8 +777,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     if (unspoken.trim() && !cutOff && !strayed) {
       if (strays(own(unspoken))) strayed = true;
       else {
-        said.push(own(unspoken));
-        voice.say(own(unspoken));
+        const line = titled ? own(unspoken) : polite(own(unspoken));
+        said.push(line);
+        voice.say(line);
         speaking ??= voiced(generating);
       }
     }
@@ -765,13 +804,13 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     if (named) {
       text = named;
       voice.cancel();
-      sayAll(text);
+      say(text);
       voiced(generating, "Speaking the corrected reply")();
     } else if (grounded && grounded.score < 0.5) {
       // The model's words were already being spoken: stop them and say the replacement, so the chat and the voice agree.
       text = spokenLine(built.evidence[0]);
       voice.cancel();
-      sayAll(text);
+      say(text);
       voiced(generating, "Speaking the corrected reply")();
     }
     settle(generating, { content: "Wrote the reply", detail: result.cached ? "an earlier reply, recalled" : wrote.description });

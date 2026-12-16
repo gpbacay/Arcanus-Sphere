@@ -1,6 +1,6 @@
 // Arcanus's browser relay: the one part of the app that runs on a server. A browser page can't read other sites
-// (CORS), so this fetches a page or a search for it and hands back text. It runs only when you browse or ask Arcanus
-// to look something up; your chats never come here.
+// (CORS), so this fetches a page or a search for it and hands back text. It runs only when you browse, ask Arcanus
+// to look something up, or ask a fact your books don't hold (the question alone is sent); your chats never come here.
 //   GET /api/web?url=https://…  -> Page   (title + readable text with links)
 //   GET /api/web?q=…            -> { results, engine, brief? }   (free-search, else DuckDuckGo, else Wikipedia)
 // Opening a page in the machine's own browser is not here: that acts on the computer, so it is /api/device's, which

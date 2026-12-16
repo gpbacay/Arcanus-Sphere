@@ -3,7 +3,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
-import { passwordError, usernameError } from "./local";
+import { GENDERS, passwordError, usernameError, type Gender } from "./local";
 import { account, enter, restoreAccount } from "./session";
 
 const REMEMBERED = "arcanus_remembered_username";
@@ -21,10 +21,11 @@ function SignIn() {
   const [creating, setCreating] = useState(false);
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
+  const [gender, setGender] = useState<Gender | null>(null); // null: not chosen yet
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [remember, setRemember] = useState(false);
-  const [errors, setErrors] = useState<{ username?: string; password?: string; form?: string }>({});
+  const [errors, setErrors] = useState<{ username?: string; gender?: string; password?: string; form?: string }>({});
   const [pending, setPending] = useState(false);
 
   // "Remember me" also keeps the username here, filled in after signing out.
@@ -42,12 +43,12 @@ function SignIn() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const found = creating
-      ? { username: usernameError(username), password: passwordError(password) }
+      ? { username: usernameError(username), gender: gender === null ? "Choose one. Prefer not to say is a choice too." : "", password: passwordError(password) }
       : { username: username.trim() ? "" : "Enter your username.", password: password ? "" : "Enter your password." };
     setErrors(found);
-    if (found.username || found.password) return;
+    if (found.username || found.gender || found.password) return;
     setPending(true);
-    const form = await enter(creating, { username, password, name, remember }).catch(() => "This browser could not save the account. Check that site storage is allowed.");
+    const form = await enter(creating, { username, password, name, gender: gender ?? "", remember }).catch(() => "This browser could not save the account. Check that site storage is allowed.");
     if (!form) {
       try {
         if (remember || creating) localStorage.setItem(REMEMBERED, username.trim().toLowerCase());
@@ -61,11 +62,11 @@ function SignIn() {
     setErrors({ form });
   }
 
-  const field = (key: "username" | "password") => ({
+  const field = (key: "username" | "gender" | "password") => ({
     "aria-invalid": errors[key] ? true : undefined,
     "aria-describedby": errors[key] ? `${id}-${key}-error` : undefined,
   });
-  const problem = (key: "username" | "password") =>
+  const problem = (key: "username" | "gender" | "password") =>
     errors[key] ? (
       <span id={`${id}-${key}-error`} className="signin-error">
         {errors[key]}
@@ -100,6 +101,27 @@ function SignIn() {
               Name <span className="signin-optional">what Arcanus calls you · optional</span>
             </label>
             <input id={`${id}-name`} className="field" autoComplete="name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+            <label htmlFor={`${id}-gender`}>
+              Gender <span className="signin-optional">Arcanus calls you Sir or Ma&apos;am</span>
+            </label>
+            <select
+              id={`${id}-gender`}
+              className="field"
+              autoComplete="sex"
+              value={gender === null ? "choose" : gender || "unsaid"}
+              {...field("gender")}
+              onChange={(e) => setGender(e.target.value === "unsaid" ? "" : (e.target.value as Gender))}
+            >
+              <option value="choose" disabled>
+                Choose one
+              </option>
+              {GENDERS.map((g) => (
+                <option key={g.label} value={g.value || "unsaid"}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+            {problem("gender")}
           </>
         ) : null}
         <label htmlFor={`${id}-password`}>Password</label>

@@ -142,3 +142,22 @@ export function exchanges(turns: { role: string; content: string }[], chars = 28
   });
   return out;
 }
+
+/**
+ * Every other conversation's exchanges, word for word, each with where and when it was said: the source record recall
+ * goes back to. Two memory papers point the same way. SoMem (arXiv 2611.11929) lost the most, 8.6 points, without
+ * its raw source records, and in arXiv 2607.26637 a verbatim dump searched by BM25 matched or beat stores an LLM
+ * curated. Nothing is summarized, so no model runs. Hippocampus is BM25.
+ * ponytail: the newest `most` exchanges, re-indexed when they change. Index each chat once if chats grow past that.
+ */
+export function archive(chats: { id: string; title: string; turns: { role: string; content: string; at: number }[] }[], most = 300) {
+  return chats
+    .flatMap((c) =>
+      exchanges(c.turns).map((e) => {
+        const at = c.turns[Number(e.id)].at;
+        return { id: `${c.id}:${e.id}`, text: e.text, at, where: `"${c.title}", ${new Date(at).toLocaleDateString("en-CA")}` };
+      })
+    )
+    .sort((a, b) => a.at - b.at)
+    .slice(-most);
+}

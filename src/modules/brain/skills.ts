@@ -17,6 +17,7 @@ import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
 import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, tripIn, type ArtifactCommand, type Route } from "./routes";
 import { setSubject } from "./context";
+import { recallNotes } from "./brain"; // used only inside run(), so brain.ts importing SKILLS from here is no problem
 import { calculate, clockLine, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
@@ -26,8 +27,9 @@ import { calculate, clockLine, findExpression, tellTime, zoneFor } from "./tools
 export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string };
 
 export type Skill = Route & {
-  /** Handle the message, or return null to hand it to the language model as plain chat. */
-  run?(text: string): Outcome | null | Promise<Outcome | null>;
+  /** Handle the message, or return null to hand it to the language model as plain chat. `guard` throws once the turn
+   *  is over: call it right before doing anything outside Arcanus (a click, a page opened, a tool call). */
+  run?(text: string, guard: () => void): Outcome | null | Promise<Outcome | null>;
 };
 
 // Knowledge notes, recalled by letters and words. Built on first use: it needs no model.
@@ -75,8 +77,10 @@ async function findInFiles(query: string, label: string): Promise<Outcome & { fo
 const FEATURES = /\bwhat (?:can|could) (?:you|arcanus) do\b|\b(?:your|arcanus'?s?) (?:features|abilities|capabilities|skills)\b|\b(?:features|abilities|capabilities) of (?:you|arcanus)\b/i;
 
 /** Arguments for a harness tool: ARC 1's, when it chose the tool; otherwise it reads an MCP tool's fields. */
-/** MCP tools the user let run this session. */
+/** MCP calls the user let run this session: a tool's name with its arguments. */
 const allowedTools = new Set<string>();
+// ponytail: 8 tools offered to ARC 1 when there are more. Measure ARC 1's pick on a long MCP list before changing it.
+const SHORTLIST = 8;
 
 async function argumentsFor(text: string, tool: Tool, arc: { name: string; arguments: Record<string, unknown> } | null) {
   if (arc?.name === tool.name) return arc.arguments;
@@ -392,11 +396,11 @@ export const SKILLS: Skill[] = [
   },
   {
     ...route("device"),
-    async run(text) {
+    async run(text, guard) {
       const command = deviceCommand(text);
       if (!command) return null;
       try {
-        return await operate(command, text);
+        return await operate(command, text, guard);
       } catch (err) {
         return { step: { label: "This device", description: errorText(err) }, reply: `I couldn't do that on this computer: ${errorText(err)}` };
       }
@@ -404,12 +408,13 @@ export const SKILLS: Skill[] = [
   },
   {
     ...route("web"),
-    async run(text) {
+    async run(text, guard) {
       // A plain command names the tool. Otherwise ARC 1 chooses among open, search, and read. SmolLM2 only writes
       // the answer from what the tool returned.
       const fallback = commandTool(text);
       const offered = fallback ? WEB_TOOLS.filter((tool) => tool.name === fallback.name) : WEB_TOOLS;
       const arc = await chooseTool(text, offered, fallback ? { [fallback.name]: 1 } : undefined);
+      guard();
       const call = mergeCall(arc, fallback) ?? { name: "search_web" as const, arguments: { query: text.replace(ASK_WEB, "").trim() || text } };
       const by = arc?.name === call.name ? "ARC 1" : "the command";
       if (call.name === "search_web") setSubject(call.arguments.query); // "who founded it" next searches it again
@@ -479,7 +484,7 @@ export const SKILLS: Skill[] = [
       if (/^connect mcp\s+https?:\/\//i.test(text)) return "mcp url";
       return matchTool(text) ? "a harness tool is named" : undefined;
     },
-    async run(text) {
+    async run(text, guard) {
       const url = text.match(/^connect mcp\s+(https?:\/\/\S+)/i)?.[1];
       if (url) {
         try {
@@ -501,17 +506,24 @@ export const SKILLS: Skill[] = [
           parameters: parameters.length ? parameters : [{ name: "input", type: "string", description: "The words from the message this tool should use", required: false }],
         };
       });
-      const arc = await chooseTool(text, specs);
+      // Nod finds MCP tools by search instead of listing every one, and ARC 1 also chooses worse from a long list. So
+      // past SHORTLIST tools, Hippocampus offers the ones whose name and description share words with the message;
+      // when none do, all of them.
+      const named = specs.length > SHORTLIST ? recallNotes(text, specs.map((s) => ({ id: s.name, text: `${s.name.replace(/[_-]+/g, " ")}. ${s.description}`, spec: s })), SHORTLIST, "tools") : [];
+      const arc = await chooseTool(text, named.length ? named.map((n) => n.spec) : specs);
       const tool = (arc && tools.find((item) => item.name === arc.name)) || matchTool(text);
       if (!tool) return null;
       const args = await argumentsFor(text, tool, arc);
       const read = Object.entries(args).map(([k, v]) => `${k} = ${String(v)}`);
-      // An MCP tool runs on another server and can do anything it likes there, so its first call this session asks.
-      if (tool.mcp && !allowedTools.has(tool.name)) {
-        const asked = `Run the ${tool.name} tool on ${new URL(tool.mcp).host}${read.length ? ` with ${read.join(", ")}` : ""}? I won't ask again for this tool until I restart.`;
+      // An MCP tool runs on another server and can do anything it likes there. A yes covers that tool with those
+      // arguments only, as Nod's trust check judges each action with its arguments: new arguments ask again.
+      const call = `${tool.name} ${JSON.stringify(args)}`;
+      if (tool.mcp && !allowedTools.has(call)) {
+        const asked = `Run the ${tool.name} tool on ${new URL(tool.mcp).host}${read.length ? ` with ${read.join(", ")}` : ""}? I'll ask again if it needs different arguments.`;
         if (!window.confirm(asked)) return { step: { label: `Tool · ${tool.name}`, description: "You said no, so it did not run" }, reply: `I didn't run ${tool.name}.` };
-        allowedTools.add(tool.name);
+        allowedTools.add(call);
       }
+      guard(); // the dialog may have stood open while you said stop
       return {
         step: { label: `Tool · ${tool.name}`, description: arc?.name === tool.name ? "ARC 1 chose this tool" : tool.mcp ? `MCP ${tool.mcp}` : "Harness", results: read.length ? [`ARC 1 read: ${read.join(", ")}`] : undefined },
         reply: await callTool(tool.name, text, args),

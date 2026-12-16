@@ -1,0 +1,129 @@
+// Checking what the web says before Arcanus repeats it. A search result can be wrong, out of date, or about something
+// else, so no single site is trusted. Each site's best sentence for the question is a candidate answer. What a
+// candidate claims is what the question doesn't already say: its numbers and names first, otherwise its words. Its
+// anchor is the claim the most other sites also hold, and those sites back it. A site whose own answer names other
+// numbers or names, and not the anchor, counts against it. The best-backed candidate is said only when at least AGREE
+// sites stand behind it, its own included, and more stand behind it than contradict it. Otherwise Arcanus says it doesn't know.
+// This is self-consistency voting across independent sources, not across samples of one model, and no model runs.
+// Pure, so verify.check.ts runs it in Node.
+import { same, stem, words } from "./shelf.ts";
+
+export type Source = { title: string; url: string; snippet: string };
+export type Candidate = {
+  text: string;
+  site: string;
+  /** The claim the backers share. */
+  anchor: string;
+  /** Other sites that say the same. */
+  backers: string[];
+  /** Other sites that answer differently, and what they say. */
+  against: { site: string; text: string }[];
+};
+export type Verdict = { answer: Candidate | null; candidates: Candidate[]; sites: string[]; why: string };
+
+// ponytail: fixed threshold. Measure it on questions with known answers before raising it.
+const AGREE = 2; // sites that must say it, its own included
+
+const SENTENCE = /(?<=[.!?])\s+|\n+/;
+const numbers = (text: string) => (text.match(/\d+(?:[.,:]\d+)*/g) ?? []).map((n) => n.replace(/,(?=\d{3}\b)/g, ""));
+// A capitalized word that isn't a filler word: a name ("Paris", "Armstrong").
+const names = (text: string) => words((text.match(/\b\p{Lu}\p{L}{2,}/gu) ?? []).join(" "));
+
+export function siteOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * What each site said: its results' titles and snippets, and the parts of a research brief that follow a link to it.
+ * ponytail: a brief is split at its links. If it ever lists every source before any page text, all of the text lands
+ * on the last source, nothing is confirmed, and Arcanus says it doesn't know: wrong, but in the safe direction.
+ */
+export function sourcesOf(results: Source[], brief = ""): Map<string, string> {
+  const said = new Map<string, string>();
+  const add = (url: string, text: string) => {
+    const site = siteOf(url);
+    if (text.trim()) said.set(site, `${said.get(site) ?? ""}\n${text.trim()}`);
+  };
+  for (const r of results) add(r.url, [r.title, r.snippet].filter(Boolean).join(". "));
+  let current = "";
+  for (const line of brief.split("\n")) {
+    const url = line.match(/https?:\/\/[^\s)>\]]+/)?.[0];
+    if (url) current = url;
+    else if (current) add(current, line);
+  }
+  return said;
+}
+
+type Claim = { term: string; kind: "number" | "name" | "word"; /** As written. */ said: string };
+
+const holder = (text: string) => {
+  const stems = (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map(stem);
+  const nums = new Set(numbers(text));
+  return (c: Claim) => (c.kind === "number" ? nums.has(c.term) : stems.some((s) => same(s, c.term)));
+};
+
+/** What `sentence` says that the question doesn't: its numbers and names, or else its words. */
+function claims(sentence: string, asked: string[], askedNumbers: string[]): Claim[] {
+  const fresh = (w: string) => !asked.some((a) => same(stem(a), stem(w)));
+  const nums = [...new Set(numbers(sentence))].filter((n) => !askedNumbers.includes(n)).map((term): Claim => ({ term, kind: "number", said: term }));
+  const named = names(sentence).filter(fresh).map((w): Claim => ({ term: stem(w), kind: "name", said: w }));
+  if (nums.length || named.length) return [...nums, ...named];
+  return words(sentence).filter(fresh).map((w): Claim => ({ term: stem(w), kind: "word", said: w }));
+}
+
+/** The sentence of `text` most about the question: most of its words, and at least half of them. */
+function bestSentence(text: string, asked: string[]) {
+  let best = "";
+  let top = 0;
+  for (const raw of text.split(SENTENCE)) {
+    const s = raw.replace(/\s+/g, " ").trim();
+    if (s.length < 12 || s.length > 400) continue;
+    const has = holder(s);
+    const hit = asked.filter((a) => has({ term: stem(a), kind: "word", said: a })).length;
+    if (hit > top) [best, top] = [s, hit];
+  }
+  return asked.length && top >= Math.min(2, asked.length) && top / asked.length >= 0.5 ? best : "";
+}
+
+/** Whether the sites in `said` give one answer to `question`, and which. */
+export function verify(question: string, said: Map<string, string>): Verdict {
+  const asked = words(question);
+  const askedNumbers = numbers(question);
+  const sites = [...said.keys()];
+  const offered = sites.flatMap((site) => {
+    const text = bestSentence(said.get(site)!, asked);
+    const claimed = text ? claims(text, asked, askedNumbers) : [];
+    return claimed.length ? [{ site, text, claimed }] : [];
+  });
+  // A number or a name is checked against everything a site said; a plain word only against its answer, since a
+  // word like "city" turns up on every page.
+  const backs = (site: string, c: Claim) => {
+    const where = c.kind === "word" ? (offered.find((o) => o.site === site)?.text ?? "") : said.get(site)!;
+    return holder(where)(c);
+  };
+  const candidates: Candidate[] = offered.map(({ site, text, claimed }) => {
+    const others = sites.filter((s) => s !== site);
+    let anchor = claimed[0];
+    let backers: string[] = [];
+    for (const c of claimed) {
+      const holding = others.filter((s) => backs(s, c));
+      if (holding.length > backers.length) [anchor, backers] = [c, holding];
+    }
+    // Their own answer gives numbers or names of that kind, and not this one: they say something else.
+    const against = offered
+      .filter((o) => o.site !== site && !backers.includes(o.site))
+      .filter((o) => anchor.kind !== "word" && o.claimed.some((c) => c.kind === anchor.kind) && !holder(o.text)(anchor))
+      .map((o) => ({ site: o.site, text: o.text }));
+    return { text, site, anchor: anchor.said, backers, against };
+  });
+  candidates.sort((a, b) => b.backers.length - b.against.length - (a.backers.length - a.against.length) || b.backers.length - a.backers.length);
+  const best = candidates[0];
+  if (!best) return { answer: null, candidates, sites, why: sites.length ? "none of the results answered it" : "the search found nothing" };
+  if (best.backers.length + 1 >= AGREE && best.backers.length + 1 > best.against.length) return { answer: best, candidates, sites, why: "" };
+  if (best.against.length) return { answer: null, candidates, sites, why: `the sources disagree: ${best.site} says "${best.text}", but ${best.against[0].site} says "${best.against[0].text}"` };
+  return { answer: null, candidates, sites, why: `only ${best.site} said "${best.text}", and no other source confirmed it` };
+}

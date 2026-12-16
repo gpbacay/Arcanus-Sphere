@@ -1,6 +1,6 @@
 // Run: node src/modules/brain/context.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { asksAgain, coreOf, exchanges, factsIn, nextNote, withSubject } from "./context.ts";
+import { archive, asksAgain, coreOf, exchanges, factsIn, nextNote, withSubject } from "./context.ts";
 
 // A follow-up gets the last subject back in.
 assert.equal(withSubject("how far is it", "Kyoto"), "how far is Kyoto");
@@ -66,4 +66,16 @@ assert.deepEqual(
     { id: "2", text: "The user said: hi" },
   ],
 );
+// The source record: other conversations' exchanges, oldest first, each saying where and when, capped to the newest.
+const day = (d: string) => new Date(`${d}T12:00:00`).getTime();
+const past = archive(
+  [
+    { id: "b", title: "Cars", turns: [{ role: "user", content: "My car is a red Vios", at: day("2026-12-10") }, { role: "assistant", content: "Nice.", at: day("2026-12-10") }] },
+    { id: "a", title: "Trip", turns: [{ role: "user", content: "I flew to Cebu", at: day("2026-12-01") }] },
+  ],
+  2,
+);
+assert.deepEqual(past.map((e) => [e.id, e.where]), [["a:0", '"Trip", 2026-12-01'], ["b:0", '"Cars", 2026-12-10']]);
+assert.equal(past[1].text, "The user said: My car is a red Vios\nYou replied: Nice.");
+assert.deepEqual(archive([{ id: "a", title: "T", turns: [1, 2, 3].map((n) => ({ role: "user", content: `q${n}`, at: n }))}], 2).map((e) => e.id), ["a:1", "a:2"]);
 console.log("context ok");

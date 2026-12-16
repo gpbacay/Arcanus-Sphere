@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, featuresReply, greeting, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -47,7 +47,20 @@ assert.equal(greeting({ when: "Friday evening", name: "Gianne Bacay" }, () => 0)
 assert.equal(greeting({ when: "Friday night" }, () => 0), "Hello. I'm Arcanus. What shall we think about?");
 assert.equal(greeting({ when: "Friday morning" }, () => 0.99), "Hello, and good morning. I'm Arcanus. What shall we explore?");
 assert.equal(new Set(Array.from({ length: 50 }, () => greeting({ when: "Friday evening" }))).size > 1, true);
+assert.equal(greeting({ when: "Friday evening", name: "Gianne Bacay", title: "Sir" }, () => 0), "Good evening, Sir. I'm Arcanus. What shall we think about?");
 const day = 24 * 3600_000;
+
+// Manners: Sir or Ma'am once, where a person would put it, and never in a list, twice, or mid-number.
+assert.deepEqual([titleFor("male"), titleFor("female"), titleFor(""), titleFor()], ["Sir", "Ma'am", "", ""]);
+assert.equal(courteous("It's 3:42 PM. Anything else?", "Sir"), "It's 3:42 PM, Sir. Anything else?");
+assert.equal(courteous("Shall I click Delete?", "Ma'am"), "Shall I click Delete, Ma'am?");
+assert.equal(courteous("Pi is 3.14 or so.", "Sir"), "Pi is 3.14 or so, Sir.");
+assert.equal(courteous("Dr. Smith wrote it.", "Sir"), "Dr. Smith wrote it, Sir.");
+assert.equal(courteous("Yes, Sir. It's done.", "Sir"), "Yes, Sir. It's done.");
+assert.equal(courteous("Of course, ma’am. Here it is.", "Ma'am"), "Of course, ma’am. Here it is.");
+assert.equal(courteous("- **Memory:** 16 GB", "Sir"), "- **Memory:** 16 GB");
+assert.equal(courteous("I am online,", "Sir"), "I am online,"); // not a whole sentence yet
+assert.equal(courteous("Hello.", ""), "Hello.");
 assert.equal(greeting({ when: "Monday morning", name: "Gianne", last: { title: "Black holes.", at: 0 }, now: day }, () => 0), 'Good morning, Gianne. Last time it was "Black holes". Shall we go on, or start something new?');
 assert.match(greeting({ when: "Monday morning", last: { title: "Black holes", at: 0 }, now: 8 * day }, () => 0), /I'm Arcanus/);
 

@@ -7,7 +7,8 @@
 // Thoughts follow ARCANE's Graph of Thought (gpbacay_arcane/got.py): each is a vertex with an id ("t12"), an
 // operation and its content, and its `parents` are its edges. ARCANE's operations are used where Arcanus really does
 // them: retrieve (a recall or a search), keep_best (Hippocampus's vote keeps the best route), aggregate (many sources
-// merged into one context), generate (SmolLM2 writes) and refine (the reply checked against its evidence). wake,
+// merged into one context), generate (SmolLM2 writes), refine (the reply checked against its evidence) and score (an
+// answer found on the web, scored by how many other sites agree with it: brain/verify.ts). wake,
 // load, perceive, execute, speak and learn are Arcanus's own.
 import { Store } from "@/shared/store";
 
@@ -20,6 +21,7 @@ export type Operation =
   | "aggregate"
   | "generate"
   | "refine"
+  | "score"
   | "execute"
   | "speak"
   | "learn";

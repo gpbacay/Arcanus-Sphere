@@ -138,8 +138,9 @@ const read = (text: string): ThoughtStep => ({ label: "Read the message", descri
 /**
  * Decide what `text` needs. Never throws: if a skill fails, the message goes to the language model.
  * `local`: the question is about a file or artifact already open, so the web skill is not run.
+ * `stale`: this turn was stopped or replaced; the skill's guard then refuses to act (see `guard` below).
  */
-export async function think(text: string, opts?: { local?: boolean }): Promise<Plan> {
+export async function think(text: string, opts?: { local?: boolean; stale?: () => boolean }): Promise<Plan> {
   const t0 = performance.now();
   const memory = await loadRouter();
   teachTools(memory);
@@ -192,9 +193,15 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
     trace.push({ label: "Open files", description: "This is about a file or artifact already open, so the web was not searched" });
     skill = CHAT;
   }
+  // One turn guard for every action, as in Nod: a skill calls it just before it acts. If "stop", or a newer message,
+  // ended this turn while the skill waited (on ARC 1, a dialog, the device), the click or call doesn't happen.
+  const guard = () => {
+    if (opts?.stale?.()) throw new Error("Stopped before it ran");
+  };
   let outcome = null;
   try {
-    outcome = (await skill.run?.(text)) ?? null;
+    guard();
+    outcome = (await skill.run?.(text, guard)) ?? null;
   } catch (err) {
     trace.push({ label: `The ${skill.route} skill failed`, description: errorText(err) });
   }

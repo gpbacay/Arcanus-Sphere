@@ -126,8 +126,11 @@ async function click(app: string, { index, role, title }: Element, how: "double"
   };
 }
 
-/** Carry out a device command. Null hands the message on to the language model (an app that isn't there). */
-export async function operate(command: Command, question: string): Promise<Outcome | null> {
+/**
+ * Carry out a device command. Null hands the message on to the language model (an app that isn't there).
+ * `guard` throws once the turn is over (brain think): it is called after each look at the window, right before acting.
+ */
+export async function operate(command: Command, question: string, guard: () => void = () => undefined): Promise<Outcome | null> {
   const waiting = held;
   held = null; // any other command drops what was asked
   expectAnswer(false);
@@ -136,6 +139,7 @@ export async function operate(command: Command, question: string): Promise<Outco
     if (!command.yes) return { step: { label: "Left it alone", description: "You said no" }, reply: "Okay, I won't." };
     const { app } = waiting;
     const state = await act("get_app_state", { app, ...STATE });
+    guard();
     const elements = parseTree(state);
     if ("key" in waiting) {
       await pressKey(app, waiting.key, elements);
@@ -149,7 +153,7 @@ export async function operate(command: Command, question: string): Promise<Outco
   }
   if (command.kind === "again") {
     if (!last || (command.scale !== 1 && last.kind !== "scroll")) return null;
-    return operate(last.kind === "scroll" ? { ...last, pages: (last.pages ?? 1) * command.scale } : last, question);
+    return operate(last.kind === "scroll" ? { ...last, pages: (last.pages ?? 1) * command.scale } : last, question, guard);
   }
   if (command.kind === "specs") {
     const lines = specLines(await deviceSpecs(), question);
@@ -178,6 +182,7 @@ export async function operate(command: Command, question: string): Promise<Outco
 
   // Every action needs a fresh look first: element indexes, and the app itself, come from get_app_state.
   const state = await act("get_app_state", { app, ...STATE, ...(command.kind === "read" ? { text_limit: 1000 } : {}) });
+  guard();
   const elements = parseTree(state);
 
   if (command.kind === "type") {

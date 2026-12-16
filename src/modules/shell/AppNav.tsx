@@ -2,7 +2,7 @@
 
 import { FolderOpen, Info, MessageSquare, Power, Settings, Shapes, User, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { account, passwordError, saveAccount, signOut } from "@/modules/account";
+import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } from "@/modules/account";
 import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { power, setPower } from "@/shared/power";
 import { useStore } from "@/shared/store";
@@ -155,6 +155,7 @@ function DeviceDetails() {
 function AccountDialog({ onClose }: { onClose: () => void }) {
   const user = useStore(account, (s) => s.user);
   const [name, setName] = useState(user?.name ?? "");
+  const [gender, setGender] = useState<Gender>(user?.gender ?? "");
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -164,7 +165,7 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
     const bad = next ? passwordError(next) : "";
     if (bad) return setNote({ text: bad, bad: true });
     setPending(true);
-    const error = await saveAccount({ name, current, next: next || undefined }).catch(() => "This browser could not save the change.");
+    const error = await saveAccount({ name, gender, current, next: next || undefined }).catch(() => "This browser could not save the change.");
     setPending(false);
     setNote(error ? { text: error, bad: true } : { text: next ? "Saved. The new password works from now on." : "Saved." });
     if (!error) {
@@ -183,6 +184,17 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
           <span className="setting-label">Name</span>
           <span className="setting-note">Arcanus greets you by its first word.</span>
           <input className="field" value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          <span className="setting-label">Gender</span>
+          <span className="setting-note">Arcanus calls you Sir or Ma&apos;am. Prefer not to say and it uses neither.</span>
+          <select className="field" value={gender || "unsaid"} autoComplete="sex" onChange={(e) => setGender(e.target.value === "unsaid" ? "" : (e.target.value as Gender))}>
+            {GENDERS.map((g) => (
+              <option key={g.label} value={g.value || "unsaid"}>
+                {g.label}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           <span className="setting-label">Current password</span>
@@ -224,7 +236,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
         <li>Paradee speaks it. The sphere reacts to that audio.</li>
         <li>Messages stay here. Models download once and are cached.</li>
         <li>Its own files live in .arcanus/: instructions, skills, memory and artifacts.</li>
-        <li>Its browser reads the web only when you browse or ask it to look something up.</li>
+        <li>Its browser reads the web when you browse or ask it to look something up, and when you ask a fact that isn&apos;t in your books. It says an answer from the web only when independent sites agree on it, and otherwise says it doesn&apos;t know.</li>
       </ul>
     </AppDialog>
   );

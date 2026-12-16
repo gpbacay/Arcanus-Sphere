@@ -12,7 +12,7 @@ const { readSession, scopedHome, scopedKey, setScope, signIn, signUp, updateAcco
 
 // The account made ahead of time signs in with its password, and nothing else does.
 const owner = await signIn(" GPBacay ", "Admin1234!");
-assert.deepEqual(owner, { id: "owner", username: "gpbacay", name: "Gianne Bacay" });
+assert.deepEqual(owner, { id: "owner", username: "gpbacay", name: "Gianne Bacay", gender: "male" });
 assert.equal(await signIn("gpbacay", "admin1234!"), "Username or password is incorrect.");
 assert.equal(await signIn("nobody", "Admin1234!"), "Username or password is incorrect.");
 
@@ -20,8 +20,10 @@ assert.equal(await signIn("nobody", "Admin1234!"), "Username or password is inco
 assert.match((await signUp("ab", "longenough")) as string, /3 to 32/);
 assert.match((await signUp("sam", "short")) as string, /8 characters/);
 assert.match((await signUp("gpbacay", "longenough")) as string, /already taken/);
-const sam = await signUp("Sam", "correct horse");
-assert.ok(typeof sam === "object" && sam.username === "sam" && sam.name === "sam");
+const sam = await signUp("Sam", "correct horse", "", "female");
+assert.ok(typeof sam === "object" && sam.username === "sam" && sam.name === "sam" && sam.gender === "female");
+const kit = await signUp("kit", "correct horse", "Kit", "robot" as never); // only male, female or unsaid
+assert.ok(typeof kit === "object" && kit.gender === "");
 const saved = localStorage.getItem("arcanus_accounts_v1")!;
 assert.match(saved, /\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
 assert.doesNotMatch(saved, /correct horse|Admin1234/);
@@ -32,6 +34,10 @@ assert.equal(await updateAccount(sam.id, { name: "Sam", current: "wrong", next: 
 assert.deepEqual(await updateAccount(sam.id, { name: "Sam", current: "correct horse", next: "battery staple" }), { ...sam, name: "Sam" });
 assert.equal(typeof (await signIn("sam", "correct horse")), "string");
 assert.equal(typeof (await signIn("sam", "battery staple")), "object");
+// The gender is changed in the account page, and kept when a save leaves it out.
+assert.equal(((await updateAccount(sam.id, { name: "Sam", gender: "male" })) as { gender: string }).gender, "male");
+assert.equal(((await updateAccount(sam.id, { name: "Sam" })) as { gender: string }).gender, "male");
+await updateAccount(sam.id, { name: "Sam", gender: "female" });
 
 // The session: for the tab, or remembered; it follows the account's current name.
 writeSession(sam, true);
@@ -43,7 +49,7 @@ assert.equal(readSession(), null);
 // Each account reads and writes its own data; the owner keeps what was saved before accounts existed.
 setScope(sam);
 assert.deepEqual([scopedKey("chats_v1"), scopedHome()], [`arcanus_${sam.id}_chats_v1`, ["accounts", sam.id]]);
-setScope(owner as { id: string; username: string; name: string });
+setScope(owner as { id: string; username: string; name: string; gender: "male" });
 assert.deepEqual([scopedKey("chats_v1"), scopedHome()], ["arcanus_chats_v1", []]);
 
 console.log("local.check: ok");
