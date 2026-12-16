@@ -57,6 +57,8 @@ let askedAt = -Infinity, usedAt = -Infinity, canRepeat = false;
 export const expectAnswer = (on: boolean) => void (askedAt = on ? Date.now() : -Infinity);
 /** A command was just carried out in an app. */
 export const deviceUsed = (repeatable = false) => void ([usedAt, canRepeat] = [Date.now(), repeatable]);
+/** When a command was last carried out, in an app or in Arcanus's browser: which of the two "click Save" is for. */
+export const lastDeviceUse = () => usedAt;
 export const movedOn = () => void ([askedAt, canRepeat] = [-Infinity, false]);
 const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm)(?:\s+(?:please|do it|go ahead|click it|press it))?$/i;
 const NO = /^(?:no|nope|don'?t|cancel|stop|never ?mind)(?:\s+(?:please|thanks|thank you|don'?t|do it|click it|that))*$/i;
@@ -135,7 +137,7 @@ export function deviceCommand(input: string): Command | null {
     return { kind: "click", target: role ? bare.replace(/\s+\S+$/, "") : bare, ...(role ? { role } : {}), ...(how ? { how } : {}), app };
   }
 
-  if (/^(?:what(?:'s| is) on|read|look at|describe|check) (?:my |the )?screen$/i.test(text)) return { kind: "read" };
+  if (/^(?:what(?:'s| is) on|read|look at|describe|check) (?:my |the |this )?(?:screen|page|web ?page|tab)$/i.test(text)) return { kind: "read" };
   m = text.match(/^(?:read|look at|check|inspect|describe|scan|what(?:'s| is| do you see)\s+(?:on|in))\s+(?:the\s+|my\s+)?(.+?)\s+(?:window|app|screen)$/i);
   if (m) return { kind: "read", app: clean(m[1]) };
   m = text.match(/^what do you see in\s+(.+)$/i);

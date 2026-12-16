@@ -27,8 +27,18 @@ export const liveEvents: {
 } = {};
 
 const HEADERS = { "x-arcanus": "browser", "content-type": "application/json" };
-/** False once the server said the browser can't run here: the reader is used from then on. */
-let usable = true;
+/**
+ * Until when the live browser is not tried, and why. Arcanus opened from another device can never use it, so that
+ * is for good. A browser that failed to start may start next time (it was busy, or closing), so after a failure it is
+ * tried again RETRY_MS later. It used to be given up on for good, and every page after one failed start came up as
+ * text in the reader until Arcanus was reloaded.
+ */
+let blockedUntil = 0;
+let problem = "";
+const RETRY_MS = 15_000;
+const usable = () => Date.now() >= blockedUntil;
+/** Why the last page couldn't open in the live browser, or "". */
+export const liveProblem = () => problem;
 /** The tab shown: what a call acts on, and which tab's frames are drawn. */
 let shown = "";
 
@@ -38,14 +48,15 @@ async function post<T>(body: Record<string, unknown>): Promise<T> {
   const sent = GLOBAL.has(String(body.action)) || "tab" in body ? body : { ...body, tab: shown };
   const res = await fetch("/api/browser", { method: "POST", headers: HEADERS, body: JSON.stringify(sent) });
   const data = await res.json().catch(() => ({ error: `The browser answered ${res.status}.` }));
-  if (data.unavailable) usable = false;
+  if (data.unavailable) [blockedUntil, problem] = [res.status === 403 ? Infinity : Date.now() + RETRY_MS, String(data.error ?? "")];
+  else if (res.ok && body.action === "go") problem = "";
   if (!res.ok || data.error) throw Object.assign(new Error(data.error ?? `The browser answered ${res.status}.`), { unavailable: !!data.unavailable });
   return data as T;
 }
 
 /** Open an address in a tab of the live browser and read it once loaded. Null when the live browser can't run here. */
 export async function openLive(url: string, tab: string): Promise<Page | null> {
-  if (!usable) return null;
+  if (!usable()) return null;
   try {
     const page = await post<Page>({ action: "go", url, tab });
     // The tab shown is told again: if the browser was started anew since (it closed, or Arcanus restarted), its page
@@ -66,24 +77,32 @@ export function showLive(tab: string) {
   if (tab === shown) return;
   shown = tab;
   live.set({ frame: "", url: "", title: "", back: false, forward: false, loading: false });
-  if (usable) void post({ action: "activate", tab }).catch(() => undefined);
+  if (usable()) void post({ action: "activate", tab }).catch(() => undefined);
 }
 
 /** Close a tab's page. */
-export const closeLive = (tab: string) => (usable ? post({ action: "close", tab }).catch(() => undefined) : Promise.resolve());
+export const closeLive = (tab: string) => (usable() ? post({ action: "close", tab }).catch(() => undefined) : Promise.resolve());
 
 let sweeping: Promise<void> | null = null;
 /** Close every page the browser still has from before Arcanus was loaded (the tabs are named again from the start).
  *  Once, and every caller waits for it: tabs opened together must not have their pages swept as they are made. */
 export function sweepLive() {
-  if (!usable) return Promise.resolve();
+  if (!usable()) return Promise.resolve();
   return (sweeping ??= post({ action: "keep", tabs: [] }).then(() => undefined, () => undefined));
 }
+
+/** Where on the shown tab's page the thing `target` names is, scrolled into view; `role`: link, button or field. With
+ *  no target, the field to type in. Null when nothing there has that name. */
+export const locateLive = (target: string, role = "") =>
+  post<{ found: { x: number; y: number; label: string; field: boolean; width: number; height: number } | null }>({ action: "locate", target, role }).then((r) => r.found);
 
 /** A tab's page as it is now, its text as shown. Without a tab, the one shown. */
 export const readLive = (tab?: string) => post<Page>({ action: "read", ...(tab ? { tab } : {}) });
 export const liveNav = (action: "back" | "forward" | "reload") => post({ action }).catch(() => undefined);
-export const liveResize = (width: number, height: number, dpr: number) => post({ action: "resize", width, height, dpr }).catch(() => undefined);
+let size = { width: 1024, height: 700 }; // the server's own default, until the search engine says how big it is
+/** How big the page is drawn, in its own pixels: where the middle of it is, and how far a screen scrolls. */
+export const liveSize = () => size;
+export const liveResize = (width: number, height: number, dpr: number) => ((size = { width, height }), post({ action: "resize", width, height, dpr }).catch(() => undefined));
 /** One mouse, key or text event, as the server takes it, for the tab shown. */
 export const liveInput = (event: Record<string, unknown>) => post(event).catch(() => undefined);
 

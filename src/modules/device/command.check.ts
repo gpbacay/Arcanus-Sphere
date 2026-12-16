@@ -27,6 +27,8 @@ assert.equal(deviceCommand("what is a cpu"), null);
 assert.equal(deviceCommand("how much memory do you use"), null);
 assert.deepEqual(deviceCommand("read the notepad window"), { kind: "read", app: "notepad" });
 assert.deepEqual(deviceCommand("what's on my screen"), { kind: "read" });
+assert.deepEqual(deviceCommand("read this page"), { kind: "read" });
+assert.deepEqual(deviceCommand("type cats into search"), { kind: "type", text: "cats", app: "search" });
 assert.equal(deviceCommand("tell me a joke"), null);
 // Scrolling by an amount, shortcuts by name, and double and right clicks.
 assert.deepEqual(deviceCommand("Scroll down three times."), { kind: "scroll", direction: "down", pages: 3, app: undefined });

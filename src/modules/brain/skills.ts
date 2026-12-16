@@ -6,8 +6,8 @@ import { Hippocampus } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
-import { browse, browser, browserUrl, commandTool, isSite, mergeCall, openMany, search, SEARCH, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
-import { deviceCommand, openApp, operate } from "@/modules/device";
+import { actOnPage, browse, browser, browserUrl, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
+import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, risky, type Command } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
@@ -77,6 +77,14 @@ async function findInFiles(query: string, label: string): Promise<Outcome & { fo
 const FEATURES = /\bwhat (?:can|could) (?:you|arcanus) do\b|\b(?:your|arcanus'?s?) (?:features|abilities|capabilities|skills)\b|\b(?:features|abilities|capabilities) of (?:you|arcanus)\b/i;
 
 /** Arguments for a harness tool: ARC 1's, when it chose the tool; otherwise it reads an MCP tool's fields. */
+// "Click Sign in", "type cats", "scroll down" go to Arcanus's browser when it was used last, and to an app otherwise.
+let webAt = -Infinity;
+/** Arcanus's browser was just used. Also counted as a command carried out, so "go back" and "again" right after it
+ *  are read as commands (device/command.ts). */
+const usedBrowser = () => (deviceUsed(), (webAt = Date.now()));
+const forBrowser = (c: Command) =>
+  liveShown() && webAt >= lastDeviceUse() && c.kind !== "open" && c.kind !== "apps" && c.kind !== "specs" && c.kind !== "answer" && c.kind !== "again" && (!("app" in c) || !c.app || c.kind === "type");
+
 /** MCP calls the user let run this session: a tool's name with its arguments. */
 const allowedTools = new Set<string>();
 // ponytail: 8 tools offered to ARC 1 when there are more. Measure ARC 1's pick on a long MCP list before changing it.
@@ -240,6 +248,7 @@ async function openSites(sites: string[], by: string): Promise<Outcome> {
     const view = r.value;
     if (view.kind === "results") return opened.push(`a search for "${view.query}"`);
     if (challenge(view.page)) checks.push(siteOf(view.page.url));
+    if (view.live) usedBrowser();
     opened.push(view.page.title || view.page.url);
   });
   const said = [
@@ -400,6 +409,10 @@ export const SKILLS: Skill[] = [
       const command = deviceCommand(text);
       if (!command) return null;
       try {
+        if (forBrowser(command)) {
+          const acted = await actOnPage(command, risky, guard);
+          if (acted) return (usedBrowser(), acted);
+        }
         return await operate(command, text, guard);
       } catch (err) {
         return { step: { label: "This device", description: errorText(err) }, reply: `I couldn't do that on this computer: ${errorText(err)}` };
@@ -444,12 +457,21 @@ export const SKILLS: Skill[] = [
               reply: found.results.length || found.brief ? `I searched ${found.engine} for "${words}". The search engine shows what it found.` : `I searched the web for "${words}" and found nothing.`,
             };
           }
-          // In Arcanus's own browser, the search engine's reader. Its ↗ button opens the page in yours.
+          // In Arcanus's own browser: the live one, a real browser shown in the search engine, which you and I can
+          // both click and type in. Where that can't start, the page's text in the reader, and the reason said.
           const page = await browse(target, { open: true });
           if (challenge(page)) return wantsPerson(page, null);
+          if (!page.live) {
+            const why = liveProblem() || "it isn't available here";
+            return {
+              step: { label: "Opened as text", description: `${by} · my live browser couldn't open it: ${why}`, results: [page.url] },
+              reply: `I couldn't open ${page.title || page.url} in my live browser (${why.replace(/\.$/, "")}), so the search engine shows its text instead. Press ↗ beside it to open it in your own browser.`,
+            };
+          }
+          usedBrowser();
           return {
-            step: { label: "Opened in my browser", description: `${by} · open_browser`, results: [page.url] },
-            reply: `Opened ${page.title} in my browser.`,
+            step: { label: "Opened in my browser", description: `${by} · open_browser · live`, results: [page.url] },
+            reply: `Opened ${page.title || page.url} in my browser. You can click and type in it, or tell me what to click, type or scroll.`,
           };
         }
         if (call.name === "read_page" && call.arguments.url) {

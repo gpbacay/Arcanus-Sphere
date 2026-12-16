@@ -272,12 +272,15 @@ export function openMany(inputs: string[]): Promise<PromiseSettledResult<View>[]
 }
 
 /** Read a page in Arcanus's browser: its words (light first), or `open`ed to be seen (the live browser first). In
- *  Arcanus's own tab. */
-export async function browse(url: string, { open = false } = {}): Promise<Page> {
+ *  Arcanus's own tab. `live`: it is in the live browser; otherwise it is text in the reader (liveProblem says why). */
+export async function browse(url: string, { open = false } = {}): Promise<Page & { live: boolean }> {
   const view = await go(url, { light: !open, tab: "agent" });
   if (view.kind !== "page") throw new Error("That address didn't open a page.");
-  return view.page;
+  return { ...view.page, live: !!view.live };
 }
+
+/** The tab shown holds a page in the live browser: Arcanus's clicks and typing (act.ts) can go there. */
+export const liveShown = () => !!tabs.get(activeId)?.live;
 
 /** Search the web in Arcanus's browser. `brief` is the page text free-search read, when it ran. */
 export async function search(query: string) {

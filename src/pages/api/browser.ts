@@ -21,6 +21,8 @@
 //   POST /api/browser { action: "back" | "forward" | "reload" | "read", tab }   the tab's page; without tab, the shown one
 //   POST /api/browser { action: "resize", width, height, dpr }
 //   POST /api/browser { action: "mouse" | "key" | "text", tab, ... }   one input event (only the fields listed below)
+//   POST /api/browser { action: "locate", tab, target, role }   -> { found: { x, y, label, field, width, height } | null }
+//                                                          what a command names, scrolled into view (see LOCATE)
 //
 // Only this machine may drive it (shared/loopback.ts). The browser keeps its own profile (logins, cookies) in
 // ~/.arcanus-browser (or ARCANUS_BROWSER_PROFILE), apart from yours.
@@ -43,11 +45,12 @@ type Size = { width: number; height: number; dpr: number };
 /** One page. `target`: Chrome's own id for it. `casting`: it is streaming frames. `frame`: its newest, kept for switching back to it. */
 type Tab = { id: string; target: string; ws: string; page: Cdp; loading: boolean; closed: boolean; casting: boolean; frame: string; loaded?: () => void };
 /**
- * `closed`: the browser exited; the next request starts it again. `spare`: a page Chrome has open that no tab uses
+ * `chrome`: the process started, or null for one already running on the profile (see launch). `closed`: the browser
+ * exited; the next request starts it again. `spare`: a page Chrome has open that no tab uses
  * (the one it starts with, or the last one left when a tab closes: a browser with no page open exits). `active`: the
  * tab being shown.
  */
-type Session = { chrome: ChildProcess; port: string; tabs: Map<string, Tab>; opening: Map<string, Promise<Tab>>; spare: { id: string; ws: string } | null; active: string; closed: boolean };
+type Session = { chrome: ChildProcess | null; port: string; tabs: Map<string, Tab>; opening: Map<string, Promise<Tab>>; spare: { id: string; ws: string } | null; active: string; closed: boolean };
 type Watcher = (event: "frame" | "nav" | "open", data: Json) => void;
 
 // ARCANUS_BROWSER_PROFILE names another profile folder: two Arcanus servers on one computer (a dev server and a test
@@ -187,10 +190,26 @@ const resize = (t: Tab) => {
 const targets = (port: string) =>
   fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()) as Promise<{ id: string; type: string; webSocketDebuggerUrl: string }[]>;
 
+/** A session over the browser answering on `port`: the page it has open becomes the first tab's. */
+async function over(port: string, chrome: ChildProcess | null): Promise<Session> {
+  const first = (await targets(port)).find((t) => t.type === "page");
+  if (!first) throw new Unavailable("The browser has no page to show.");
+  const s: Session = { chrome, port, tabs: new Map(), opening: new Map(), spare: { id: first.id, ws: first.webSocketDebuggerUrl }, active: "", closed: false };
+  chrome?.once("exit", () => (s.closed = true));
+  return s;
+}
+
+const answers = (port: string) => within(targets(port), 1500, "The browser", Error).then(() => true, () => false);
+
 async function launch(): Promise<Session> {
+  const portFile = path.join(PROFILE, "DevToolsActivePort");
+  // A browser already running on this profile (one an Arcanus server left when it stopped without closing it) holds the
+  // profile: a new one started on it hands over to it and exits at once, and the live browser was then reported
+  // unavailable until the page was reloaded. That browser is used instead.
+  const left = existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n")[0].trim() : "";
+  if (/^\d+$/.test(left) && (await answers(left))) return over(left, null);
   const exe = [process.env.ARCANUS_BROWSER, ...CANDIDATES].find((p) => p && existsSync(p));
   if (!exe) throw new Unavailable("No Chromium-based browser is installed. Install Chromium (free and open source), or set ARCANUS_BROWSER to one.");
-  const portFile = path.join(PROFILE, "DevToolsActivePort");
   rmSync(portFile, { force: true });
   const chrome = spawn(
     exe,
@@ -206,11 +225,7 @@ async function launch(): Promise<Session> {
     if (existsSync(portFile)) port = readFileSync(portFile, "utf8").split("\n")[0].trim();
   }
   if (!port) throw new Unavailable("The browser didn't open its debugging port.");
-  const first = (await targets(port)).find((t) => t.type === "page");
-  if (!first) throw new Unavailable("The browser has no page to show.");
-  const s: Session = { chrome, port, tabs: new Map(), opening: new Map(), spare: { id: first.id, ws: first.webSocketDebuggerUrl }, active: "", closed: false };
-  chrome.once("exit", () => (s.closed = true));
-  return s;
+  return over(port, chrome);
 }
 
 /** The browser that is running, if one is and it still answers. */
@@ -219,8 +234,9 @@ const current = async () => (shared.session ? await within(shared.session, 30_00
 /** The running browser, started (again) when there is none or it closed. */
 async function session(): Promise<Session> {
   const running = await current();
-  if (running && !running.closed) return running;
-  running?.chrome.kill();
+  // One this server didn't start says it has closed only by no longer answering.
+  if (running && !running.closed && (running.chrome || (await answers(running.port)))) return running;
+  running?.chrome?.kill();
   shared.session = within(launch(), 30_000, "Starting the browser");
   shared.session.catch(() => (shared.session = null));
   return shared.session;
@@ -351,6 +367,47 @@ async function read(t: Tab) {
   return { url, title, text: text.length >= MIN_READ ? text : inner };
 }
 
+// Finding what a command names on the page, for Arcanus's own clicks and typing (modules/web/act.ts): the element whose
+// label (aria-label, its text, value, placeholder, title, alt) is the words asked for, then one starting with them,
+// then one holding them; of those, the kind asked for (a link, a button, a field). With no words, a field: the one
+// focused, else a search box, else the first. It is scrolled into view and its middle returned, so the click is a real
+// mouse event at that point (Input.dispatchMouseEvent), which pages treat as a person's, not a script's el.click().
+// ponytail: the page's own DOM only. A shadow root or an iframe hides what it holds; reach into them if a site needs it.
+const LOCATE = `((target, role) => {
+  const norm = (s) => String(s || "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const FIELD = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=image]),textarea,[contenteditable=""],[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
+  const KINDS = { link: "a[href],[role=link]", button: 'button,[role=button],input[type=submit],input[type=button],summary', field: FIELD };
+  const ANY = 'a[href],button,input:not([type=hidden]),textarea,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],' + FIELD + ',[onclick],[tabindex]:not([tabindex="-1"])';
+  const label = (el) => norm(el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("alt") || el.querySelector("img[alt]")?.alt || el.getAttribute("name") || "");
+  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 1 && r.height > 1 && st.visibility !== "hidden" && st.display !== "none"; };
+  const t = norm(target);
+  const kind = KINDS[role] || "";
+  let best = null, top = 0;
+  if (!t) {
+    const now = document.activeElement;
+    best = now && now.matches(FIELD) && shown(now) ? now : [...document.querySelectorAll(FIELD)].filter(shown).sort((a, b) => /search/i.test(b.type + b.name + b.id + (b.getAttribute("aria-label") || "") + (b.placeholder || "")) - /search/i.test(a.type + a.name + a.id + (a.getAttribute("aria-label") || "") + (a.placeholder || "")))[0];
+  } else {
+    for (const el of document.querySelectorAll(ANY)) {
+      if (!shown(el)) continue;
+      const l = label(el);
+      if (!l) continue;
+      const base = l === t ? 4 : l.startsWith(t) ? 3 : (" " + l + " ").includes(" " + t + " ") ? 2 : l.includes(t) ? 1 : 0;
+      const score = base && base + (kind && el.matches(kind) ? 0.5 : 0) - l.length / 10000;
+      if (score > top) [best, top] = [el, score];
+    }
+  }
+  if (!best) return null;
+  best.scrollIntoView({ block: "center", inline: "center" });
+  const r = best.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), label: label(best).slice(0, 120), field: best.matches(FIELD), width: innerWidth, height: innerHeight };
+})`;
+
+async function locate(t: Tab, target: string, role: string) {
+  const expression = `${LOCATE}(${JSON.stringify(target)}, ${JSON.stringify(role)})`;
+  const { result } = (await t.page.send("Runtime.evaluate", { expression, returnByValue: true })) as { result: { value: Json | null } };
+  return result.value ?? null;
+}
+
 /** A web address; an HTML page written out whole (data:text/html,…); or file:<path>, a file of Arcanus's source, as the
  *  file:/// address it has on this disk, so its own css, scripts and images load beside it; disk:<path>, the same for a
  *  file on This PC ("C:/Users/me/page.html"). */
@@ -468,6 +525,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const t = s.tabs.get(id);
     if (!t) return res.json({}); // that tab has no page yet: nothing to act on
     if (action === "read") return res.json(await read(t));
+    if (action === "locate") return res.json({ found: await locate(t, String(body.target ?? "").slice(0, 200), String(body.role ?? "")) });
     if (action === "back" || action === "forward") return res.json(await step(t, action === "back" ? -1 : 1).then(() => ({})));
     if (action === "reload") return res.json(await t.page.send("Page.reload").then(() => ({})));
     await input(t, body);
