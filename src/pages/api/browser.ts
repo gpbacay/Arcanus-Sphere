@@ -24,8 +24,11 @@
 //   POST /api/browser { action: "locate", tab, target, role }   -> { found: { x, y, label, field, width, height } | null }
 //                                                          what a command names, scrolled into view (see LOCATE)
 //
-// Only this machine may drive it (shared/loopback.ts). The browser keeps its own profile (logins, cookies) in
-// ~/.arcanus-browser (or ARCANUS_BROWSER_PROFILE), apart from yours.
+// This machine and devices on its network may drive it (shared/loopback.ts): Arcanus opened at this computer's network
+// address, or on a phone or headset, browses here too. Driven from anywhere but localhost it can't reach into this
+// computer: no files of it (file:, disk:) and no pages at localhost (Arcanus's own would give it hands here; see
+// LOOPBACK_PAGES). The browser keeps its own profile (logins, cookies) in ~/.arcanus-browser (or
+// ARCANUS_BROWSER_PROFILE), apart from yours.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -35,7 +38,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { diskParts, sourceParts } from "@/modules/workspace/command";
 import { readHtml } from "@/shared/html";
-import { fromThisMachine } from "@/shared/loopback";
+import { fromOwnNetwork, fromThisMachine } from "@/shared/loopback";
 
 export const config = { api: { responseLimit: false } };
 
@@ -94,8 +97,15 @@ const NEW_TABS = `(() => {
   window.open = (url) => { if (url) open(String(url)); return null; };
 })();`;
 
+// Pages at localhost, refused while the browser is driven from another device. Arcanus's own page there may use
+// /api/device and /api/source, so loading it here and clicking through it would hand this computer to that device;
+// other servers here (a database's page, a dev server) are this computer's too. From localhost they open as before.
+// ponytail: the network itself (a router's page) stays reachable from it, as it is from the device anyway.
+const LOOPBACK_PAGES = ["*://localhost:*", "*://localhost/*", "*://*.localhost:*", "*://*.localhost/*", "*://127.*", "*://[::1]*", "*://0.0.0.0*"].map((urlPattern) => ({ urlPattern }));
+
 // Kept on globalThis: a dev server reloading this file must not lose the browser it started (or start a second one).
-type Shared = { session: Promise<Session> | null; watchers: Set<Watcher>; size: Size; lastInput?: number };
+// `remote`: the last request came from another device than this one (LOOPBACK_PAGES).
+type Shared = { session: Promise<Session> | null; watchers: Set<Watcher>; size: Size; lastInput?: number; remote?: boolean };
 const state = globalThis as typeof globalThis & { arcanusBrowser?: Shared };
 const shared = (state.arcanusBrowser ??= { session: null, watchers: new Set(), size: { width: 1024, height: 700, dpr: 1 } });
 
@@ -259,7 +269,10 @@ async function attach(s: Session, id: string): Promise<Tab> {
   });
   t = { id, target: target.id, ws: target.ws, page, loading: false, closed: false, casting: false, frame: "" };
   await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")]);
-  await Promise.all([page.send("Runtime.addBinding", { name: "arcanusOpen" }), page.send("Page.addScriptToEvaluateOnNewDocument", { source: NEW_TABS })]);
+  page.on("Fetch.requestPaused", ({ requestId }) =>
+    void (shared.remote ? page.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }) : page.send("Fetch.continueRequest", { requestId })).catch(() => undefined),
+  );
+  await Promise.all([page.send("Runtime.addBinding", { name: "arcanusOpen" }), page.send("Page.addScriptToEvaluateOnNewDocument", { source: NEW_TABS }), page.send("Fetch.enable", { patterns: LOOPBACK_PAGES })]);
   const { frameTree } = (await page.send("Page.getFrameTree")) as { frameTree: { frame: { id: string } } };
   const mainFrame = frameTree.frame.id;
   page.on("Page.loadEventFired", () => t.loaded?.());
@@ -410,16 +423,17 @@ async function locate(t: Tab, target: string, role: string) {
 
 /** A web address; an HTML page written out whole (data:text/html,…); or file:<path>, a file of Arcanus's source, as the
  *  file:/// address it has on this disk, so its own css, scripts and images load beside it; disk:<path>, the same for a
- *  file on This PC ("C:/Users/me/page.html"). */
-function address(url: string) {
+ *  file on This PC ("C:/Users/me/page.html"). Files only for this machine (`local`): they are this computer's. */
+function address(url: string, local: boolean) {
   if (/^https?:\/\/|^data:text\/html[;,]/i.test(url)) return url;
+  if (!local && /^(?:file|disk):/.test(url)) throw new Error("This computer's files open in my browser only in Arcanus opened at localhost on it.");
   if (url.startsWith("file:")) return pathToFileURL(path.join(process.cwd(), ...sourceParts(url.slice(5)))).href;
   if (url.startsWith("disk:")) return pathToFileURL(path.join(...diskParts(url.slice(5)))).href; // a file on This PC
   throw new Error(`${url.slice(0, 200)} isn't a web address.`);
 }
 
-async function go(t: Tab, target: string) {
-  const url = address(target);
+async function go(t: Tab, target: string, local: boolean) {
+  const url = address(target, local);
   const loaded = new Promise<void>((done) => {
     t.loaded = done;
     setTimeout(done, 15_000); // a page that never finishes loading is read as it is
@@ -429,15 +443,15 @@ async function go(t: Tab, target: string) {
   const { errorText, loaderId } = (await t.page.send("Page.navigate", { url }, 120_000).catch((err: Error) => {
     throw new Error(/took too long/.test(err.message) ? `${url} didn't answer in two minutes.` : err.message);
   })) as { errorText?: string; loaderId?: string };
-  if (errorText) throw new Error(`${url} didn't open (${errorText}).`);
+  if (errorText) throw new Error(/BLOCKED_BY_CLIENT/.test(errorText) && !local ? `${url} is on this computer: it opens in my browser only in Arcanus opened at localhost on it.` : `${url} didn't open (${errorText}).`);
   if (loaderId) await loaded; // no loader: the same page, moved to an anchor
   return read(t);
 }
 
 async function step(t: Tab, delta: -1 | 1) {
-  const { entries, currentIndex } = (await t.page.send("Page.getNavigationHistory")) as { entries: { id: number }[]; currentIndex: number };
+  const { entries, currentIndex } = (await t.page.send("Page.getNavigationHistory")) as { entries: { id: number; url: string }[]; currentIndex: number };
   const to = entries[currentIndex + delta];
-  if (to) await t.page.send("Page.navigateToHistoryEntry", { entryId: to.id });
+  if (to && !(shared.remote && to.url.startsWith("file:"))) await t.page.send("Page.navigateToHistoryEntry", { entryId: to.id }); // a file opened here earlier is this computer's
 }
 
 const num = (v: unknown, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -496,9 +510,11 @@ function watch(req: NextApiRequest, res: NextApiResponse) {
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (!fromThisMachine(req, "browser")) return res.status(403).json({ error: "Arcanus's browser works only in Arcanus opened at localhost on this computer.", unavailable: true });
+  const local = fromThisMachine(req, "browser");
+  if (!local && !fromOwnNetwork(req, "browser")) return res.status(403).json({ error: "Arcanus's browser works only on the computer Arcanus runs from, or a device on its network.", unavailable: true });
   if (req.method === "GET") return watch(req, res);
   if (req.method !== "POST") return res.status(405).json({ error: "GET or POST." });
+  shared.remote = !local;
   const body = (req.body ?? {}) as Json;
   const action = String(body.action ?? "");
   try {
@@ -514,7 +530,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!shared.session && action !== "go") return res.json({}); // nothing open yet: nothing to act on
     const s = await session();
     const id = str(body.tab) ?? s.active;
-    if (action === "go") return res.json(await go(await openTab(s, id || "main"), String(body.url ?? "")));
+    if (action === "go") return res.json(await go(await openTab(s, id || "main"), String(body.url ?? ""), local));
     if (action === "activate") return res.json(await activate(s, str(body.tab) ?? "").then(() => ({})));
     if (action === "close") return res.json(await retire(s, id).then(() => ({})));
     if (action === "keep") {

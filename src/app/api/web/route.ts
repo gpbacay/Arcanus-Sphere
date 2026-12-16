@@ -13,6 +13,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { readBrief, readDuckDuckGo, readHtml, readWikipedia, type Page, type Result } from "@/shared/html";
+import { privateAddress } from "@/shared/loopback";
 import { freeSearch } from "./free-search";
 
 export const dynamic = "force-dynamic";
@@ -21,16 +22,6 @@ const MAX_BYTES = 3_000_000;
 // Says who is asking, in the form bots use ("Mozilla/5.0 (compatible; …)"): a site can tell Arcanus apart and treat it
 // as it likes. Not a browser's name and not a spoofed one. (Arcanus's live browser is a real browser, and says so.)
 const UA = "Mozilla/5.0 (compatible; Arcanus/0.1; local assistant)";
-
-function privateAddress(ip: string): boolean {
-  const v4 = ip.replace(/^::ffff:/i, "");
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || a >= 224;
-  }
-  const v6 = ip.toLowerCase();
-  return v6 === "::" || v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6);
-}
 
 /** Only public http(s) addresses: the relay must not become a way into the machine or network it runs on. */
 async function checkTarget(url: URL) {

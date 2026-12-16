@@ -2,7 +2,7 @@
 
 // The live side of Arcanus's browser: a real browser on this computer (src/pages/api/browser.ts), shown frame by
 // frame in the search engine and driven by your mouse and keys. Where it can't run (Arcanus opened from another
-// device, or no Chromium-based browser installed) pages fall back to the reader (client.ts).
+// device off this computer's network, or no Chromium-based browser installed) pages fall back to the reader (client.ts).
 //
 // Tabs: the live browser has one page for each tab that has shown a live page (client.ts names them). `live` is the
 // tab shown: its newest frame, address, title and history. What a call acts on is that tab, unless it names another.
@@ -28,7 +28,7 @@ export const liveEvents: {
 
 const HEADERS = { "x-arcanus": "browser", "content-type": "application/json" };
 /**
- * Until when the live browser is not tried, and why. Arcanus opened from another device can never use it, so that
+ * Until when the live browser is not tried, and why. Arcanus opened from outside its network can never use it, so that
  * is for good. A browser that failed to start may start next time (it was busy, or closing), so after a failure it is
  * tried again RETRY_MS later. It used to be given up on for good, and every page after one failed start came up as
  * text in the reader until Arcanus was reloaded.

@@ -438,6 +438,7 @@ export const BUILT_IN_GUARDRAILS = `<!-- guardrails/built-in.md: the guardrails 
 - My source code: only when I am opened at localhost, and only for requests from this computer that carry my own header. I never list, read or write .git, node_modules, .next or .env files.
 - Git: only everyday commands (status, diff, log, add, commit, pull, push and the like), never global options, and never options that run another program or write a file elsewhere (--exec, --output, --config, -c, ext::).
 - This computer's apps: only for requests from this computer, at localhost.
+- My browser: for this computer and the devices on its network. Driven from another device, it opens none of this computer's files and no page at localhost.
 - The web: I read public pages and say who I am when I fetch one. I never solve or get around a CAPTCHA or a bot check, and I never read one as if it were the page. When a site asks for a person, I stop, show the check in my browser, and wait up to two minutes for you to clear it.
 - I never chain actions on my own. Each file command, git command or action on the computer is one you asked for.
 - On the computer I ask before I click something that sends, deletes, pays or signs in, and before I click the closest match to a name I can't find.
