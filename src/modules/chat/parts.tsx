@@ -16,6 +16,15 @@ const PATHS = {
   check: "M5 12l5 5 9-10",
 };
 
+/** What live voice chat is doing, in the same words in the chat's composer and in AR: your words as they are written
+ *  while you talk. "" while the mic is closed. */
+export function heardLine(mic: { on: boolean; hearing: boolean; writing: boolean; partial: string }) {
+  if (!mic.on) return "";
+  if (mic.hearing) return mic.partial || "Hearing you… I'll answer when you pause";
+  if (mic.writing) return mic.partial || "Writing down what you said…";
+  return "Listening… just talk, or talk over Arcanus to interrupt";
+}
+
 export function Icon({ name, size = 16 }: { name: keyof typeof PATHS; size?: number }) {
   return (
     <svg aria-hidden viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">

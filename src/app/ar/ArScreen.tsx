@@ -5,12 +5,12 @@
 import { useEffect, useState } from "react";
 import { brainEngine } from "@/modules/brain";
 import { ArChat, cancelGreet, greet, hydrateChats, useBusy } from "@/modules/chat";
-import { listenEngine } from "@/modules/listen";
+import { listen, listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { offlineReady } from "@/modules/offline";
 import { ArView, readExperience, WORLD_ID, validExperienceId, type ArSession } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
-import { bootInTurn, useStore } from "@/shared/store";
+import { bootInTurn, engineSettled, useStore } from "@/shared/store";
 
 // Smallest first, the voice early for the greeting.
 const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
@@ -70,8 +70,13 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
     let current = true;
     void hydrateChats().then(() => current && greet(ENGINES)); // the boot message goes into a conversation
     void offlineReady().then(() => bootInTurn(ENGINES, () => current));
+    // As in the studio (app/page.tsx): once SmolLM2 has loaded, the detectors the mic needs load too, so the first tap
+    // on the mic listens at once instead of loading them first.
+    const prepare = () => engineSettled(llmEngine) && (listen.prepare(), true);
+    const unwatch = prepare() ? () => undefined : llmEngine.state.subscribe(() => prepare() && unwatch());
     return () => {
       current = false;
+      unwatch();
       cancelGreet();
     };
   }, [session, projected]);

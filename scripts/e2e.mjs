@@ -188,6 +188,8 @@ try {
   await until("the wrong password to be refused", async () => /incorrect/.test(await text(".signin-error")));
   await click(".signin-switch button");
   await type(".signin-pane input[type=password]", "-and-more"); // "not-my-password-and-more": the same field, now a new password
+  // Signing up asks for a gender (Sir or Ma'am in replies). React hears a select's change only through its own setter.
+  await page(`(() => { const s = document.querySelector(".signin-pane select"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "male"); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   await click(".signin-pane .btn-primary");
   const signedIn = Date.now();
   const since = () => `${((Date.now() - signedIn) / 1000).toFixed(1)} s after signing in`;
