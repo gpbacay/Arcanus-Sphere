@@ -1,3 +1,3 @@
 // Public API of the voice module. Other modules import from "@/modules/voice" only.
 export { voice, voiceEngine } from "./client";
-export { isEcho, spokenLine, takeSentences, wholeSentences } from "./text";
+export { isEcho, isStop, spokenLine, takeSentences, wholeSentences } from "./text";

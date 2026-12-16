@@ -257,7 +257,7 @@ export const ROUTES: Route[] = [
     claim(text) {
       const command = deviceCommand(text);
       if (!command || (command.kind === "open" && !command.explicit)) return undefined;
-      return command.kind === "specs" ? "asked about this device" : command.kind === "open" ? "asked to open an app" : `asked to ${command.kind === "apps" ? "list apps" : command.kind} on this device`;
+      return command.kind === "specs" ? "asked about this device" : command.kind === "open" ? "asked to open an app" : command.kind === "answer" ? "answered what I asked" : command.kind === "again" ? "asked for the same again" : `asked to ${command.kind === "apps" ? "list apps" : command.kind} on this device`;
     },
   },
   {

@@ -27,7 +27,7 @@ const started = Date.now();
 const log = (...a) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s`, ...a);
 
 // What the fake microphone plays, once: lines said by System.Speech, and seconds of near-silence between them.
-const LINES = [2.5, "I want to know, um, if", 1.6, "it will rain in Tokyo tomorrow.", 3, "What time is it in Tokyo?", 5];
+const LINES = [2.5, "I want to know, um, if", 1.6, "it will rain in Tokyo tomorrow.", 3, "What time is it in Tokyo?", 7, "Tell me a story about a dragon and a knight.", 14, "Stop.", 5, "What is twelve times four?", 6];
 function speech(parts) {
   const dir = join(tmpdir(), "arcanus-e2e-voice");
   mkdirSync(dir, { recursive: true });
@@ -214,7 +214,7 @@ try {
     let last = "", still = 0;
     await until("what was said, written down", async () => {
       const now = JSON.stringify(await said());
-      still = now === last && Date.now() - opened > 16000 ? still + 1 : 0;
+      still = now === last && Date.now() - opened > 50000 ? still + 1 : 0;
       last = now;
       return still >= 16; // 4 s with nothing new, after the lines have all been played
     }, 120);
@@ -224,13 +224,23 @@ try {
     await until("the replies to finish", () => page(`!document.querySelector('.msg[aria-busy]')`), 180);
     await type(".composer textarea", "open the graph of thought");
     await enter();
+    // The lag you feel: from your last sound to Arcanus's first, and where it went.
+    const marks = JSON.parse(await page(`JSON.stringify(performance.getEntriesByType("mark").filter((m) => m.name.startsWith("arcanus:")).map((m) => ({ name: m.name.slice(8), at: m.startTime, detail: m.detail })))`));
+    const spokes = marks.filter((m) => m.name === "spoke");
+    spokes.forEach((s, i) => {
+      const next = (name) => marks.find((m) => m.name === name && m.at >= s.at && m.at < (spokes[i + 1]?.at ?? Infinity));
+      const ms = (m) => (m ? `${Math.round(m.at - s.at)} ms` : "-");
+      log(`lag: turn ${ms(next("turn"))}, heard ${ms(next("heard"))}, say ${ms(next("say"))}, voice ${ms(next("voice"))}  ${JSON.stringify(next("heard")?.detail ?? "")} -> ${JSON.stringify(next("voice")?.detail ?? "")}`);
+    });
     const turns = await until("the Graph of Thought", () => inArtifact("Graph of Thought", "document.body.innerText").catch(() => ""), 20);
     const verdicts = [...String(turns ?? "").matchAll(/Smart Turn[^\n·]*/g)].map((m) => m[0]);
     log(`heard ${messages.length} messages${control ? " (Smart Turn blocked)" : ""}:\n        ${messages.map((m) => JSON.stringify(m)).join("\n        ")}`);
+    if (process.argv.includes("--trace")) log(JSON.parse(await page(`JSON.stringify([...document.querySelectorAll(".msg")].map((e) => e.innerText.replace(/\\s+/g, " ").slice(0, 900)))`)).join("\n        "));
     log(`turns: ${verdicts.length ? verdicts.join(" | ") : "(not found in the Graph of Thought)"}`);
     if (!control) {
       const joined = messages.find((m) => /know/i.test(m));
       if (!joined || !/tokyo/i.test(joined) || !/rain/i.test(joined)) throw new Error(`The sentence said in two breaths was not one message: ${JSON.stringify(messages)}`);
+      if (messages.some((m) => /^stop\W*$/i.test(m))) throw new Error(`"Stop." was answered instead of obeyed: ${JSON.stringify(messages)}`);
       if (!messages.some((m) => /time/i.test(m) && /tokyo/i.test(m))) throw new Error(`The finished question was not heard: ${JSON.stringify(messages)}`);
     }
     console.log(`e2e voice ok${control ? " (control)" : ""}`);

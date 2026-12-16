@@ -5,10 +5,17 @@ export type Command =
   | { kind: "open"; app: string; /** "launch X" or "open X app": surely an app, not a site. */ explicit: boolean }
   | { kind: "apps" }
   | { kind: "specs" }
-  | { kind: "click"; target: string; app?: string }
+  /** `role`: the kind of thing it was called ("the search field" -> field). `how`: a double or a right click. */
+  | { kind: "click"; target: string; role?: string; how?: "double" | "right"; app?: string }
   | { kind: "type"; text: string; app?: string }
   | { kind: "key"; key: string; app?: string }
-  | { kind: "scroll"; direction: "up" | "down" | "left" | "right"; app?: string }
+  /** A shortcut asked for by name. Without an app, only right after another command: "undo" is also something you say to a person. */
+  | { kind: "shortcut"; name: keyof typeof SHORTCUTS; app?: string }
+  | { kind: "scroll"; direction: "up" | "down" | "left" | "right"; pages?: number; app?: string }
+  /** The last scroll, shortcut or key once more; `scale`: that much of the last scroll. Only right after it. */
+  | { kind: "again"; scale: number }
+  /** Yes or no to "Shall I click Delete?" (expectAnswer). */
+  | { kind: "answer"; yes: boolean }
   | { kind: "read"; app?: string };
 
 const POLITE = /^(?:(?:please|arcanus|hey arcanus|can you|could you|would you|now|then)[,\s]+)*/i;
@@ -19,6 +26,40 @@ const MODIFIER = "ctrl|control|alt|shift|win|windows|super|cmd|command|meta";
 const KEY = new RegExp(`^(?:(?:${MODIFIER})\\s*[+-]\\s*)*(?:enter|return|tab|escape|esc|backspace|delete|del|space|spacebar|up|down|left|right|home|end|page ?up|page ?down|f\\d{1,2}|[a-z0-9])(?:\\s+key)?$`, "i");
 const XDO: Record<string, string> = { enter: "Return", return: "Return", esc: "Escape", escape: "Escape", backspace: "BackSpace", delete: "Delete", del: "Delete", space: "space", spacebar: "space", tab: "Tab", up: "Up", down: "Down", left: "Left", right: "Right", home: "Home", end: "End", pageup: "Page_Up", pagedown: "Page_Down" };
 const MOD: Record<string, string> = { control: "ctrl", windows: "super", win: "super", command: "cmd", meta: "super" };
+
+// "mod" is ctrl, or cmd on a Mac (client.ts).
+export const SHORTCUTS = {
+  "next tab": "ctrl+Tab",
+  "previous tab": "ctrl+shift+Tab",
+  undo: "mod+z",
+  back: "alt+Left",
+  forward: "alt+Right",
+  reload: "mod+r",
+  "new tab": "mod+t",
+} as const;
+const SAID: [RegExp, keyof typeof SHORTCUTS][] = [
+  [/^(?:(?:go|switch) to )?(?:the )?next tab$/i, "next tab"],
+  [/^(?:(?:go|switch) to )?(?:the )?(?:previous|last) tab$/i, "previous tab"],
+  [/^undo(?: that| it)?$/i, "undo"],
+  [/^go back(?: a page)?$/i, "back"],
+  [/^go forward(?: a page)?$/i, "forward"],
+  [/^(?:reload|refresh)(?: (?:the|this) page)?$/i, "reload"],
+  [/^(?:open )?(?:a )?new tab$/i, "new tab"],
+];
+const COUNT: Record<string, number> = { half: 0.5, a: 1, one: 1, once: 1, two: 2, twice: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const ROLE_WORD = "button|link|tab|menu|icon|option|item|checkbox|field|box|bar|input|result|row";
+
+// What "yes", "again" and a bare "next tab" mean depends on what was just done. client.ts says so; the talk moving on
+// to anything else (movedOn, from think()) makes them ordinary words again.
+const ANSWER_MS = 60_000, RECENT_MS = 120_000;
+let askedAt = -Infinity, usedAt = -Infinity, canRepeat = false;
+/** Arcanus asked "Shall I …?": for a minute, a bare yes or no is the answer to it. */
+export const expectAnswer = (on: boolean) => void (askedAt = on ? Date.now() : -Infinity);
+/** A command was just carried out in an app. */
+export const deviceUsed = (repeatable = false) => void ([usedAt, canRepeat] = [Date.now(), repeatable]);
+export const movedOn = () => void ([askedAt, canRepeat] = [-Infinity, false]);
+const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm)(?:\s+(?:please|do it|go ahead|click it|press it))?$/i;
+const NO = /^(?:no|nope|don'?t|cancel|stop|never ?mind)(?:\s+(?:please|thanks|thank you|don'?t|do it|click it|that))*$/i;
 
 const clean = (s: string) => s.trim().replace(/^(?:the|my)\s+/i, "").replace(APP_WORD, "").trim();
 
@@ -47,8 +88,20 @@ export function typedKeys(text: string): string[] | null {
 
 /** The device command in `text`, or null when it isn't one. */
 export function deviceCommand(input: string): Command | null {
-  const text = input.trim().replace(/[.!?]+$/, "").replace(POLITE, "").trim();
+  const bare = input.trim().replace(/[.!?]+$/, "");
+  if (Date.now() - askedAt < ANSWER_MS) {
+    const answer = bare.replace(/’/g, "'").replace(/,/g, "");
+    if (YES.test(answer)) return { kind: "answer", yes: true };
+    if (NO.test(answer)) return { kind: "answer", yes: false };
+  }
+  const text = bare.replace(POLITE, "").trim();
   if (!text) return null;
+  const [asked, where] = splitApp(text);
+  const shortcut = SAID.find(([said]) => said.test(asked));
+  const recent = Date.now() - usedAt < RECENT_MS;
+  if (shortcut && (where || recent)) return { kind: "shortcut", name: shortcut[1], app: where };
+  if (recent && canRepeat && /^(?:again|once more|one more time|keep going|keep scrolling|scroll more|more)$/i.test(text)) return { kind: "again", scale: 1 };
+  if (recent && canRepeat && /^(?:a )?(?:little|bit|tiny bit|little bit) more$/i.test(text)) return { kind: "again", scale: 0.5 };
   if (/\b(?:what|which|list|show)\b.*\b(?:apps?|applications|programs|windows)\b.*\b(?:open|running)\b|^(?:list|show)(?: me)?(?: the| my)? (?:open|running) (?:apps|applications|programs|windows)$/i.test(text)) return { kind: "apps" };
   if (SPEC.test(text) && MINE.test(text) && !/\b(?:you|your|arcanus)\b/i.test(text)) return { kind: "specs" };
 
@@ -65,16 +118,21 @@ export function deviceCommand(input: string): Command | null {
     return { kind: "type", text: typed, app };
   }
 
-  m = text.match(/^scroll\s+(up|down|left|right)\b(?:\s+(?:a\s+(?:bit|little)|more|some))?(?:\s+(?:in|on)\s+(.+))?$/i);
-  if (m) return { kind: "scroll", direction: m[1].toLowerCase() as "up", app: m[2] ? clean(m[2]) : undefined };
-
-  m = text.match(/^(?:click|tap|press|hit)\s+(?:on\s+)?(.+)$/i);
+  m = asked.match(/^(?:scroll|page)\s+(up|down|left|right)(?:\s+(?:by\s+)?(?:(a\s+(?:little\s+)?bit|a\s+little)|(a\s+lot)|more|some|(half|an?|one|once|two|twice|three|four|five|six|seven|eight|nine|ten|\d{1,2})(?:\s+(?:a\s+)?(?:full\s+|whole\s+)?(?:times?|pages?|screens?))?))?$/i);
   if (m) {
-    const [target, app] = splitApp(m[1]);
+    const pages = m[2] ? 0.3 : m[3] ? 3 : m[4] ? COUNT[m[4].toLowerCase()] ?? Number(m[4]) : undefined;
+    if (pages === undefined || (pages > 0 && pages <= 20)) return { kind: "scroll", direction: m[1].toLowerCase() as "up", ...(pages === undefined ? {} : { pages }), app: where };
+  }
+
+  m = text.match(/^(?:(double|right)[\s-]+)?(?:click|tap|press|hit)\s+(?:on\s+)?(.+)$/i);
+  if (m) {
+    const how = m[1]?.toLowerCase() as "double" | "right" | undefined;
+    const [target, app] = splitApp(m[2]);
     const bare = target.replace(/^(?:the\s+)/i, "");
     if (KEY.test(bare) && !/^(?:click|tap)/i.test(text)) return { kind: "key", key: keyName(bare), app };
     if (/^hit/i.test(text)) return null; // "hit me with a joke"
-    return { kind: "click", target: bare.replace(/\s+(?:button|link|tab|menu|icon|option|item|checkbox)$/i, ""), app };
+    const role = bare.match(new RegExp(`\\s(${ROLE_WORD})s?$`, "i"))?.[1].toLowerCase();
+    return { kind: "click", target: role ? bare.replace(/\s+\S+$/, "") : bare, ...(role ? { role } : {}), ...(how ? { how } : {}), app };
   }
 
   if (/^(?:what(?:'s| is) on|read|look at|describe|check) (?:my |the )?screen$/i.test(text)) return { kind: "read" };
@@ -129,14 +187,34 @@ export function parseTree(state: string): Element[] {
   });
 }
 
-/** The element `target` names: its exact title, then one starting with it, then one holding it; clickable ones first. */
-export function pickElement(elements: Element[], target: string): Element | null {
+const FIELD = /^(?:edit|combo box|document)$/;
+const ROLE_OF: Record<string, RegExp> = {
+  button: /button/, link: /link/, tab: /tab/, menu: /menu/, checkbox: /check box/, option: /item|radio button/,
+  field: FIELD, box: FIELD, bar: FIELD, input: FIELD,
+  item: /item|link/, result: /item|link/, row: /item/,
+};
+const NTH: Record<string, number> = { first: 1, "1st": 1, second: 2, "2nd": 2, third: 3, "3rd": 3, fourth: 4, "4th": 4, fifth: 5, "5th": 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, last: -1 };
+
+/**
+ * The element `target` names: its exact title, then one starting with it, then one holding it; of two alike, the one of
+ * the kind it was called (`role`: "field", "link"), then a clickable one. "The second result" counts down the window.
+ */
+export function pickElement(elements: Element[], target: string, role = ""): Element | null {
   const t = norm(target);
   if (!t) return null;
+  const called = ROLE_OF[role];
+  // A button really named "Last" is that button, unless another kind of thing was asked for ("the last result").
+  const exact = elements.find((e) => (norm(e.title) === t && (!called || called.test(e.role))) || (role && norm(e.title) === `${t} ${role}`));
+  const words = t.split(" "), nth = NTH[words[0]];
+  if (nth && !exact) {
+    const rest = words.slice(1).join(" ");
+    const group = elements.filter((e) => e.title && (called ?? CLICKABLE).test(e.role) && (!rest || ` ${norm(e.title)} `.includes(` ${rest} `)));
+    return (nth < 0 ? group.at(-1) : group[nth - 1]) ?? null;
+  }
   const score = (e: Element) => {
     const title = norm(e.title);
     const base = title === t ? 3 : title.startsWith(t) ? 2 : ` ${title} `.includes(` ${t} `) ? 1 : 0;
-    return base && base + (CLICKABLE.test(e.role) ? 0.5 : 0);
+    return base && base + (called?.test(e.role) ? 0.7 : CLICKABLE.test(e.role) ? 0.5 : 0);
   };
   let best: Element | null = null, top = 0;
   for (const e of elements) {
@@ -145,6 +223,25 @@ export function pickElement(elements: Element[], target: string): Element | null
   }
   return best;
 }
+
+// What can't be taken back: sending, deleting, paying, signing in. The words are Freefall's (decide/local.py, MIT © 2026
+// Freefall contributors), in English. "Sent" and "Deleted Items" are places, not actions, so past forms stay out, and so do
+// the things a list holds (an email called "Send me the report").
+// ponytail: English names only. A Delete button in another language isn't asked about; add its words when one is used.
+const RISKY =
+  /\b(?:send(?:ing)?|submit|reply(?: all)?|publish|post|tweet|delete|remove|erase|discard|don'?t save|move to (?:trash|bin)|(?:empty|clear) (?:the )?(?:recycle bin|trash)|permanently|uninstall|reset|buy|purchase|pay|payment|checkout|check out|place (?:an? |the |your )?order|order now|transfer|unsubscribe|sign[\s-]?in|log[\s-]?in|shut ?down|restart|cancel (?:my |the |your )?(?:subscription|membership|plan|account|order))\b/i;
+const RISKY_KEY = /^(?:(?:shift\+)?Delete|(?:ctrl|cmd|super)\+Return|alt\+F4|(?:ctrl|cmd|super)\+(?:w|q))$/;
+
+/** Whether pressing something with this name, or this key, does what can't be taken back. Arcanus asks first. */
+export const risky = (name: string, role = "") => !/^(?:list|tree|data) item$/.test(role) && RISKY.test(name.replace(/_/g, " ").replace(/’/g, "'"));
+export const riskyKey = (key: string) => RISKY_KEY.test(key);
+
+/**
+ * A window's tree as a click should change it. Any click moves the focus, a dead button's too, so for a button the
+ * focus doesn't count; for a field or a list item it is the effect, and often all the tree shows of it.
+ */
+export const looks = (state: string, role: string) =>
+  state.split("\n").filter((l) => l.trim() && !/^Screenshot omitted/.test(l) && !(/button/.test(role) && /^The focused UI element/.test(l))).join("\n");
 
 /** What to scroll: the biggest document, list or pane; else the window. */
 export function scrollTarget(elements: Element[]): string {

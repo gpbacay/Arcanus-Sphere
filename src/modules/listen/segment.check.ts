@@ -1,6 +1,6 @@
 // Run: node src/modules/listen/segment.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { detectorFree, FRAME, Loudness, Segmenter } from "./segment.ts";
+import { covers, detectorFree, FRAME, Loudness, Segmenter } from "./segment.ts";
 
 const run = (probs: number[], strict = false) => {
   const seg = new Segmenter();
@@ -92,6 +92,23 @@ assert.deepEqual(
   judged([...said, ...s(7, 0), ...s(10, 0.9), ...s(40, 0)], (id) => (id === 1 ? [3, true] : [2, true])).map(([, e]) => e),
   ["start", "ask", "ask", "clip 66"],
 );
+
+// Words written at the ask are the whole turn when only its quiet follows; not when a soft last word does.
+{
+  const early = (soft: number) => {
+    const seg = new Segmenter();
+    seg.fast = seg.judge = true;
+    let from = 0;
+    for (const p of [...said, ...s(6, 0), ...s(soft, 0.45), ...s(40, 0)]) {
+      const out = seg.push(new Float32Array(FRAME), p);
+      if (out === "ask") from = seg.samples;
+      if (out instanceof Float32Array) return covers(from, out.length);
+    }
+  };
+  assert.equal(early(0), true);
+  assert.equal(early(2), true);
+  assert.equal(early(8), false);
+}
 
 // Loudness: a quiet room scores as silence, a voice 30 dB over it as speech, and back to quiet as silence again.
 const loud = new Loudness();

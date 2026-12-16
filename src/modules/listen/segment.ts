@@ -25,6 +25,12 @@ const MAX = Math.round(29 * FPS); // the speech model is trained on up to 30 s: 
 // in … Tokyo" is one message, not a reply to half of it. Not answered yet: up to HOLD, then the turn ends anyway.
 // ponytail: fixed waits. Lengthen LONG if slow speakers are still cut in two, shorten HOLD if a busy CPU makes turns lag.
 const ASK = Math.round(0.2 * FPS);
+/**
+ * Whether words written from the first `early` samples of an utterance are all of its `whole`. Between the two lies the
+ * quiet that ended it. More than that is something said too softly to count as speech again (a trailing "…tomorrow"):
+ * those words are only in the whole clip. ponytail: a fixed 0.1 s of murmur let through; breaths are that short.
+ */
+export const covers = (early: number, whole: number) => whole - early <= (PAD - ASK + Math.round(0.1 * FPS)) * FRAME;
 const HOLD = Math.round(0.6 * FPS);
 const LONG = Math.round(2 * FPS);
 

@@ -8,13 +8,17 @@ const siteName = (url: string) => {
   return labels.length > 1 ? labels[labels.length - 2] : labels[0];
 };
 
+// A sum ("12 * 4 = 48") in words: the marks would be dropped or skipped. Only beside an equals sign, where "-" is surely minus.
+const SIGNS: Record<string, string> = { "*": "times", "×": "times", "/": "divided by", "÷": "divided by", "+": "plus", "-": "minus", "^": "to the power of", "=": "equals" };
+const sums = (text: string) => (/\d\)* = -?\d/.test(text) ? text.replace(/(?<=[\d)%]) ([*×/÷+^=-]) (?=[\d(-])/g, (_, sign: string) => ` ${SIGNS[sign]} `) : text);
+
 /**
  * Text as it should be spoken: markdown marks dropped, and links never read out character by character. A link that
  * only shows where something is ("Opened it in your browser: https://…", or a link on its own) is left unsaid; one
  * inside a sentence is called by its site's name.
  */
 export function forSpeech(text: string): string {
-  return text
+  return sums(text)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(new RegExp(`(^|:)\\s*(?:${LINK.source})[.!?]*\\s*$`, "i"), (_, colon: string) => (colon ? "." : ""))
@@ -51,6 +55,13 @@ export function spokenLine(text: string) {
 
 /** `text` without a sentence cut off at the end (a reply stopped at its token cap); whole if it has no full stop yet. */
 export const wholeSentences = (text: string) => text.match(/^[\s\S]*[.!?…]/)?.[0] ?? text;
+
+// Asking for quiet, and nothing else: the whole of what was said, so "stop the timer" and "cancel my order" stay requests.
+const STOP =
+  /^(?:(?:ok|okay|hey|please|no|arcanus)\s+)*(?:(?:stop|cancel|enough|quiet|hush|silence|shush|abort|never ?mind)(?:\s+(?:stop|it|that|now|talking|speaking))*|that(?:'s| is) enough|be quiet|shut up|stop stop stop)(?:\s+(?:please|now|arcanus))*$/;
+
+/** Whether `heard` only asks Arcanus to stop. It is obeyed, never answered. (The idea is Freefall's, MIT.) */
+export const isStop = (heard: string) => STOP.test(heard.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim());
 
 /** Whether words heard while Arcanus was speaking are mostly its own: the microphone picking up the speaker. */
 export function isEcho(heard: string, said: string): boolean {

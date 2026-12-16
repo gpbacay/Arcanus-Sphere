@@ -54,6 +54,13 @@ function load() {
       dtype: "q4",
       progress_callback,
     });
+    // Between two tokens, let messages in. The writing loop only ever awaits finished work, so without this a "stop" sat
+    // unread until the reply was complete: an interrupted reply went on for up to 9 s in silence, and the next waited for it.
+    const forward = model.forward.bind(model);
+    model.forward = async (inputs) => {
+      await new Promise((resolve) => setTimeout(resolve));
+      return forward(inputs);
+    };
     await model.generate({ ...tokenizer("Hi"), max_new_tokens: 1 }); // warms the runtime now, not on the first reply
     post({ type: "ready", device });
     return { tokenizer, model };

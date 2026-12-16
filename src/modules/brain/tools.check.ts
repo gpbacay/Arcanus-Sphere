@@ -1,6 +1,6 @@
 // Run: node src/modules/brain/tools.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { calculate, findExpression, numerals, spoken, tellTime, zoneFor } from "./tools.ts";
+import { calculate, clockLine, findExpression, numerals, spoken, tellTime, zoneFor } from "./tools.ts";
 
 assert.equal(findExpression("what's (3 + 4) * 2?"), "(3 + 4) * 2");
 assert.equal(findExpression("compute 2^10 please"), "2^10");
@@ -35,6 +35,13 @@ assert.equal(tellTime("what time is it", new Date(), "Europe/London").zone, "Eur
 assert.notEqual(tellTime("time in Mars/Olympus").zone, "Mars/Olympus");
 // Clock facts stay separate so the language model can answer only what was asked (see ONLY_ASKED).
 const noon = new Date("2026-11-12T12:00:00Z");
+const told = { time: "3:42 PM", date: "Friday, November 13, 2026" };
+assert.equal(clockLine("What time is it in Tokyo?", told, "Tokyo"), "It's 3:42 PM in Tokyo.");
+assert.equal(clockLine("what time is it today", told), "It's 3:42 PM.");
+assert.equal(clockLine("what day is it today", told), "It's Friday, November 13, 2026.");
+assert.equal(clockLine("is it Friday?", told), "It's Friday, November 13, 2026.");
+assert.equal(clockLine("what's the date and time", told), "It's 3:42 PM, Friday, November 13, 2026.");
+assert.equal(clockLine("will it rain in Tokyo tomorrow", told, "Tokyo"), null);
 const clock = tellTime("what time is it", noon, "UTC");
 assert.equal(clock.zone, "UTC");
 assert.match(clock.time, /\d/);

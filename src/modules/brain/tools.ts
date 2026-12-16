@@ -81,6 +81,19 @@ export function zoneFor(city: string): string | null {
   return Intl.supportedValuesOf("timeZone").find((zone) => zone.toLowerCase().split("/").at(-1) === want) ?? null;
 }
 
+/**
+ * What to say to a question about now: the part of the clock it asks for, and nothing else. Null when it asks for
+ * neither a time nor a date ("will it rain in Tokyo tomorrow" drew the clock's votes by its words). Said as it is,
+ * like a sum: SmolLM2 took 3 to 10 s to copy the time out of these facts, and the clock is already right.
+ */
+export function clockLine(text: string, now: { time: string; date: string }, place = ""): string | null {
+  const time = /\b(?:time|hour|clock|o'clock)\b/i.test(text);
+  const date = /\b(?:day|date|month|year|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i.test(text) || (!time && /\btoday\b/i.test(text));
+  if (!time && !date) return null;
+  const at = place ? ` in ${place}` : "";
+  return time && date ? `It's ${now.time}${at}, ${now.date}.` : `It's ${time ? now.time : now.date}${at}.`;
+}
+
 /** The current clock, in `zone`, an IANA zone named in `text` ("time in Asia/Tokyo"), or the device's own.
  *  Returns time, date and zone as separate facts so the language model can answer only what was asked. */
 export function tellTime(text: string, now = new Date(), zone?: string | null): { zone: string; text: string; time: string; date: string } {

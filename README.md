@@ -33,7 +33,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 190 MB of models (SmolLM2 180 MB, Paradee 9 MB), Smart Turn's 32 MB once they are ready, and Moonshine's 51 MB the first time you talk; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
+Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 190 MB of models (SmolLM2 180 MB, Paradee 9 MB), then Smart Turn's 32 MB and Moonshine's 51 MB once they are ready, so the first thing you say is not kept waiting; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
 
 ```bash
 npm run models              # optional, once: fetch the models into public/models (~280 MB, git-ignored)
@@ -147,6 +147,7 @@ That speed is what makes it live:
 
 - **Your words appear as you say them.** Every half second while you talk, what you have said so far is written again and shown.
 - **Talking over Arcanus stops it mid-sentence.** Two words of yours that are not its own echo are enough; it does not wait for you to finish. Only clear, sustained speech counts while it speaks, and anything that is mostly Arcanus's own words is dropped, so it doesn't answer itself through your speakers.
+- **"Stop" stops it.** "Stop", "never mind", "be quiet" and the like, said on their own, end the reply mid-word and are not answered. Opening the mic also ends whatever it was saying, so your first words aren't lost under its voice.
 - **It hears when you've finished, not just that you paused.** A fifth of a second into each pause, [Smart Turn](https://github.com/pipecat-ai/smart-turn) v3.2 (pipecat-ai, BSD-2; the 32 MB GPU build, in its own worker) listens to the last 8 s of sound and says whether you are done. Done: the turn ends at about 0.3 s of quiet instead of 0.5 s. More coming ("I want to know, um, if…"): it waits up to 2 s for the rest, so the first half is never answered on its own. No answer within 0.6 s: the turn ends anyway. It runs on WebGPU because everything else runs on the CPU: in Chrome on an Intel UHD laptop it answers in 110 to 340 ms, where one WASM thread took 250 ms idle and over 900 ms beside Moonshine and SmolLM2, too late for its pause. With no WebGPU it isn't used. Its input, Whisper's log-mel, is computed in `src/modules/listen/turn.ts` (about 6 ms a second of sound, five times faster than Transformers' extractor, checked against it by `npm run check`). It loads once the language model has, so the first tap is ready; the Graph of Thought shows its verdict beside what it heard. Until it's ready, or without it, the pause alone decides, as before.
 - **A sentence said in two breaths is one message.** Speak again within about a second of a turn ending and both halves are answered together, in place of the reply to the first half ("what time is it … in Tokyo"). With Smart Turn this is the fallback for when it guessed "done" too soon.
 - **The words are ready when you stop.** Writing starts as soon as you begin to pause, and replies start speaking at their first comma rather than their first full stop.

@@ -11,7 +11,7 @@
 import { afterGpu } from "@/shared/boot";
 import { Store, IDLE, errorText, startWorker, type Engine, type LoadState } from "@/shared/store";
 import { voice } from "@/modules/voice";
-import { detectorFree, FPS, FRAME, Loudness, RATE, Segmenter } from "./segment";
+import { covers, detectorFree, FPS, FRAME, Loudness, RATE, Segmenter } from "./segment";
 import { COMPLETE } from "./turn";
 
 // Words so far, while you talk. The whole utterance is written again each time, so the cost grows with its length:
@@ -69,14 +69,16 @@ type Session = {
   seg: Segmenter;
   loud: Loudness;
   talk: Talk;
-  /** Words for the pause going on now, written while it runs out. */
-  guess: Promise<string> | null;
+  /** Words for the pause going on now, written while it runs out, and how many samples they were written from. */
+  guess: { text: Promise<string>; from: number } | null;
   /** Counts the things said, so words written for an earlier one are not taken for this one's. */
   utterance: number;
   /** Frames since the words so far were last written. */
   since: number;
   /** When the last thing said was cut out of the stream. */
   cutAt: number;
+  /** When the last frame of speech came in: where the wait for an answer starts. */
+  spokeAt: number;
   /** What Smart Turn said about the pause that ended (or is ending) the utterance, for the Graph of Thought. */
   turn: string;
 };
@@ -133,9 +135,12 @@ class Listen {
   }
 
   /** Load the voice and turn detectors ahead of the mic: Smart Turn's GPU compile takes seconds, and the first thing
-   *  said after a tap should already be heard by it. Small (Silero 2 MB, Smart Turn 32 MB), so it waits only for boot. */
+   *  said after a tap should already be heard by it. Moonshine too, or the first answer waits for it to load (51 MB,
+   *  on the CPU). Called once SmolLM2 has loaded, so neither holds the boot. */
   prepare() {
-    if (Listen.supported()) this.detector();
+    if (!Listen.supported()) return;
+    this.detector();
+    void this.start().catch(() => undefined); // its pill says why, and the mic tries again
   }
 
   /** Whether this browser can record at all. */
@@ -182,7 +187,7 @@ class Listen {
       mute.gain.value = 0;
       src = ctx.createMediaStreamSource(stream);
       src.connect(node).connect(mute).connect(ctx.destination);
-      this.session = { sid, stream, node, src, mute, seg: new Segmenter(), loud: new Loudness(), talk, guess: null, utterance: 0, since: 0, cutAt: -Infinity, turn: "" };
+      this.session = { sid, stream, node, src, mute, seg: new Segmenter(), loud: new Loudness(), talk, guess: null, utterance: 0, since: 0, cutAt: -Infinity, spokeAt: 0, turn: "" };
       this.session.seg.fast = this.vadReady;
       this.session.seg.judge = this.turnReady;
     } catch (error) {
@@ -301,6 +306,10 @@ class Listen {
   private heard(s: Session, samples: Float32Array, p: number, sure: boolean) {
     const strict = s.talk.strict();
     const out = s.seg.push(samples, p, strict);
+    if (s.seg.speaking) {
+      s.spokeAt = performance.now();
+      s.guess = null; // talking on: what was written at the last pause isn't all of it
+    }
     if (out === "start") {
       s.utterance++;
       s.since = PARTIAL_EVERY - PARTIAL_FIRST;
@@ -309,17 +318,17 @@ class Listen {
     } else if (out === "ask") {
       // Early in the pause: is that the end of what they're saying? The answer comes back through judged().
       const clip = s.seg.clip();
+      this.guess(s, clip.slice()); // written now, so the words are there when the verdict is
       s.turn = "Smart Turn: no answer in time";
       this.turn?.postMessage({ type: "judge", sid: s.sid, id: s.seg.asking, samples: clip }, [clip.buffer]);
     } else if (out === "pause") {
       // The pause is already the finished clip. It is written while the pause runs out, so the words are ready when you stop.
-      s.guess = this.sofar(s, s.seg.clip());
-    } else if (out === "resume") {
-      s.guess = null;
+      if (!s.guess || !covers(s.guess.from, s.seg.samples)) this.guess(s, s.seg.clip());
     } else if (out instanceof Float32Array) {
       this.finish(s, out);
-    } else if (s.seg.speaking && ++s.since >= PARTIAL_EVERY && !this.queued && s.seg.samples <= PARTIAL_MOST) {
+    } else if (s.seg.speaking && ++s.since >= Math.max(PARTIAL_EVERY, strict ? 0 : (2 * this.took * FPS) / 1000) && !this.queued && s.seg.samples <= PARTIAL_MOST) {
       // Mid-word and nothing else being written: write the words so far. In a pause it waits, so the last words never do.
+      // At most half the time, so a long sentence's end seldom waits behind its middle; over Arcanus, as fast as it can.
       this.sofar(s, s.seg.clip());
     }
   }
@@ -328,10 +337,19 @@ class Listen {
   private finish(s: Session, clip: Float32Array) {
     this.state.set({ hearing: false });
     s.cutAt = performance.now();
+    // Timeline marks (DevTools' Performance panel, and `npm run e2e -- --voice`): spoke, turn, heard, then voice (voice/client.ts).
+    performance.mark("arcanus:spoke", { startTime: s.spokeAt });
+    performance.mark("arcanus:turn");
     this.ended = s.turn;
     s.turn = "";
-    this.write(s, s.guess ?? this.later(clip), clip.length / RATE);
+    this.write(s, s.guess && covers(s.guess.from, clip.length) ? s.guess.text : this.later(clip), clip.length / RATE);
     s.guess = null;
+  }
+
+  /** Write down a pause's words ahead of its end: they are the answer if nothing more is said. */
+  private guess(s: Session, clip: Float32Array) {
+    const from = clip.length; // before it is handed to the worker, which empties it
+    s.guess = { text: this.sofar(s, clip), from };
   }
 
   /** Write the utterance so far, and hand its words on as soon as they are written, unless it was the one before. */
@@ -364,6 +382,7 @@ class Listen {
     void text
       .then(
         (text) => {
+          performance.mark("arcanus:heard", { detail: text });
           if (this.session === s) s.talk.onText(text, seconds);
         },
         (error: unknown) => {

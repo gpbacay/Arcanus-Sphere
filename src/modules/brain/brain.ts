@@ -9,6 +9,7 @@ import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Store, IDLE, errorText, type Engine, type LoadState } from "@/shared/store";
 import { HOME, readFile, scripts, workspace, writeFile } from "@/modules/workspace";
 import { listTools, toolPhrasings } from "@/modules/harness";
+import { movedOn } from "@/modules/device";
 import { Hippocampus, type Example } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { syncShelf } from "./library";
@@ -157,6 +158,7 @@ export async function think(text: string, opts?: { local?: boolean }): Promise<P
   }
   lastRoute = decided.route;
   if (decided.route !== "location") rememberTrip(null); // the talk moved on: "how long will it take" is no longer about that trip
+  if (decided.route !== "device") movedOn(); // a question left open ("Shall I click Delete?") is dropped, not answered by a later yes
   if (decided.route !== "location" && decided.route !== "web") setSubject(null); // the skills that run set the next one
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;

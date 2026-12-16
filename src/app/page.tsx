@@ -2,7 +2,7 @@
 
 // The composition root: the only place that knows every module. Modules talk through their public APIs
 // (src/modules/<name>/index.ts); to add an engine, append it to ENGINES and it gets a line in the chat's boot log.
-// Moonshine (speech to text) is not in this boot: it loads when the mic opens, on the CPU, so it never shares SmolLM2's GPU.
+// Moonshine (speech to text) is not in this boot: it loads once SmolLM2 has (listen.prepare), or when the mic opens, on the CPU, so it never shares SmolLM2's GPU.
 import { Waypoints } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";

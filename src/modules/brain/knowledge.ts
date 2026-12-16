@@ -39,7 +39,7 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     id: "device",
     title: "This computer: apps and computer use",
     content:
-      "I can work this computer like an operating system would. Say launch Spotify or open the calculator app and I open the installed app. I drive apps through open computer use, a free, open source, offline tool that reads each window's accessibility tree: click Save in Notepad, type hello into Notepad, press ctrl+s, scroll down in Chrome, read the Notepad window, what apps are running. Ask what are my specs or how much RAM do I have and I read the processor, memory, storage, graphics, battery and display. I do one action per request, only when I am opened at localhost on the computer itself, and nothing leaves the device.",
+      "I can work this computer like an operating system would. Say launch Spotify or open the calculator app and I open the installed app. I drive apps through open computer use, a free, open source, offline tool that reads each window's accessibility tree: click Save in Notepad, type hello into Notepad, press ctrl+s, scroll down in Chrome, read the Notepad window, what apps are running. Ask what are my specs or how much RAM do I have and I read the processor, memory, storage, graphics, battery and display. Say next tab, go back in Chrome, undo, or scroll down three times, then again, or double click a name. I do one action per request, and I ask first before a click that sends, deletes, pays or signs in. It works only when I am opened at localhost on the computer itself, and nothing leaves the device unless you chose a cloud model in Settings, which then reads the window I was asked about.",
   },
   {
     id: "identity",

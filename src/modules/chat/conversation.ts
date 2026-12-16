@@ -4,12 +4,13 @@
 import { asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, routeNames, teach, think, type Plan } from "@/modules/brain";
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, ONLY_ASKED, slug, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { deviceCommand, movedOn } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, modelSize, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
-import { isEcho, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
+import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, shownAt } from "@/shared/pane";
 import { power, setPower } from "@/shared/power";
@@ -366,6 +367,9 @@ function reportLine(r: Report[number]) {
   return `${name.slice(0, 48)} · ${r.chars === r.of ? r.chars : r.chars ? `${r.chars} of ${r.of}, cut` : "left out"}`;
 }
 
+// Said when a spoken question takes a while to look up, so the silence doesn't sound like not having been heard.
+const WAIT_LINE = "One moment.";
+const WAIT_MS = 1500;
 const sayAll = (text: string) => takeSentences(`${text}\n`).sentences.forEach((s) => voice.say(s));
 const warmAll = (text: string) => takeSentences(`${text}\n`).sentences.forEach((s) => voice.warm(s));
 const lastRole = (messages: Msg[], role: Msg["role"]) => messages.findLastIndex((m) => m.role === role);
@@ -615,9 +619,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // A question about a file or artifact already open is not a web search, even when the vote says web.
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
     const local = !skill && (aboutAttached(asked) || aboutOpen(asked, ref.paths, ref.artifact));
+    const waiting = spoken && !skill ? setTimeout(() => !stale() && voice.say(WAIT_LINE), WAIT_MS) : undefined;
     const plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
-      : await think(asked, { local });
+      : await think(asked, { local }).finally(() => clearTimeout(waiting));
     trace = plan.trace;
     if (!skill) {
       const [, decided, ...rest] = plan.trace;
@@ -1124,6 +1129,10 @@ export function talk() {
   voice.unlock();
   if (listen.state.state.on) return listen.cancel();
   if (!power.state.on) return;
+  // Opening the mic is asking for the floor. Talked over the greeting, the browser's echo cancellation took your first
+  // words out along with it: in 3 of 7 runs of `npm run e2e -- --voice` they were lost or cut, and in none since.
+  stopGreeting();
+  voice.cancel();
   // Arcanus keeps talking (and thinking) while the mic listens. Real words stop it; noise and its own echo do not.
   let over = false; // Arcanus was talking while this was said, so it may be its own echo
   let hearing: string | null = null; // the Graph of Thought's thought for what is being heard right now
@@ -1133,7 +1142,8 @@ export function talk() {
   let carried = ""; // the first half, when its words arrived while you were already saying the rest
   let sent: string | null = null; // the last spoken message's id
   let tail = false; // the last thing heard is that message, or led straight on from it
-  const said = () => live.state.reply?.text || lastAssistant();
+  const said = () => `${WAIT_LINE} ${live.state.reply?.text || lastAssistant()}`;
+  voice.warm(WAIT_LINE);
   const interrupt = () => {
     cancelGreet();
     voice.cancel();
@@ -1151,9 +1161,9 @@ export function talk() {
     },
     onPartial: (text) => {
       revise(hearing, { content: text });
-      // Two words or more, and not Arcanus's own: you are talking over it. It stops now, not when you finish.
+      // Two words or more, and not Arcanus's own: you are talking over it. It stops now, not when you finish. "Stop" is enough.
       const talkingOver = voice.state.state.speaking || live.state.reply !== null;
-      if (!talkingOver || text.split(/\s+/).length < 2 || isEcho(text, said())) return;
+      if (!talkingOver || (!isStop(text) && (text.split(/\s+/).length < 2 || isEcho(text, said())))) return;
       over = false; // these words were checked: the rest of what you say is yours too
       interrupt();
     },
@@ -1179,6 +1189,12 @@ export function talk() {
       if (resumed[0]) return void (carried = whole);
       carried = "";
       interrupt();
+      // "Stop" is done, not answered, and it takes back what led up to it ("what's the… never mind"). While Arcanus
+      // waits for a yes or no it is a no, which is answered.
+      if (isStop(mine) && deviceCommand(mine)?.kind !== "answer") {
+        movedOn();
+        return void (tail = false);
+      }
       const chat = currentChat();
       const first = joins && chat ? chat.messages.findIndex((m) => m.id === sent) : -1;
       heard = id; // the reply's root: the message is answered at once, so it takes this

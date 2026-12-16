@@ -17,7 +17,7 @@ import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
 import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, tripIn, type ArtifactCommand, type Route } from "./routes";
 import { setSubject } from "./context";
-import { calculate, findExpression, tellTime, zoneFor } from "./tools";
+import { calculate, clockLine, findExpression, tellTime, zoneFor } from "./tools";
 
 /**
  * A skill's answer: a reply written without the language model, or facts for the language model to use. `source` names
@@ -301,13 +301,11 @@ export const SKILLS: Skill[] = [
       const city = !named && /\b(?:in|at|for)\s+\p{L}/iu.test(text) ? await cityIn(text) : null;
       const zone = named ?? (city ? zoneFor(city) : null);
       const now = tellTime(text, new Date(), zone);
-      // Full clock as separate facts; the system prompt / ONLY_ASKED tells SmolLM2 which one to speak.
-      const facts = [`The current time is ${now.time}.`, `Today's date is ${now.date}.`, `The time zone is ${now.zone}.`];
-      if (city && zone) facts.push(`The city asked about is ${city}.`);
-      if (city && !zone) facts.push(`No time zone found for "${city}"; the times above are local.`);
+      const line = clockLine(text, now, zone ? now.zone.split("/").at(-1)!.replace(/_/g, " ") : "");
+      if (!line) return null; // not about now after all: the chat answers
       return {
-        step: { label: "Read the clock", description: city ? `ARC 1 read the city: ${city}` : "Facts for the language model", results: [now.zone] },
-        facts,
+        step: { label: "Read the clock", description: city ? `ARC 1 read the city: ${city}` : "Answered without the language model", results: [now.zone] },
+        reply: city && !zone ? `I don't have a time zone for ${city}. Here, ${line[0].toLowerCase()}${line.slice(1)}` : line,
       };
     },
   },

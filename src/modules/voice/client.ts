@@ -80,6 +80,7 @@ class Voice {
     const spoken = forSpeech(text);
     if (!spoken || this.state.state.off) return;
     const gen = this.gen;
+    performance.mark("arcanus:say", { detail: spoken }); // written, and handed to the voice
     void this.start().then((w) => w.postMessage({ type: "speak", gen, text: spoken }), () => undefined);
   }
 
@@ -156,6 +157,7 @@ class Voice {
     const at = Math.max(ctx.currentTime + 0.03, this.nextAt);
     source.start(at);
     this.nextAt = at + buffer.duration;
+    if (!this.sources.size) performance.mark("arcanus:voice", { detail: text }); // the first sound of a reply (listen/client.ts marks the rest)
     this.sources.add(source);
     this.state.set({ speaking: true });
     const timer = window.setTimeout(() => {
