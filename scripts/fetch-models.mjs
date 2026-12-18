@@ -2,6 +2,7 @@
 // loads them from this server (at once on localhost) and needs no outside service. Without this step Arcanus still
 // works; each browser downloads the models from Hugging Face on its first visit instead. Run: npm run models
 // Also what `npm run eval` reads SmolLM2 from. The folder is git-ignored (~280 MB). Safe to run again: finished files are skipped.
+import { spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -17,7 +18,11 @@ const MODELS = [
 ];
 // The larger SmolLM2 (Settings, "Language model"): `npm run models -- --large` fetches it as well (~390 MB more).
 const LARGE = ["HuggingFaceTB/SmolLM2-360M-Instruct", "main", MODELS[0][2]];
-const wanted = process.argv.includes("--large") ? [...MODELS, LARGE] : MODELS;
+// Qwen3-0.6B (Settings, on WebGPU only): `npm run models -- --qwen` (~570 MB more). q4f16 is the GPU build. Once
+// downloaded, scripts/last-logit.py makes it score the last position only (needs Python and `pip install onnx`):
+// first words come seconds sooner. Without it the model still works, from Hugging Face's file as it is.
+const QWEN = ["onnx-community/Qwen3-0.6B-ONNX", "main", ["config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "onnx/model_q4f16.onnx"]];
+const wanted = [...MODELS, ...(process.argv.includes("--large") ? [LARGE] : []), ...(process.argv.includes("--qwen") ? [QWEN] : [])];
 const dest = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "models");
 
 let failed = 0;
@@ -34,6 +39,8 @@ for (const [name, revision, list] of wanted) {
       await pipeline(Readable.fromWeb(res.body), createWriteStream(`${path}.part`));
       renameSync(`${path}.part`, path);
       console.log(`[models] ${name}/${file} · ${(statSync(path).size / 1e6).toFixed(1)} MB`);
+      if (name === QWEN[0] && file.endsWith(".onnx") && spawnSync("python", [join(dirname(fileURLToPath(import.meta.url)), "last-logit.py"), path], { stdio: "inherit" }).status !== 0)
+        console.warn("[models] Qwen3 kept as downloaded: Python with onnx (pip install onnx) makes its first words come sooner.");
     } catch (err) {
       failed++;
       console.warn(`[models] ${name}/${file} failed: ${err instanceof Error ? err.message : err}`);

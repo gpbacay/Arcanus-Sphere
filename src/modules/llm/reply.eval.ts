@@ -3,7 +3,8 @@
 // and decoded the way llm.worker.ts decodes (greedy, the same repetition penalty), then checked for what a good
 // reply must and must not hold. It is a floor, not a grade: a tiny model fails some of these, and the count is what a
 // prompt or model change has to beat. Not part of `npm run check`: it needs the model (~180 MB) and a minute.
-// `npm run eval -- HuggingFaceTB/SmolLM2-360M-Instruct` scores another model fetched into public/models.
+// `npm run eval -- HuggingFaceTB/SmolLM2-360M-Instruct` scores another model fetched into public/models
+// (`-- onnx-community/Qwen3-0.6B-ONNX` after `npm run models -- --qwen`).
 // ponytail: Node's ONNX runtime, not the browser's WASM one. Same weights and decoding; a word may differ.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -81,14 +82,16 @@ const DEFAULT = "HuggingFaceTB/SmolLM2-135M-Instruct"; // what llm.worker.ts loa
 
 const name = process.argv[2] ?? DEFAULT;
 const local = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "public", "models");
-if (!existsSync(join(local, name, "onnx", "model_q4.onnx"))) {
+// The CPU build where there is one; Qwen3 is fetched as its GPU build (q4f16) only.
+const dtype = existsSync(join(local, name, "onnx", "model_q4.onnx")) ? "q4" : "q4f16";
+if (!existsSync(join(local, name, "onnx", `model_${dtype}.onnx`))) {
   console.error(`${name} is not in public/models. Run: npm run models`);
   process.exit(1);
 }
 env.localModelPath = `${local}/`;
 env.allowRemoteModels = false;
 const tokenizer = await AutoTokenizer.from_pretrained(name);
-const model = await AutoModelForCausalLM.from_pretrained(name, { dtype: "q4" });
+const model = await AutoModelForCausalLM.from_pretrained(name, { dtype });
 
 /** The turns the app would send for this case. */
 function turnsFor(c: Case): ChatTurn[] {
@@ -99,7 +102,7 @@ function turnsFor(c: Case): ChatTurn[] {
 }
 
 async function write(turns: ChatTurn[], cap = 160) {
-  const inputs = tokenizer.apply_chat_template(turns, { add_generation_prompt: true, return_dict: true }) as Record<string, Tensor>;
+  const inputs = tokenizer.apply_chat_template(turns, { add_generation_prompt: true, return_dict: true, enable_thinking: false } as never) as Record<string, Tensor>;
   const prompted = inputs.input_ids.dims.at(-1)!;
   const started = performance.now();
   const sequences = (await model.generate({

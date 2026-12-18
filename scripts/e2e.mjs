@@ -2,6 +2,7 @@
 // loading, a reply without the language model, a reply written by it, and conversations surviving a reload.
 // Run: npm run build && npm run e2e      (add `-- --offline` to prove a boot with every outside host blocked;
 //                                         run it online once first, so the models are in the profile's cache)
+//      npm run e2e -- --qwen              Qwen3 on WebGPU writes the replies (with --voice too)
 //      npm run e2e -- --voice             live voice instead, through a fake microphone (Windows: System.Speech says
 //                                         the lines). Add --control to block Smart Turn and see the pause alone decide.
 // It starts `next start` on port 3111 itself and drives Chrome over the DevTools protocol (Node 22 has WebSocket).
@@ -17,6 +18,8 @@ import { fileURLToPath } from "node:url";
 const PORT = 3111, DEBUG = 9333, URL_ = `http://localhost:${PORT}/`;
 const offline = process.argv.includes("--offline");
 const voice = process.argv.includes("--voice"), control = process.argv.includes("--control");
+// --qwen: Qwen3-0.6B on WebGPU writes the replies (Settings' choice), not SmolLM2-135M. Needs `npm run models -- --qwen`.
+const qwen = process.argv.includes("--qwen");
 const chromePath =
   process.env.CHROME ??
   ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
@@ -182,6 +185,12 @@ try {
 
   // Signing in: a wrong password is refused, a new account is let in.
   await until("the sign-in form", () => page(`!!document.querySelector('.signin-pane')`));
+  if (qwen) {
+    await page(`localStorage.setItem("arcanus_model_v1", "qwen")`);
+    await send("Page.reload");
+    await sleep(1000);
+    await until("the sign-in form, Qwen3 chosen", () => page(`!!document.querySelector('.signin-pane')`));
+  }
   await type(".signin-pane input", "e2e-tester");
   await type(".signin-pane input[type=password]", "not-my-password");
   await click(".signin-pane .btn-primary");
@@ -200,7 +209,7 @@ try {
   log(`greeting ${since()}: ${greeting}`);
 
   // The models: a first run downloads them unless `npm run models` put them on this server.
-  const boot = await until("the models to load", async () => ((await text(".msg[data-kind=boot] .msg-trace button")).startsWith("Boot log") ? text(".msg[data-kind=boot] .msg-trace button") : ""), offline ? 60 : 900);
+  const boot = await until("the models to load", async () => ((await text(".msg[data-kind=boot] .msg-trace button")).startsWith("Boot log") ? text(".msg[data-kind=boot] .msg-trace button") : ""), offline && !qwen ? 60 : 900);
   if (!/3\/4 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
   log(`models ready ${since()}: ${boot}`);
 
@@ -472,8 +481,8 @@ try {
   // Written by SmolLM2.
   const written = await ask("Why is the sky blue?");
   const speed = written.trace.match(/First word in [\d.]+ s[^·]*· \d+ tokens at [\d.]+ tok\/s/)?.[0];
-  if (!written.reply.trim() || !speed) throw new Error(`SmolLM2 didn't write a reply: ${JSON.stringify(written)}`);
-  log(`SmolLM2: ${speed}\n        ${written.reply.replace(/\s+/g, " ").slice(0, 200)}`);
+  if (!written.reply.trim() || !speed) throw new Error(`The language model didn't write a reply: ${JSON.stringify(written)}`);
+  log(`${qwen ? "Qwen3" : "SmolLM2"}: ${speed}\n        ${written.reply.replace(/\s+/g, " ").slice(0, 200)}`);
 
   // A reload keeps the account signed in and its conversation saved.
   await sleep(800); // the save is batched

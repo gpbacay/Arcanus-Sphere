@@ -7,7 +7,7 @@ import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { power, setPower } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
-import { CLAUDE_MODELS, cloudSettings, modelSize, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
+import { CLAUDE_MODELS, cloudSettings, hasGpu, modelSize, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { mind } from "@/modules/mind";
 import { voice } from "@/modules/voice";
@@ -255,10 +255,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </label>
       <label className="model-row">
         <span className="setting-label">Language model</span>
-        <span className="setting-note">The larger one follows your instructions, your books and the conversation far better, and writes about four times slower. Changing it reloads Arcanus.</span>
+        <span className="setting-note">The larger ones follow your instructions, your books and the conversation far better. SmolLM2-360M writes about four times slower; Qwen3 runs on your graphics chip. Changing it reloads Arcanus.</span>
         <select className="field" value={modelSize()} onChange={(event) => setModelSize(event.target.value as ModelSize)}>
           <option value="small">{MODELS.small.label} · faster · 180 MB</option>
           <option value="large">{MODELS.large.label} · better answers · 390 MB</option>
+          {hasGpu() ? <option value="qwen">{MODELS.qwen.label} · best answers, on the GPU · 570 MB</option> : null}
         </select>
       </label>
       <CloudModel />

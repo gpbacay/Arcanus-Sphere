@@ -1,6 +1,7 @@
-// SmolLM2-Instruct Q4 (Hugging Face, Apache-2.0) on ONNX Runtime Web, off the main thread so the sphere keeps its
-// frame rate. Text only, on the CPU: 135M (~180 MB), or 360M (~390 MB) when chosen in Settings; client.ts names the
-// one to load as this worker's name. q4, not int8: int8 wrote at about half the speed.
+// The language model (Hugging Face, Apache-2.0) on ONNX Runtime Web, off the main thread so the sphere keeps its
+// frame rate. Text only. SmolLM2-Instruct q4 on the CPU: 135M (~180 MB), or 360M (~390 MB); or Qwen3-0.6B q4f16 on
+// the GPU (~570 MB), chosen in Settings. client.ts names the one to load as this worker's name. q4, not int8: int8
+// wrote at about half the speed. Qwen3 runs only on WebGPU: on the CPU it is too slow to talk to.
 import {
   AutoModelForCausalLM,
   AutoTokenizer,
@@ -35,8 +36,11 @@ function load() {
     env.allowLocalModels = true;
     env.localModelPath = MODELS_PATH;
     if (onnx.wasm) onnx.wasm.numThreads = Math.max(1, Math.min(4, cores - 2));
-    const device = "wasm";
     const name = self.name || "HuggingFaceTB/SmolLM2-135M-Instruct";
+    const gpu = name.includes("Qwen3");
+    const device = gpu ? "webgpu" : "wasm";
+    if (gpu && !(await (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu?.requestAdapter()))
+      throw new Error("No WebGPU here, which Qwen3 needs: choose SmolLM2 in Settings.");
     const files = new Map<string, { loaded: number; total: number }>();
     const progress_callback = (p: { status: string; file?: string; loaded?: number; total?: number }) => {
       if (p.status !== "progress" || !p.file) return;
@@ -51,7 +55,7 @@ function load() {
     const tokenizer = await AutoTokenizer.from_pretrained(name, { progress_callback });
     const model = await AutoModelForCausalLM.from_pretrained(name, {
       device,
-      dtype: "q4",
+      dtype: gpu ? "q4f16" : "q4",
       progress_callback,
     });
     // Between two tokens, let messages in. The writing loop only ever awaits finished work, so without this a "stop" sat
@@ -61,7 +65,9 @@ function load() {
       await new Promise((resolve) => setTimeout(resolve));
       return forward(inputs);
     };
-    await model.generate({ ...tokenizer("Hi"), max_new_tokens: 1 }); // warms the runtime now, not on the first reply
+    // Warms the runtime now, not on the first reply. On WebGPU this compiles the shaders: about a minute for Qwen3 on
+    // the dev laptop's Intel iGPU, at every start. Replies after it: first word in 1-5 s, about 6 tok/s.
+    await model.generate({ ...tokenizer("Hi"), max_new_tokens: 1 });
     post({ type: "ready", device });
     return { tokenizer, model };
   })();
@@ -78,10 +84,12 @@ type Turn = { role: "system" | "user" | "assistant"; content: string };
  *  starts "Good morning, I'm Arcanus", so a small model can't forget its own name). Not part of the returned text. */
 async function generate(id: number, turns: Turn[], maxNewTokens?: number, sample?: boolean, prefix?: string) {
   const { tokenizer, model } = await load();
+  // enable_thinking: Qwen3 otherwise writes a hidden <think> block before every answer. SmolLM2's template ignores it.
+  const chat = { add_generation_prompt: true, enable_thinking: false } as never;
   const inputs = (
     prefix
-      ? tokenizer(tokenizer.apply_chat_template(turns, { add_generation_prompt: true, tokenize: false }) + prefix, { add_special_tokens: false })
-      : tokenizer.apply_chat_template(turns, { add_generation_prompt: true, return_dict: true })
+      ? tokenizer(tokenizer.apply_chat_template(turns, { ...(chat as object), tokenize: false }) + prefix, { add_special_tokens: false })
+      : tokenizer.apply_chat_template(turns, { ...(chat as object), return_dict: true })
   ) as Record<string, Tensor>;
   let tokens = 0;
   let firstAt = 0;

@@ -1,6 +1,6 @@
 "use client";
 
-// SmolLM2 runs in its own Web Worker (llm.worker.ts). This is the main-thread side: load state, streaming, stop,
+// The language model (SmolLM2 or Qwen3) runs in its own Web Worker (llm.worker.ts). This is the main-thread side: load state, streaming, stop,
 // and a cache of finished replies.
 import { Lru } from "@/shared/lru";
 import { Store, IDLE, startWorker, type Engine, type LoadState } from "@/shared/store";
@@ -14,18 +14,26 @@ type Pending = { onToken: (text: string) => void; resolve: (r: Written) => void;
 // The two sizes of SmolLM2. Scored by `npm run eval` on the same 26 messages: 135M passed 19 and 360M passed 24,
 // the difference being the user's own files (ARCANUS.md, a book's passage) and follow-up questions, which 135M
 // gets wrong. In the browser on the dev laptop (i5-1240P) 135M wrote about 5 tokens a second and 360M 1.3, and 360M
-// is twice the download. So 135M is what loads unless the larger one is chosen in Settings.
+// is twice the download. So 135M is what loads unless another is chosen in Settings.
+// Qwen3-0.6B passed 26 of 27 (eval, Node). On the dev laptop's Intel iGPU (WebGPU) it writes about as fast as 135M
+// (first word 1-5 s, 4-6 tok/s), but boots in 1.5-2 min against ~17 s, so it is a choice, offered only with WebGPU.
 export const MODELS = {
   small: { id: "HuggingFaceTB/SmolLM2-135M-Instruct", label: "SmolLM2-135M", detail: "135M Q4 · on the CPU (~180 MB)" },
   large: { id: "HuggingFaceTB/SmolLM2-360M-Instruct", label: "SmolLM2-360M", detail: "360M Q4 · on the CPU (~390 MB)" },
+  qwen: { id: "onnx-community/Qwen3-0.6B-ONNX", label: "Qwen3-0.6B", detail: "0.6B Q4F16 · on the GPU (~570 MB)" },
 };
 export type ModelSize = keyof typeof MODELS;
 const MODEL_KEY = "arcanus_model_v1";
 
-/** The size chosen in Settings: a choice for this device, like the voice. */
+/** This browser has WebGPU, which Qwen3 needs. */
+export const hasGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
+
+/** The model chosen in Settings: a choice for this device, like the voice. */
 export function modelSize(): ModelSize {
   try {
-    return localStorage.getItem(MODEL_KEY) === "large" ? "large" : "small";
+    const chosen = localStorage.getItem(MODEL_KEY);
+    if (chosen === "qwen") return hasGpu() ? "qwen" : "small";
+    return chosen === "large" ? "large" : "small";
   } catch {
     return "small"; // storage blocked, or no browser yet
   }
@@ -127,7 +135,9 @@ export const llm = new Llm();
 export const writerLabel = () => (cloudOn() ? cloudSettings().model : MODELS[modelSize()].label);
 
 export const llmEngine: Engine = {
-  name: "SmolLM2",
+  get name() {
+    return MODELS[modelSize()].label;
+  },
   get detail() {
     return MODELS[modelSize()].detail;
   },
