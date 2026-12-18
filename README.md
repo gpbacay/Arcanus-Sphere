@@ -33,7 +33,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 580 MB of models (Qwen3 570 MB, or SmolLM2 180 MB without WebGPU; Paradee 9 MB). Qwen3 then takes a minute or two at every start to get the GPU ready (about 17 s for SmolLM2), then Smart Turn's 32 MB and Moonshine's 51 MB once they are ready, so the first thing you say is not kept waiting; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
+Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 580 MB of models (Qwen3 570 MB, or SmolLM2 180 MB without WebGPU; Paradee 9 MB). Qwen3 then takes a minute or two at every start to get the GPU ready (about 17 s for SmolLM2). Smart Turn's 32 MB and Moonshine's 51 MB follow once those are ready, so the first thing you say is not kept waiting; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
 
 ```bash
 npm run models              # optional, once: fetch the models into public/models (~850 MB, git-ignored; Python with onnx makes Qwen3 faster)
