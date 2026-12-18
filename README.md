@@ -21,7 +21,7 @@ A slim status bar at the foot says what Arcanus is doing, its language model, wh
 |---|---|---|---|
 | Decide | [Hippocampus](https://gpbacay-arcane.vercel.app/docs/hippocampus) + [Occipital](https://gpbacay-arcane.vercel.app/docs/occipital) | main thread, <1 ms | Routes each message (chat, about Arcanus, personality, time, math, web, tool) by remembered phrasings, typo-tolerant; learns from `/teach` and keeps it in `.arcanus/routing.json`. Also recalls Arcanus's knowledge notes |
 | Read arguments | [ARC 1](https://gpbacay-arcane.vercel.app/docs/arc-1) (1.3M params, 5.5 MB) | main thread, ~10 ms | Reads a skill's arguments from the message's own words: the city in "what time is it in New York" |
-| Write | [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct), q4 (~180 MB), or [360M](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct), q4 (~390 MB), chosen in Settings | Web Worker, multi-threaded WASM | Writes replies (text only) |
+| Write | [Qwen3-0.6B](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX), q4f16 (~570 MB), wherever there is WebGPU; otherwise, or chosen in Settings, [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct), q4 (~180 MB), or [360M](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct), q4 (~390 MB) | Web Worker: WebGPU for Qwen3, multi-threaded WASM for SmolLM2 | Writes replies (text only) |
 | Speak | [Paradee-8M](https://github.com/sahilmahendrakar/paradee) v1.2, int8 (8.5 MB), British male voice `bm_fable` | Web Worker, WASM, one thread | Speaks each sentence (or long clause) as soon as it is written |
 
 Time and math are answered without the language model. A question about Arcanus that routing misses is still answered from its knowledge notes, so the model doesn't invent a self. `npm run check` measures routing on held-out messages (`src/modules/brain/routing.check.ts`): ARC 1 was taken out of the routing vote because it routed 43% right alone and made Hippocampus worse when mixed in. Every reply carries a [Chain of Thought](https://gpbacay-arcane.vercel.app/docs/chain-of-thought) trace of what Arcanus did. That reasoning is kept apart from the response: in the chat it is its own quiet block above the reply (one line while the reply is written, closed until you open it), the Graph of Thought says what was done and never holds the reply's words, and only the response is spoken or read by a screen reader.
@@ -33,10 +33,10 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 190 MB of models (SmolLM2 180 MB, Paradee 9 MB), then Smart Turn's 32 MB and Moonshine's 51 MB once they are ready, so the first thing you say is not kept waiting; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
+Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 580 MB of models (Qwen3 570 MB, or SmolLM2 180 MB without WebGPU; Paradee 9 MB). Qwen3 then takes a minute or two at every start to get the GPU ready (about 17 s for SmolLM2), then Smart Turn's 32 MB and Moonshine's 51 MB once they are ready, so the first thing you say is not kept waiting; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
 
 ```bash
-npm run models              # optional, once: fetch the models into public/models (~280 MB, git-ignored)
+npm run models              # optional, once: fetch the models into public/models (~850 MB, git-ignored; Python with onnx makes Qwen3 faster)
 npm run models -- --large   # the larger SmolLM2 too (~390 MB more)
 ```
 

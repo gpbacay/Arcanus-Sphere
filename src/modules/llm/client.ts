@@ -14,9 +14,9 @@ type Pending = { onToken: (text: string) => void; resolve: (r: Written) => void;
 // The two sizes of SmolLM2. Scored by `npm run eval` on the same 26 messages: 135M passed 19 and 360M passed 24,
 // the difference being the user's own files (ARCANUS.md, a book's passage) and follow-up questions, which 135M
 // gets wrong. In the browser on the dev laptop (i5-1240P) 135M wrote about 5 tokens a second and 360M 1.3, and 360M
-// is twice the download. So 135M is what loads unless another is chosen in Settings.
-// Qwen3-0.6B passed 26 of 27 (eval, Node). On the dev laptop's Intel iGPU (WebGPU) it writes about as fast as 135M
-// (first word 1-5 s, 4-6 tok/s), but boots in 1.5-2 min against ~17 s, so it is a choice, offered only with WebGPU.
+// is twice the download. Qwen3-0.6B passed 26 of 27, and on the dev laptop's Intel iGPU (WebGPU) writes about as fast
+// as 135M (first word 1-5 s, 4-6 tok/s), so it is the default wherever there is WebGPU. Its cost: it boots in
+// 1.5-2 min against ~17 s, and a first visit downloads ~570 MB. Without WebGPU, 135M.
 export const MODELS = {
   small: { id: "HuggingFaceTB/SmolLM2-135M-Instruct", label: "SmolLM2-135M", detail: "135M Q4 · on the CPU (~180 MB)" },
   large: { id: "HuggingFaceTB/SmolLM2-360M-Instruct", label: "SmolLM2-360M", detail: "360M Q4 · on the CPU (~390 MB)" },
@@ -28,15 +28,16 @@ const MODEL_KEY = "arcanus_model_v1";
 /** This browser has WebGPU, which Qwen3 needs. */
 export const hasGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
 
-/** The model chosen in Settings: a choice for this device, like the voice. */
+/** The model chosen in Settings, a choice for this device like the voice; Qwen3 unless another was chosen. */
 export function modelSize(): ModelSize {
+  let chosen: string | null = null;
   try {
-    const chosen = localStorage.getItem(MODEL_KEY);
-    if (chosen === "qwen") return hasGpu() ? "qwen" : "small";
-    return chosen === "large" ? "large" : "small";
+    chosen = localStorage.getItem(MODEL_KEY);
   } catch {
-    return "small"; // storage blocked, or no browser yet
+    // storage blocked, or no browser yet: the default
   }
+  if (chosen === "small" || chosen === "large") return chosen;
+  return hasGpu() ? "qwen" : "small";
 }
 
 /** Choose a size. The page loads again: the model in memory is the one the worker was started with. */
@@ -131,7 +132,7 @@ class Llm {
 
 export const llm = new Llm();
 
-/** The model that writes replies now: the cloud model chosen in Settings, or SmolLM2 on this device. */
+/** The model that writes replies now: the cloud model chosen in Settings, or the one on this device. */
 export const writerLabel = () => (cloudOn() ? cloudSettings().model : MODELS[modelSize()].label);
 
 export const llmEngine: Engine = {

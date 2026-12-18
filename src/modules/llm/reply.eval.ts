@@ -4,7 +4,7 @@
 // reply must and must not hold. It is a floor, not a grade: a tiny model fails some of these, and the count is what a
 // prompt or model change has to beat. Not part of `npm run check`: it needs the model (~180 MB) and a minute.
 // `npm run eval -- HuggingFaceTB/SmolLM2-360M-Instruct` scores another model fetched into public/models
-// (`-- onnx-community/Qwen3-0.6B-ONNX` after `npm run models -- --qwen`).
+// (`-- onnx-community/Qwen3-0.6B-ONNX` scores the default one).
 // ponytail: Node's ONNX runtime, not the browser's WASM one. Same weights and decoding; a word may differ.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -78,7 +78,9 @@ const NEVER = [/^\W*$/, /^I,? (?:was |am )?the one\b/i, /\bleave the rest\b|\bth
 // SmolLM2-135M passed 19 of these when this was written (12 with the prompts before it: one long system prompt, and
 // an instruction after every message). One less is allowed for another machine's runtime. Raise it when a change beats it.
 const FLOOR = 18;
-const DEFAULT = "HuggingFaceTB/SmolLM2-135M-Instruct"; // what llm.worker.ts loads
+// SmolLM2-135M, not the app's default Qwen3: what loads without WebGPU, the weakest, and scored in a minute (Qwen3 takes
+// over ten in Node, passed 26 of 27).
+const DEFAULT = "HuggingFaceTB/SmolLM2-135M-Instruct";
 
 const name = process.argv[2] ?? DEFAULT;
 const local = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "public", "models");

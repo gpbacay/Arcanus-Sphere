@@ -17,12 +17,13 @@ const MODELS = [
   ["pipecat-ai/smart-turn-v3", "f766f81d3cfdf7737ac64aad813d91bbfd56bf93", ["smart-turn-v3.2-gpu.onnx"]], // 32 MB, WebGPU
 ];
 // The larger SmolLM2 (Settings, "Language model"): `npm run models -- --large` fetches it as well (~390 MB more).
-const LARGE = ["HuggingFaceTB/SmolLM2-360M-Instruct", "main", MODELS[0][2]];
-// Qwen3-0.6B (Settings, on WebGPU only): `npm run models -- --qwen` (~570 MB more). q4f16 is the GPU build. Once
-// downloaded, scripts/last-logit.py makes it score the last position only (needs Python and `pip install onnx`):
-// first words come seconds sooner. Without it the model still works, from Hugging Face's file as it is.
+const LARGE = ["HuggingFaceTB/SmolLM2-360M-Instruct", "main", MODELS[0][2]]; // SmolLM2-135M's file list
+// Qwen3-0.6B, the default wherever there is WebGPU (~570 MB; q4f16 is the GPU build). Once downloaded,
+// scripts/last-logit.py makes it score the last position only (needs Python and `pip install onnx`): first words come
+// seconds sooner. Without it the model still works, from Hugging Face's file as it is.
 const QWEN = ["onnx-community/Qwen3-0.6B-ONNX", "main", ["config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "onnx/model_q4f16.onnx"]];
-const wanted = [...MODELS, ...(process.argv.includes("--large") ? [LARGE] : []), ...(process.argv.includes("--qwen") ? [QWEN] : [])];
+MODELS.unshift(QWEN);
+const wanted = [...MODELS, ...(process.argv.includes("--large") ? [LARGE] : [])];
 const dest = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "models");
 
 let failed = 0;

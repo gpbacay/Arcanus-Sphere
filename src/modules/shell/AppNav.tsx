@@ -255,11 +255,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </label>
       <label className="model-row">
         <span className="setting-label">Language model</span>
-        <span className="setting-note">The larger ones follow your instructions, your books and the conversation far better. SmolLM2-360M writes about four times slower; Qwen3 runs on your graphics chip. Changing it reloads Arcanus.</span>
+        <span className="setting-note">Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip, but takes a minute or two to start. SmolLM2 starts in seconds. Changing it reloads Arcanus.</span>
         <select className="field" value={modelSize()} onChange={(event) => setModelSize(event.target.value as ModelSize)}>
-          <option value="small">{MODELS.small.label} · faster · 180 MB</option>
-          <option value="large">{MODELS.large.label} · better answers · 390 MB</option>
           {hasGpu() ? <option value="qwen">{MODELS.qwen.label} · best answers, on the GPU · 570 MB</option> : null}
+          <option value="small">{MODELS.small.label} · starts fastest · 180 MB</option>
+          <option value="large">{MODELS.large.label} · better answers, slow · 390 MB</option>
         </select>
       </label>
       <CloudModel />

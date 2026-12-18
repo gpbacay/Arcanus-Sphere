@@ -24,7 +24,7 @@ Embodiment, agent competence, and a local/small-model path are one product — n
 
 - Single-page web app (Next.js): chat panel + Three.js sphere scene; no server-side inference
 - Decide: Hippocampus + Occipital (ARCANE), main thread, under 1 ms per message; ARC 1 reads skill arguments
-- Write: SmolLM2-Instruct q4 on multi-threaded WASM (135M, or 360M chosen in Settings) via Transformers.js / ONNX Runtime Web, in a Web Worker
+- Write: Qwen3-0.6B q4f16 on WebGPU by default; SmolLM2-Instruct q4 on multi-threaded WASM (135M, or 360M) without WebGPU or chosen in Settings; via Transformers.js / ONNX Runtime Web, in a Web Worker
 - Speak: Paradee-8M, in a Web Worker; audio drives the sphere through the Web Audio analyser
 - Hear: Moonshine tiny, in a Web Worker; live voice is full duplex, with the user's words written as they speak
 - Knowledge notes live in `src/modules/brain/knowledge.ts`; skills and their routing examples in `src/modules/brain/skills.ts`
