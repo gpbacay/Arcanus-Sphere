@@ -22,6 +22,8 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
   const [projected, setProjected] = useState(false);
   const analyser = useStore(voice.state, (s) => s.analyser);
   const speaking = useStore(voice.state, (s) => s.speaking);
+  const listening = useStore(listen.state, (s) => s.on);
+  const hearing = useStore(listen.state, (s) => (s.hearing ? 1 : s.writing ? 0.5 : 0));
 
   useEffect(() => {
     let live = true;
@@ -83,7 +85,7 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
 
   // Same inputs as the studio's sphere: the thinking boost only until the voice starts, then the voice drives it.
   return (
-    <ArView session={session} problem={problem} analyser={analyser} activity={busy && !speaking ? 0.55 : 0} onGesture={() => voice.unlock()} onProjected={() => setProjected(true)}>
+    <ArView session={session} problem={problem} analyser={analyser} activity={busy && !speaking ? 0.55 : 0} listening={listening && !busy && !speaking ? 1 : 0} hearing={hearing} onGesture={() => voice.unlock()} onProjected={() => setProjected(true)}>
       <ArChat />
     </ArView>
   );

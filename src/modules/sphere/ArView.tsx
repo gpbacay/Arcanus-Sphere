@@ -8,14 +8,18 @@ import { startAr, type ArMode } from "./ar";
 export type ArSession = { kind: "world"; title: string } | { kind: "image"; title: string; imageUrl: string };
 
 /** The AR page: a camera view with Arcanus's orb. The camera only starts after a tap. */
-export default function ArView({ session = null, problem = "", analyser = null, activity = 0, onGesture, onProjected, children }: { session?: ArSession | null; problem?: string; analyser?: AnalyserNode | null; activity?: number; onGesture?: () => void; onProjected?: () => void; children?: ReactNode }) {
+export default function ArView({ session = null, problem = "", analyser = null, activity = 0, listening = 0, hearing = 0, onGesture, onProjected, children }: { session?: ArSession | null; problem?: string; analyser?: AnalyserNode | null; activity?: number; listening?: number; hearing?: number; onGesture?: () => void; onProjected?: () => void; children?: ReactNode }) {
   // The orb reads these every frame, so they live in refs: a new voice or busy state never restarts the camera.
   const analyserRef = useRef(analyser);
   const activityRef = useRef(activity);
+  const listeningRef = useRef(listening);
+  const hearingRef = useRef(hearing);
   useEffect(() => {
     analyserRef.current = analyser;
     activityRef.current = activity;
-  }, [analyser, activity]);
+    listeningRef.current = listening;
+    hearingRef.current = hearing;
+  }, [analyser, activity, listening, hearing]);
   const mount = useRef<HTMLDivElement>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const alive = useRef(false);
@@ -77,7 +81,7 @@ export default function ArView({ session = null, problem = "", analyser = null, 
           setPlaced(true);
           onProjected?.();
         },
-      }, { analyser: () => analyserRef.current, boost: () => activityRef.current }, mode);
+      }, { analyser: () => analyserRef.current, boost: () => activityRef.current, think: () => (activityRef.current > 0 ? 1 : 0), listen: () => listeningRef.current, hear: () => hearingRef.current }, mode);
       if (alive.current) stopRef.current = stop;
       else stop();
     } catch (cause) {

@@ -36,6 +36,12 @@ export type OrbInputs = {
   analyser?: () => AnalyserNode | null;
   /** 0..1: how busy Arcanus is while there is no audio yet (thinking). */
   boost?: () => number;
+  /** 0..1: Arcanus is listening (its microphone is open and nothing is being answered). */
+  listen?: () => number;
+  /** 0..1: you are speaking while it listens. */
+  hear?: () => number;
+  /** 0..1: Arcanus is thinking. Its own scan and faster turn, on top of what `boost` does. */
+  think?: () => number;
   /** Whether Arcanus is switched on. Flipping it plays the boot-up or shutdown animation. Defaults to always on. */
   on?: () => boolean;
 };
@@ -66,6 +72,9 @@ const LINE_VERTEX = /* glsl */ `
   uniform float uBeatSeed;
   uniform float uBlink; // the outer rings' blink, 0..1
   uniform float uBlinkSeed;
+  uniform float uListen; // 0..1: Arcanus is listening (its microphone is open)
+  uniform float uHear; // 0..1: you are speaking
+  uniform float uThink; // 0..1: Arcanus is thinking
   attribute float along;
   attribute float seed;
   #ifdef PANELS
@@ -121,7 +130,16 @@ const LINE_VERTEX = /* glsl */ `
     float talking = 0.3 + 0.7 * wave + 0.3 * speak;
     // The idle moves keep their old size: the reach was raised (export-orb.mjs) only to give talking more room.
     float idle = kind == 0.0 ? 0.05 / uReach.x : 0.1 / uReach.y;
-    float raw = (breathe * 0.2 + think * 0.35 * uBoost + beat * 0.6 + blink * 0.8) * idle + talking * uTalk;
+    // Listening: the orb draws in. Every section leans toward the core, and a swell runs inward from the outermost parts,
+    // as if sound were arriving; it grows stronger and quicker while you speak.
+    float inward = sin(length(position) * 5.0 + uTime * (2.0 + 3.5 * uHear) + hash(id + 9.0) * 0.6);
+    float listening = -0.3 + (0.2 + 0.5 * uHear) * inward;
+    // Thinking: a scan sweeps up and down the orb along an axis that slowly turns, and the sections it passes rise.
+    vec3 axis = normalize(vec3(sin(uTime * 0.4), 1.0, cos(uTime * 0.3)));
+    float away = (dot(normalize(position + 0.0001), axis) - sin(uTime * 1.7) * 1.1) * 4.0; // how far this section is from the scan
+    float scan = exp(-away * away);
+    float raw = (breathe * 0.2 + think * 0.35 * uBoost + beat * 0.6 + blink * 0.8) * idle + talking * uTalk
+             + listening * uListen + (scan * 0.9 + think * 0.15) * uThink;
     // Held to the reach the orb was laid out for, so a lifted section or slice never touches its neighbour.
     vRaise = clamp(raw, -1.0, 1.0) * (kind == 0.0 ? uReach.x : uReach.y) * uLift;
     p += panel.xyz * vRaise * length(position);
@@ -129,7 +147,8 @@ const LINE_VERTEX = /* glsl */ `
     vAlong = along;
     vTwinkle = 0.65 + 0.35 * sin(uTime * (1.0 + seed * 2.5) + seed * 50.0);
     // A pulse of light runs down each trace, each at its own pace.
-    vHead = fract(uPhase * (0.6 + seed * 0.8) + seed * 7.0);
+    float head = fract(uPhase * (0.6 + seed * 0.8) + seed * 7.0);
+    vHead = uListen > 0.5 ? 1.0 - head : head; // listening: the pulses run the other way, toward the core
     // On top of that glow, neurons: now and then, at random, a trace fires. A sharp spike of light runs down it and
     // dies out, then it is quiet again until its next turn. Talking and thinking (uPhase) fire them faster.
     float cycle = (uTime * 0.3 + uPhase * 1.5) * (0.6 + seed * 0.8) + seed * 31.0;
@@ -310,7 +329,7 @@ const disposeDraw = (object: THREE.Object3D) => {
 };
 
 /** The file stores the shells, rings, and core. These shaders and the mover loop are what make it Arcanus. */
-export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0, on = () => true }: OrbInputs = {}): Promise<Orb> {
+export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0, listen: listenIn = () => 0, hear: hearIn = () => 0, think: thinkIn = () => 0, on = () => true }: OrbInputs = {}): Promise<Orb> {
   const gltf = await new GLTFLoader().loadAsync("/orb.glb");
   // Shared uniforms: every material reads the same objects, so one write per frame drives them all.
   const shared = {
@@ -331,6 +350,9 @@ export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0,
     uBeatSeed: { value: 0 },
     uBlink: { value: 0 },
     uBlinkSeed: { value: 0 },
+    uListen: { value: 0 },
+    uHear: { value: 0 },
+    uThink: { value: 0 },
   };
   const reach = (gltf.scene.userData as { reach?: { shell: number; ring: number } }).reach;
   if (!reach) throw new Error("orb.glb has no reach: re-run npm run orb");
@@ -348,6 +370,9 @@ export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0,
   const ease = (from: number, to: number, attack: number, release: number) => from + (to - from) * (to > from ? attack : release);
   let talk = 0;
   let boost = 0;
+  let listen = 0;
+  let hear = 0;
+  let think = 0;
   let flick = 1; // lightbulb: held for a few tens of ms, then re-rolled
   let nextFlick = 0;
   let power = 0; // 0 is dark, 1 is fully on; it moves toward the switch at BOOT / SHUT speed
@@ -423,15 +448,21 @@ export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0,
     }
     talk = ease(talk, Math.min(1, Math.max(0, (level - 0.1) * 2.5)), 0.7, 0.3);
     boost = ease(boost, boostIn(), 0.05, 0.05);
+    listen = ease(listen, listenIn(), 0.06, 0.06);
+    hear = ease(hear, hearIn(), 0.3, 0.12);
+    think = ease(think, thinkIn(), 0.06, 0.05);
 
     const busy = Math.max(talk, boost);
-    shared.uFlow.value = 0.35 + 0.15 * busy;
-    shared.uPhase.value += dt * (0.15 + boost * 0.3 + talk * 0.8);
+    shared.uFlow.value = 0.35 + 0.15 * busy + 0.1 * listen + 0.1 * hear + 0.1 * think;
+    shared.uPhase.value += dt * (0.15 + boost * 0.3 + talk * 0.8 + listen * 0.25 + hear * 0.5 + think * 0.9);
     shared.uTalk.value = talk;
     shared.uBoost.value = boost;
+    shared.uListen.value = listen;
+    shared.uHear.value = hear;
+    shared.uThink.value = think;
 
     // Both idle rhythms fade out while Arcanus thinks or talks.
-    const calm = (1 - smooth(busy / 0.3)) * power;
+    const calm = (1 - smooth(busy / 0.3)) * power * (1 - 0.6 * listen); // listening keeps a softer beat
     if (t >= nextBeat) {
       // A new beat: a fresh pick of which sections and slices rise and which drop.
       beatAt = t;
@@ -465,9 +496,9 @@ export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0,
 
     // Each part: its own drifting turn and a twitching size. Talking never speeds the turn up: the parts only swell
     // and shrink with the voice, like a mouth. Thinking flutters a little and slowly: the twitch is smoothed harder for it.
-    const pace = (1 + boost * 2.5) * whirl * motion * dt;
+    const pace = Math.max(0.2, 1 + boost * 2.5 + think * 2 - listen * 0.6) * whirl * motion * dt; // thinking turns faster, listening slower
     // Talking mostly moves the sections in waves (the shader), so whole parts only twitch a little, not all at once.
-    const flutter = Math.max(talk * 0.4, boost * 0.35) * motion;
+    const flutter = Math.max(talk * 0.4, boost * 0.35, hear * 0.25, think * 0.2) * motion;
     const snap = 1 - Math.exp(-dt * (boost > talk ? 12 : 45));
     const tickSnap = 1 - Math.exp(-dt * 30);
     for (const m of movers) {
@@ -483,12 +514,12 @@ export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0,
       // A gesture, if this part is in one: swing back the other way (fast), or swell, or shrink.
       const act = bump(t, m.actStart, m.actLen) * motion;
       const turn = m.act === "turn" ? 1 - 6 * act : 1;
-      const swell = m.act === "grow" ? 1 + 0.15 * act : m.act === "shrink" ? 1 - 0.15 * act : 1;
+      const swell = (m.act === "grow" ? 1 + 0.15 * act : m.act === "shrink" ? 1 - 0.15 * act : 1) * (1 - 0.05 * listen); // listening: drawn in a little
       // Each part keeps turning smoothly in `want`; it is drawn from there, or stepped in clockwork fashion.
       for (let i = 0; i < 3; i++) {
         m.want[i] += turn * pace * m.spin * m.axes[i] * (Math.sin(t * m.drift[i] + m.phase[i]) + m.bias[i]);
       }
-      const clockwork = m.kind === "ring" && busy < 0.15 && motion === 1 && act === 0;
+      const clockwork = m.kind === "ring" && busy < 0.15 && listen < 0.3 && motion === 1 && act === 0; // listening: the rings glide, no ticking
       if (clockwork && t >= m.nextTick) {
         m.nextTick = t + m.period * rand(0.85, 1.15);
         // A tick: catch up with the smooth turn in one quick step, with a small mechanical shiver.
@@ -513,9 +544,10 @@ export async function loadOrb({ analyser = () => null, boost: boostIn = () => 0,
     // The core is first to light and last to go out, and it flickers with the rest.
     const lit = smooth(power / 0.3);
     // Only the eye itself jumps, inside the cage, so it never breaks through it.
-    mouth.scale.setScalar(1 + within(((talk * 0.7 + boost * 0.12) * jump + 0.12 * pulse) * motion, mouthShrink, mouthGrow));
+    mouth.scale.setScalar(1 + within(((talk * 0.7 + boost * 0.12 + hear * 0.25 + think * 0.2) * jump + 0.12 * pulse) * motion, mouthShrink, mouthGrow));
     core.scale.setScalar(0.3 + 0.7 * lit);
-    coreGlow.value = (1 + 0.25 * talk * (0.5 + 0.5 * jump) + 0.35 * pulse) * lit * flick;
+    // Listening: the eye glows steadily, and brighter and livelier as you speak. Thinking: it flickers.
+    coreGlow.value = (1 + 0.25 * talk * (0.5 + 0.5 * jump) + 0.35 * pulse + 0.3 * listen + 0.3 * hear * (0.5 + 0.5 * jump) + 0.25 * think * (0.5 + 0.5 * jump)) * lit * flick;
   };
 
   return { root: gltf.scene, update, dispose: () => gltf.scene.traverse(disposeDraw) };

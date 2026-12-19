@@ -3821,12 +3821,10 @@ button.md-wiki:hover {
   .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > * {
     pointer-events: auto;
   }
-  /* The sphere's toolbar sits at the top left of its page, about 50px high and 390px wide. The centred chat (620px) leaves
-     that much room beside it only on a wide window; on a narrower one the chat starts below the toolbar. */
-  @media (max-width: 1799px) {
-    .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
-      margin-top: 100px;
-    }
+  /* The sphere's toolbar sits at the top centre of its page, about 50px high, right above the centred chat: the chat
+     starts below it. */
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
+    margin-top: 100px;
   }
   .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .thread {
     pointer-events: none; /* its messages scroll it */

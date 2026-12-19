@@ -123,12 +123,14 @@ function Body() {
   const analyser = useStore(voice.state, (s) => s.analyser);
   const speaking = useStore(voice.state, (s) => s.speaking);
   const heard = useStore(listen.state, (s) => s.hearing || s.writing); // you are talking, or your words are being written
+  const listening = useStore(listen.state, (s) => s.on); // the microphone is open: live voice
+  const hear = useStore(listen.state, (s) => (s.hearing ? 1 : s.writing ? 0.5 : 0));
   const on = useStore(power, (s) => s.on);
   // A model loading, or the boot greeting being written: the same work as a reply, before there is any reply.
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active" && t.operation !== "speak"));
   // Paradee's audio runs through this analyser, so the sphere moves with the voice. While a model works, the sphere
   // draws fewer frames: the models get the machine.
-  useBody({ analyser, state: !on ? "idle" : speaking ? "speaking" : busy ? "thinking" : "idle", on, working: on && (busy || heard || thinking) });
+  useBody({ analyser, state: !on ? "idle" : speaking ? "speaking" : busy ? "thinking" : listening ? "listening" : "idle", on, hear, working: on && (busy || heard || thinking) });
 
   // The greeting waits for Arcanus's body to be on screen: the sphere's first frame (Artifacts.tsx hears it). While the
   // sphere isn't the tab shown there is no body to wait for. ponytail: 15 s, in case the sphere never draws.
