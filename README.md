@@ -104,7 +104,7 @@ Arcanus reads and searches the web through its own browser (the search engine ar
 - **Reading starts light.** "Read this page" uses the relay first, which is fast and needs no browser. The live browser takes over when that comes back empty (a page that draws itself with scripts) or as a check. "Open" goes straight to the live browser, since you asked to see the page.
 - **Content, not chrome.** A page is read as headings, list items and links, with menus, footers, hidden elements and cookie banners left out, so the small model reads the article.
 - **No Google results page.** Search engines answer an automated browser with a CAPTCHA, so a search that names no site is made by the relay (free-search, then DuckDuckGo, then Wikipedia). "Open youtube to your browser" is youtube.com.
-- **CAPTCHAs are handed to you, never solved.** When a site asks for a person, Arcanus stops, says so, leaves the check in its browser, and waits up to two minutes. When you have ticked the box it carries on by asking again, and the cookie stays in the browser's own profile (`~/.arcanus-browser`). It doesn't read a check as the page, and doesn't spoof a browser: its fetches say they are Arcanus.
+- **CAPTCHAs are handed to you, never solved.** When a site asks for a person, Arcanus stops, says so, leaves the check in its browser, and waits up to two minutes. When you have ticked the box it carries on by asking again, and the cookie stays in the browser's own profile (`~/.arcanus-browser`). It doesn't read a check as the page, Its fetches say they are Arcanus; its live browser says it is ordinary Chrome rather than HeadlessChrome, which search engines block on sight.
 
 ### Agents
 

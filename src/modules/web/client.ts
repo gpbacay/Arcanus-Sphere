@@ -19,7 +19,7 @@ import { MAX_TABS, afterClose, opened, tabTitle, type Strip } from "./tabs";
 export const SEARCH = "search-engine.html";
 
 /** `live`: the page is in the live browser, shown as it is; otherwise it is in the reader, as text. */
-export type View = { kind: "page"; page: Page; live?: boolean } | { kind: "results"; query: string; results: Result[]; engine: string; brief?: string };
+export type View = { kind: "page"; page: Page; live?: boolean } | { kind: "results"; query: string; results: Result[]; engine: string; brief?: string; /** A search engine's check for a person, to clear in the live browser. */ check?: string };
 
 /** One tab. `live`: its page is (or is being opened) in the live browser. `seq`: the newest load, so an older one that
  *  finishes late doesn't replace it. */
@@ -158,7 +158,7 @@ async function load(t: TabState, target: string, light = false): Promise<View> {
   try {
     const query = target.startsWith("search:") ? target.slice(7) : "";
     const view: View = query
-      ? { kind: "results", query, ...(await relay<{ results: Result[]; engine: string; brief?: string }>(`q=${encodeURIComponent(query)}`)) }
+      ? { kind: "results", query, ...(await relay<{ results: Result[]; engine: string; brief?: string; check?: string }>(`q=${encodeURIComponent(query)}`)) }
       : await fetchPage(t, target, light);
     if (mine === t.seq) patch(t, { view, loading: "", live: view.kind === "page" && !!view.live });
     return view;
@@ -285,5 +285,5 @@ export const liveShown = () => !!tabs.get(activeId)?.live;
 /** Search the web in Arcanus's browser. `brief` is the page text free-search read, when it ran. */
 export async function search(query: string) {
   const view = await go(`search:${query}`, { tab: "agent" });
-  return view.kind === "results" ? view : { results: [] as Result[], engine: "", query, brief: undefined as string | undefined };
+  return view.kind === "results" ? view : { results: [] as Result[], engine: "", query, brief: undefined as string | undefined, check: undefined as string | undefined };
 }

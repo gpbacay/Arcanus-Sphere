@@ -6,7 +6,7 @@ import { Hippocampus } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
-import { actOnPage, browse, browser, browserUrl, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
+import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, risky, type Command } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
@@ -452,6 +452,7 @@ export const SKILLS: Skill[] = [
           if (target.startsWith(WEB_SEARCH)) {
             const words = target.slice(WEB_SEARCH.length);
             const found = await search(words);
+            if (found.check && (await showCheck(found.check, text))) return { step: { label: "Waiting for you", description: `${by} · the search engine asked for a person` }, reply: checkLine(found.check) };
             return {
               step: { label: `Searched ${found.engine || "the web"}`, description: `${by} · ${words}`, results: found.results.slice(0, 4).map((r) => r.title) },
               reply: found.results.length || found.brief ? `I searched ${found.engine} for "${words}". The search engine shows what it found.` : `I searched the web for "${words}" and found nothing.`,
@@ -485,7 +486,8 @@ export const SKILLS: Skill[] = [
           };
         }
         const query = call.arguments.query?.trim() || text;
-        const { results, engine, brief } = await search(query);
+        const { results, engine, brief, check } = await search(query);
+        if (check && (await showCheck(check, text))) return { step: { label: "Waiting for you", description: `${by} · the search engine asked for a person` }, reply: checkLine(check) };
         if (!brief && !results.length) return { step: { label: "Searched the web", description: `${by} · ${query}` }, reply: `I searched the web for "${query}" and found nothing.` };
         const top = results.slice(0, 4);
         return {

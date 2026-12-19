@@ -7,6 +7,7 @@
 // cookie from one tick usually lets the next pages from that site through.
 import { challenge } from "@/shared/html";
 import { chatLine } from "@/shared/pane";
+import { browser, go } from "./client";
 import { readLive } from "./live";
 
 // ponytail: two minutes, every two seconds. Longer leaves a request hanging that you have likely given up on.
@@ -70,6 +71,22 @@ export function waitForPerson(url: string, again: string | null, tab?: string) {
   timer = setTimeout(() => void tick(), EVERY);
   return stop;
 }
+
+/**
+ * A search that came back with a search engine's check for a person (`check`, from the relay): open it in the live
+ * browser, in the search engine, and wait for you to clear it; then `again` is asked once more, and the search goes
+ * through the browser, which now holds the engine's cookie. False when the live browser can't show it, or the engine
+ * let it through after all: the search's own results stand then.
+ */
+export async function showCheck(url: string, again: string): Promise<boolean> {
+  const view = await go(url, { tab: "agent" }).catch(() => null);
+  if (view?.kind !== "page" || !view.live || !challenge(view.page)) return false;
+  waitForPerson(url, again, browser.state.active);
+  return true;
+}
+
+/** The line that says so: fixed words, as wantsPerson's in brain/skills.ts. */
+export const checkLine = (url: string) => `${siteOf(url)} wants to know a person is here before it searches for me. Tick the box in my browser and I'll ask again.`;
 
 /** The site a page is on, as a sentence names it ("google.com"). */
 export const siteOf = (url: string) => host(url) || "That site";

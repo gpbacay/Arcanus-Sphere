@@ -53,7 +53,7 @@ type Tab = { id: string; target: string; ws: string; page: Cdp; loading: boolean
  * (the one it starts with, or the last one left when a tab closes: a browser with no page open exits). `active`: the
  * tab being shown.
  */
-type Session = { chrome: ChildProcess | null; port: string; tabs: Map<string, Tab>; opening: Map<string, Promise<Tab>>; spare: { id: string; ws: string } | null; active: string; closed: boolean };
+type Session = { chrome: ChildProcess | null; port: string; tabs: Map<string, Tab>; opening: Map<string, Promise<Tab>>; spare: { id: string; ws: string } | null; active: string; closed: boolean; ua: Json };
 type Watcher = (event: "frame" | "nav" | "open", data: Json) => void;
 
 // ARCANUS_BROWSER_PROFILE names another profile folder: two Arcanus servers on one computer (a dev server and a test
@@ -200,11 +200,42 @@ const resize = (t: Tab) => {
 const targets = (port: string) =>
   fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()) as Promise<{ id: string; type: string; webSocketDebuggerUrl: string }[]>;
 
+/**
+ * What every tab says it is: ordinary Chrome of the same version, on this computer's system. Headless Chromium names
+ * itself "HeadlessChrome" (in its user agent and its Sec-CH-UA brands), and search engines block that on sight; you
+ * chose, in December 2026, that it look like the browser it is underneath. Arcanus's own fetches still say they are
+ * Arcanus (app/api/web/route.ts).
+ */
+async function ordinary(port: string): Promise<Json> {
+  const v = (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())) as { Browser: string; "User-Agent": string };
+  const full = v.Browser.split("/")[1] ?? "";
+  const major = full.split(".")[0];
+  const brands = [
+    { brand: "Google Chrome", version: major },
+    { brand: "Chromium", version: major },
+    { brand: "Not_A Brand", version: "24" },
+  ];
+  const platform = process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux";
+  return {
+    userAgent: v["User-Agent"].replace("HeadlessChrome", "Chrome"),
+    userAgentMetadata: {
+      brands,
+      fullVersionList: brands.map((b) => ({ ...b, version: b.version === major ? full : "24.0.0.0" })),
+      fullVersion: full,
+      platform,
+      platformVersion: "",
+      architecture: os.arch().startsWith("arm") ? "arm" : "x86",
+      model: "",
+      mobile: false,
+    },
+  };
+}
+
 /** A session over the browser answering on `port`: the page it has open becomes the first tab's. */
 async function over(port: string, chrome: ChildProcess | null): Promise<Session> {
   const first = (await targets(port)).find((t) => t.type === "page");
   if (!first) throw new Unavailable("The browser has no page to show.");
-  const s: Session = { chrome, port, tabs: new Map(), opening: new Map(), spare: { id: first.id, ws: first.webSocketDebuggerUrl }, active: "", closed: false };
+  const s: Session = { chrome, port, tabs: new Map(), opening: new Map(), spare: { id: first.id, ws: first.webSocketDebuggerUrl }, active: "", closed: false, ua: await ordinary(port) };
   chrome?.once("exit", () => (s.closed = true));
   return s;
 }
@@ -268,7 +299,7 @@ async function attach(s: Session, id: string): Promise<Tab> {
     if (s.tabs.get(id) === t) s.tabs.delete(id);
   });
   t = { id, target: target.id, ws: target.ws, page, loading: false, closed: false, casting: false, frame: "" };
-  await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")]);
+  await Promise.all([page.send("Page.enable"), page.send("Runtime.enable"), page.send("Emulation.setUserAgentOverride", s.ua)]);
   page.on("Fetch.requestPaused", ({ requestId }) =>
     void (shared.remote ? page.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }) : page.send("Fetch.continueRequest", { requestId })).catch(() => undefined),
   );
@@ -451,7 +482,8 @@ async function go(t: Tab, target: string, local: boolean) {
 /**
  * Open `url` in a tab of its own, run `expression` on the page once it has loaded, and close the tab. For the web
  * relay's search when DuckDuckGo blocks its plain fetch (app/api/web/route.ts): a search engine lets a real browser
- * through. `expression` must return something JSON can carry.
+ * through. `expression` must return something JSON can carry, or a promise of it (awaited: a page that draws its
+ * results after loading is waited for).
  * ponytail: one tab per call, made and closed. Keep one open if searches come back to back often.
  */
 export async function inBrowser<T>(url: string, expression: string): Promise<T> {
@@ -460,7 +492,7 @@ export async function inBrowser<T>(url: string, expression: string): Promise<T> 
   const t = await openTab(s, id);
   try {
     await go(t, url, false);
-    const { result } = (await t.page.send("Runtime.evaluate", { expression, returnByValue: true })) as { result: { value: T } };
+    const { result } = (await t.page.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T } };
     return result.value;
   } finally {
     await retire(s, id);

@@ -43,7 +43,7 @@ Arcanus already has the hard part of a hand-off: the live view streams the page 
 
 ## 3. What this plan will not do
 
-No CAPTCHA solving, no solver services, no stealth flags, no spoofed fingerprints or user agents, no IP rotation. A CAPTCHA is a site saying "a person, please"; the plan answers it with a person or by going elsewhere. The reasons are practical as well as principled: evasion is an arms race a local app loses, it breaks sites' terms, and Google in particular escalates to blocking the IP address, which would hurt your own browsing too.
+No CAPTCHA solving, no solver services, no stealth flags, no spoofed fingerprints, no IP rotation. (One exception, chosen in December 2026: the live browser says it is ordinary Chrome rather than HeadlessChrome, the same browser and version underneath.) A CAPTCHA is a site saying "a person, please"; the plan answers it with a person or by going elsewhere. The reasons are practical as well as principled: evasion is an arms race a local app loses, it breaks sites' terms, and Google in particular escalates to blocking the IP address, which would hurt your own browsing too.
 
 The goal "surf freely without CAPTCHAs like this" is met by **not triggering them** (sections 4.1 and 4.2) and by **a ten-second hand-off when one appears anyway** (4.3).
 

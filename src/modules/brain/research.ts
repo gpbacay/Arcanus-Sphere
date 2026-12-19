@@ -7,7 +7,7 @@ import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { errorText } from "@/shared/store";
 import { slug } from "@/modules/harness";
 import { settle, thought } from "@/modules/mind";
-import { search } from "@/modules/web";
+import { checkLine, search, showCheck } from "@/modules/web";
 import { HOME, writeFile } from "@/modules/workspace";
 import { sourcesOf, TITLE, verify } from "./verify";
 
@@ -48,6 +48,13 @@ export async function research(question: string, parent: string | null): Promise
   } catch (err) {
     settle(looking, { failed: true, detail: errorText(err) });
     return null;
+  }
+  // The search engine asked for a person: you clear its check in my browser, and the question is asked again. Only
+  // Wikipedia answered meanwhile, one site, which can't confirm anything.
+  if (found.check && (await showCheck(found.check, question))) {
+    settle(looking, { content: "The search engine asked for a person", detail: found.check });
+    const kept = thought("keep_best", "Waiting for you to clear the check", { parents: [looking] });
+    return { line: checkLine(found.check), known: false, kept, said: new Map(), evidence: [], keep: () => undefined, step: { label: "Waiting for you", description: `${found.engine} answered alone: the search engine asked for a person`, results: [found.check] } };
   }
   const said = sourcesOf(found.results, found.brief);
   const keep = (answer: string, sites: string[] = []) =>

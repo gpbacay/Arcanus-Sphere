@@ -5,4 +5,4 @@ export { actOnPage } from "./act";
 export type { Strip } from "./tabs";
 export { browserUrl, commandTool, isSite, mergeCall, WEB_SEARCH, WEB_TOOLS } from "./navigate";
 export { live, liveInput, liveNav, liveProblem, liveResize, readLive, watchLive } from "./live";
-export { siteOf, waitForPerson } from "./handoff";
+export { checkLine, showCheck, siteOf, waitForPerson } from "./handoff";

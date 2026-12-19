@@ -38,6 +38,8 @@ const sorry = readHtml(
   "https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dyoutube"
 );
 assert.ok(challenge(sorry));
+// DuckDuckGo's picture check, as its HTML page shows it (seen 2026-12-19).
+assert.ok(challenge({ url: "https://html.duckduckgo.com/html/?q=x", title: "DuckDuckGo", text: "Unfortunately, bots use DuckDuckGo too. Please complete the following challenge to confirm this search was made by a human." }));
 for (const [url, title, text] of [
   ["https://www.google.com/sorry/index?continue=x", "", ""], // by address alone, whatever it says
   ["https://www.google.co.uk/recaptcha/api2/anchor", "", ""],

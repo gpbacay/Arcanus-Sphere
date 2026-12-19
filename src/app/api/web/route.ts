@@ -2,7 +2,7 @@
 // (CORS), so this fetches a page or a search for it and hands back text. It runs only when you browse, ask Arcanus
 // to look something up, or ask a fact your books don't hold (the question alone is sent); your chats never come here.
 //   GET /api/web?url=https://…  -> Page   (title + readable text with links)
-//   GET /api/web?q=…            -> { results, engine, brief? }   (free-search, else DuckDuckGo, else DuckDuckGo or Bing in
+//   GET /api/web?q=…            -> { results, engine, brief?, check? }   (free-search, else DuckDuckGo, else DuckDuckGo or Bing in
 //                                   the live browser, else Wikipedia)
 // Opening a page in the machine's own browser is not here: that acts on the computer, so it is /api/device's, which
 // only this machine can call. This route also serves a phone on the same network (the AR page), so it can only be
@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 3_000_000;
 // Says who is asking, in the form bots use ("Mozilla/5.0 (compatible; …)"): a site can tell Arcanus apart and treat it
-// as it likes. Not a browser's name and not a spoofed one. (Arcanus's live browser is a real browser, and says so.)
+// as it likes. Not a browser's name and not a spoofed one. (Arcanus's live browser is a real browser, and says it is ordinary Chrome: see ordinary() in pages/api/browser.ts.)
 const UA = "Mozilla/5.0 (compatible; Arcanus/0.1; local assistant)";
 
 /** Only public http(s) addresses: the relay must not become a way into the machine or network it runs on. */
@@ -72,6 +72,17 @@ async function body(res: Response) {
  *  innerText was empty. */
 const BING = `[...document.querySelectorAll("#b_results > li.b_algo")].map((li) => { const text = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim(); return { title: text(li.querySelector("h2")), url: li.querySelector("h2 a")?.href ?? "", snippet: text(li.querySelector(".b_caption p, p")) }; })`;
 
+/** DuckDuckGo's own page (not its HTML-only one, which shows the browser a picture check on sight) draws its results
+ *  after it loads: waited for up to 6 s, or until it shows its check instead. A dated snippet holds the date in a span
+ *  of its own before the text ("May 8, 2025There are…"): only the last span is read. */
+const DUCK = `new Promise((done) => { const until = Date.now() + 6000; const text = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim(); const read = () => { const rows = [...document.querySelectorAll("article[data-testid=result]")]; const blocked = /anomaly\\.js|bots use DuckDuckGo too/i.test(document.documentElement.outerHTML); if (!rows.length && !blocked && Date.now() < until) return void setTimeout(read, 150); done({ blocked, results: rows.map((a) => { const link = a.querySelector("[data-testid=result-title-a]"); return { title: text(link), url: link?.href ?? "", snippet: text(a.querySelector("[data-result=snippet] span > span:last-child") ?? a.querySelector("[data-result=snippet]")) }; }).filter((r) => r.title && /^https?:/.test(r.url)) }); }; read(); })`;
+
+/** Brave Search's results. Its links are cloaked on purpose (/go/v1#…, opened only by a click), so the address is the
+ *  one it shows under the title ("https://en.wikipedia.org › wiki › World_War_II"), joined back with "/". When that
+ *  line is page titles rather than path parts ("britannica.com › history › wars, battles & …") only the site is kept:
+ *  the site is what verify.ts weighs. A dated snippet starts with its date in a span of its own, which is left out. */
+const BRAVE = `[...document.querySelectorAll("[data-type=web]")].map((e) => { const text = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim(); const parts = text(e.querySelector(".snippet-url")).split(/\\s*›\\s*/); return { title: text(e.querySelector(".search-snippet-title")), url: parts.slice(1).every((p) => /^[^\\s?#]+$/.test(p)) ? parts.join("/") : parts[0], snippet: text(e.querySelector(".generic-snippet .content > span:not(.t-secondary)")) }; }).filter((r) => r.title && /^https?:\\/\\/[^\\s/]+/.test(r.url))`;
+
 /** Bing's links go through bing.com/ck/a, with the address inside as "a1" and base64url: the address itself. */
 function readBing(results: Result[] | null | undefined): Result[] {
   return (results ?? []).flatMap((r) => {
@@ -86,7 +97,7 @@ function readBing(results: Result[] | null | undefined): Result[] {
   });
 }
 
-async function search(q: string): Promise<{ results: Result[]; engine: string; brief?: string }> {
+async function search(q: string): Promise<{ results: Result[]; engine: string; brief?: string; check?: string }> {
   try {
     const brief = (await freeSearch().research(q)).slice(0, 3500);
     const results = readBrief(brief);
@@ -104,18 +115,26 @@ async function search(q: string): Promise<{ results: Result[]; engine: string; b
   }
   // The same search in Arcanus's live browser (a real, headless Chromium on this computer). Before this only Wikipedia
   // answered when DuckDuckGo blocked the fetch: one site, which can never confirm an answer (brain/verify.ts), so every
-  // fact came back "I don't know". DuckDuckGo may let the browser through; when it has flagged this address it shows
-  // the browser its picture check too (seen 2026-12-19), so Bing is asked there next.
+  // fact came back "I don't know". The browser asks DuckDuckGo's own page, which let it through once it said it was
+  // ordinary Chrome (pages/api/browser.ts); the HTML-only page showed it a picture check every time (2026-12-19).
+  // When DuckDuckGo shows its check here too, Brave Search is asked next (it too lets ordinary Chrome through), then Bing.
+  // `check`: DuckDuckGo showed the browser its check for a person. Nothing answered but Wikipedia, so the address goes
+  // back with the results: Arcanus opens it in the search engine for you to clear (web/handoff.ts), then asks again.
+  let check: string | undefined;
   try {
-    const results = readDuckDuckGo(await inBrowser<string>(duck, "document.documentElement.outerHTML"));
-    if (results.length) return { results, engine: "DuckDuckGo (live browser)" };
+    const page = `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
+    const seen = await inBrowser<{ blocked: boolean; results: Result[] }>(page, DUCK);
+    if (seen.results.length) return { results: seen.results, engine: "DuckDuckGo (live browser)" };
+    if (seen.blocked) check = page;
+    const brave = (await inBrowser<Result[] | undefined>(`https://search.brave.com/search?q=${encodeURIComponent(q)}`, BRAVE)) ?? [];
+    if (brave.length) return { results: brave, engine: "Brave Search (live browser)" };
     const bing = readBing(await inBrowser<Result[]>(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en`, BING));
     if (bing.length) return { results: bing, engine: "Bing (live browser)" };
   } catch {
     /* no Chromium-based browser here: Wikipedia below */
   }
   const { res } = await get(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=8&srsearch=${encodeURIComponent(q)}`, "application/json");
-  return { results: readWikipedia(JSON.parse(await body(res))), engine: "Wikipedia" };
+  return { results: readWikipedia(JSON.parse(await body(res))), engine: "Wikipedia", check };
 }
 
 function pageFromMarkdown(url: string, markdown: string): Page {

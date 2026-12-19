@@ -65,7 +65,7 @@ export const plainText = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)
 const CHALLENGE_URL =
   /^https?:\/\/(?:[^/]*\.)?(?:challenges\.cloudflare\.com|hcaptcha\.com|arkoselabs\.com)\/|^https?:\/\/(?:www\.)?google\.[a-z.]+\/(?:sorry|recaptcha)\b|\/cdn-cgi\/(?:challenge-platform|l\/chk_captcha)/i;
 const CHALLENGE_TEXT =
-  /unusual traffic|verify (?:that )?you(?:'re| are) (?:a )?human|are you a (?:robot|human)|not a robot|just a moment|checking (?:if the site connection is secure|your browser before)|enable javascript and cookies to continue|complete the (?:captcha|security check)|press (?:&|and) hold|attention required! \| cloudflare/i;
+  /unusual traffic|verify (?:that )?you(?:'re| are) (?:a )?human|are you a (?:robot|human)|not a robot|just a moment|checking (?:if the site connection is secure|your browser before)|enable javascript and cookies to continue|complete the (?:captcha|security check)|press (?:&|and) hold|attention required! \| cloudflare|bots use duckduckgo too|confirm this search was made by a human/i;
 
 /**
  * Whether `page` is a challenge and not the page that was asked for. By its address (the known challenge hosts and
