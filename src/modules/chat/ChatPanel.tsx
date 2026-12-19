@@ -8,7 +8,6 @@ import { usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
-import { MessageSquare } from "lucide-react";
 import { COMPOSER_ID, Composer } from "./Composer";
 import { discard, releaseHeld, useBusy } from "./conversation";
 import { Icon } from "./parts";
@@ -51,7 +50,8 @@ export function ChatFallback() {
   );
 }
 
-function useStatusText(mood: Mood) {
+/** What Arcanus is doing, as words (the status dot's label) and whether it is live: on, and a reply can be written now. */
+function useStatus(mood: Mood) {
   const online = useOnline();
   const model = useStore(llm.state, (s) => s.status);
   const saved = useStore(chatStore, (s) => s.saved);
@@ -68,14 +68,14 @@ function useStatusText(mood: Mood) {
           : model === "error"
             ? online ? "SmolLM2 didn't load · time, math and facts still work" : "Offline · connect once so the models can download"
             : online ? "Loading models · you can send now" : "Offline · loading models from this device";
-  return text + note;
+  return { text: text + note, live: mood === "thinking" || mood === "speaking" || (mood === "ready" && model === "ready") };
 }
 
 function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?: boolean; onToggle: () => void }) {
   const menuId = useId();
   const current = useStore(chatStore, selectCurrent);
   const chats = useStore(chatStore, (s) => s.chats);
-  const status = useStatusText(mood);
+  const status = useStatus(mood);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -113,10 +113,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
 
   return (
     <header className="panel-head">
-      <span className="brand-logo" data-state={mood} style={{ width: 22, height: 22 }} aria-hidden>
-        <MessageSquare size={22} />
-      </span>
-      <div className="panel-title" ref={menuRef}>
+      <div className="panel-title">
         {renaming ? (
           <form
             onSubmit={(e) => {
@@ -136,12 +133,17 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
             />
           </form>
         ) : (
-          <button type="button" className="title-btn" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((v) => !v)}>
-            <span className="truncate">{current?.title ?? "Arcanus"}</span>
-            <Icon name="chevron" size={14} />
-          </button>
+          <>
+            <h2 className="panel-name truncate">{current?.title ?? "Arcanus"}</h2>
+            {/* Green while Arcanus can answer, grey while it is off, loading or offline; the words are its label. */}
+            <span className="status-dot" data-live={status.live || undefined} role="img" aria-label={status.text} title={status.text} />
+          </>
         )}
-        <p className="panel-status">{status}</p>
+      </div>
+      <div className="panel-menu" ref={menuRef}>
+        <button type="button" className="icon-btn" aria-label="Conversations" title="Conversations" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((v) => !v)}>
+          <Icon name="history" />
+        </button>
         {menuOpen ? (
           <div id={menuId} role="menu" className="menu" onKeyDown={(e) => e.key === "Escape" && setMenuOpen(false)}>
             <input className="field" value={query} placeholder="Search conversations" aria-label="Search conversations" autoFocus onChange={(e) => setQuery(e.target.value)} />
@@ -158,6 +160,33 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
             <button type="button" role="menuitem" className="menu-item" onClick={startNew}>
               New conversation
             </button>
+            {current ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRenameValue(current.title);
+                    setRenaming(true);
+                  }}
+                >
+                  Rename conversation
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-item danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    discard({ kind: "chat", id: current.id });
+                  }}
+                >
+                  Delete conversation
+                </button>
+              </>
+            ) : null}
             <button
               type="button"
               role="menuitem"
@@ -174,29 +203,6 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
       </div>
       <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startNew}>
         <Icon name="plus" />
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label="Rename conversation"
-        title="Rename"
-        disabled={!current}
-        onClick={() => {
-          setRenameValue(current?.title ?? "");
-          setRenaming(true);
-        }}
-      >
-        <Icon name="pencil" />
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label="Delete conversation"
-        title="Delete conversation"
-        disabled={!current}
-        onClick={() => current && discard({ kind: "chat", id: current.id })}
-      >
-        <Icon name="trash" />
       </button>
       <button
         type="button"

@@ -1,22 +1,22 @@
 "use client";
 
-import { FolderOpen, Info, MessageSquare, Power, Settings, Shapes, User, X } from "lucide-react";
+import { FolderOpen, Info, MessageSquare, Settings, Shapes, User, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } from "@/modules/account";
 import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
-import { power, setPower } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
 import { CLAUDE_MODELS, cloudSettings, hasGpu, modelSize, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { mind } from "@/modules/mind";
 import { voice } from "@/modules/voice";
+import { InstallButton } from "./Install";
 
 type DialogName = "about" | "settings" | "account";
 
 /**
  * The slim bar on top: the mark, the three pages (the chat, the Artifacts with the open files, the Operating System),
- * then Arcanus's power switch and the Account, About and Settings dialogs.
+ * then Install (on a phone), and the Account, About and Settings dialogs. Arcanus's power switch is on the sphere's own toolbar.
  */
 export function AppNav() {
   const [open, setOpen] = useState<DialogName | null>(null);
@@ -24,8 +24,6 @@ export function AppNav() {
   const shown = useStore(pane, (s) => (["chat", "artifacts", "os"] as Page[]).filter((p) => sectionOf(s, p)).join(" "));
   const isOpen = (page: Page) => shown.split(" ").includes(page);
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active"));
-  const on = useStore(power, (s) => s.on);
-  const changing = useStore(power, (s) => s.changing);
   return (
     <nav className="app-topbar" aria-label="Arcanus">
       <div className="app-nav-brand" title="Arcanus">
@@ -50,17 +48,7 @@ export function AppNav() {
         <FolderOpen size={18} aria-hidden />
       </button>
       <div className="app-nav-gap" />
-      <button
-        type="button"
-        className="app-nav-btn power-btn"
-        data-changing={changing || undefined}
-        aria-pressed={on}
-        aria-label={on ? "Turn Arcanus off" : "Turn Arcanus on"}
-        title={on ? "Turn Arcanus off" : "Turn Arcanus on"}
-        onClick={() => setPower(!on)}
-      >
-        <Power size={18} aria-hidden />
-      </button>
+      <InstallButton />
       <button type="button" className="app-nav-btn" aria-label="Account" title="Account" aria-expanded={open === "account"} aria-haspopup="dialog" onClick={() => setOpen("account")}>
         <User size={18} aria-hidden />
       </button>

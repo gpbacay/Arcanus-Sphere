@@ -355,20 +355,12 @@ body {
   container-type: inline-size;
 }
 @container (max-width: 360px) {
-  .panel-head .brand-logo {
-    display: none;
-  }
   .panel-head .panel-title {
     flex: 1 0 100%;
   }
-  .panel-head .panel-title + .icon-btn {
+  .panel-head .panel-title + * {
     margin-left: auto;
   }
-}
-.panel-head .title-btn .truncate {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
 }
 .panel-head .icon-btn {
   color: var(--on-surface-variant);
@@ -382,9 +374,6 @@ body {
   display: block;
   flex-shrink: 0;
   transition: filter 0.4s, opacity 0.4s;
-}
-.panel-head .brand-logo {
-  margin: 0 8px 0 0;
 }
 .brand-logo img {
   position: absolute;
@@ -404,29 +393,42 @@ body {
 
 .panel-title {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1 1 0%; /* no content size, so a long title never pushes the buttons onto a second row */
   min-width: 0;
 }
 
-.title-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 0 8px;
-  margin-left: -8px;
-  border-radius: var(--shape-sm);
+.panel-title > form {
+  flex: 1;
+}
+.panel-name {
+  margin: 0;
   font: var(--title-small);
   color: var(--on-surface);
 }
-.title-btn:hover {
-  background: var(--fill-1);
+/* The conversations button and its menu, which opens under it, toward the title. */
+.panel-menu {
+  position: relative;
+  display: flex;
+}
+.panel-menu > .menu {
+  left: auto;
+  right: -6px;
 }
 
-.panel-status {
-  margin: 0;
-  font: var(--body-small);
-  color: var(--on-surface-variant);
+/* Beside the title: green while Arcanus can answer, grey otherwise. What it is doing is the dot's label (hover it). */
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--shape-full);
+  background: var(--outline);
+  transition: background var(--t-short) var(--ease);
+}
+.status-dot[data-live] {
+  background: #4ade80;
 }
 
 .menu {
@@ -1008,8 +1010,8 @@ select.field option {
   margin: 0;
 }
 
-/* —— Composer: one --surface-container-high container with the 28px corner and 12px of padding. It has no outline until
-   it is focused, then a 2px primary one; its text area has no border of its own. —— */
+/* —— Composer: one --surface-container-high container with the 28px corner and 4px of padding. No outline, focused or not:
+   the caret shows where you type; its text area has no border of its own. —— */
 .composer {
   position: relative; /* the command and file lists anchor to it */
   display: flex;
@@ -1109,19 +1111,13 @@ select.field option {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 12px;
+  padding: 4px; /* 40px controls in 48px: as tall as the chat's header */
   border-radius: var(--shape-xl);
   background: var(--surface-container-high);
-  outline: 2px solid transparent;
-  outline-offset: 0;
-  transition: outline-color var(--t-short) var(--ease);
 }
 .composer-box[data-command] textarea {
   font-family: var(--font-mono);
   font-size: 13px;
-}
-.composer-box:focus-within {
-  outline-color: var(--primary);
 }
 
 .composer textarea {
@@ -1272,8 +1268,11 @@ select.field option {
 .app-nav-btn:active {
   background: var(--fill-2);
 }
-.app-nav-btn[aria-expanded="true"],
-.app-nav-btn.power-btn[aria-pressed="true"] {
+/* Install Arcanus: on a phone only (below). */
+.app-nav-btn.install-btn {
+  display: none;
+}
+.app-nav-btn[aria-expanded="true"] {
   color: var(--on-surface);
 }
 /* The Artifacts button (the Graph of Thought is there) shows a dot while Arcanus is thinking, so the bar shows a mind at work even when closed. */
@@ -1427,12 +1426,6 @@ select.field option {
 }
 .app-topbar-title {
   font: var(--title-small);
-}
-.power-btn[data-changing] svg {
-  animation: pulse 0.5s ease-in-out infinite;
-}
-.app-nav-btn.power-btn[aria-pressed="false"] {
-  color: var(--error);
 }
 .pop-menu .menu-item[aria-checked="true"] {
   background: var(--secondary-container);
@@ -1691,7 +1684,7 @@ select.field option {
 .info-pop:not(:popover-open) {
   display: none;
 }
-.info-pop ul {
+.info-pop :is(ul, ol) {
   margin: 6px 0 8px;
   padding-left: 16px;
 }
@@ -3821,11 +3814,6 @@ button.md-wiki:hover {
   .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > * {
     pointer-events: auto;
   }
-  /* The sphere's toolbar sits at the top centre of its page, about 50px high, right above the centred chat: the chat
-     starts below it. */
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
-    margin-top: 100px;
-  }
   .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .thread {
     pointer-events: none; /* its messages scroll it */
   }
@@ -3841,6 +3829,7 @@ button.md-wiki:hover {
     max-width: calc(var(--chat-w) - 16px);
   }
   .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .panel-head {
+    min-height: 48px; /* as tall as the composer under it */
     border: 1px solid var(--outline-variant);
     border-radius: var(--shape-lg);
     background: var(--surface-container);
@@ -4254,6 +4243,9 @@ button.md-wiki:hover {
   .app-nav-btn {
     width: 34px;
     height: 36px;
+  }
+  .app-nav-btn.install-btn {
+    display: grid;
   }
 
   /* A phone: View in AR goes under the scene, not beside it, where there is no room. The scene keeps the top. */
