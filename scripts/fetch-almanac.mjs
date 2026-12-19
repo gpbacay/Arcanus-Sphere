@@ -57,12 +57,15 @@ const SHORT = new Set(["US", "USA", "UK", "UAE", "DRC"]);
 
 // How a person types it: Wikidata lists "the U.S." and "the US of A"; the lookup reads "US" (initials joined, no "the").
 const typed = (a) => a.replace(/^the\s+/i, "").replace(/\b(?:[A-Z]\.\s?)+/g, (m) => `${m.replace(/[.\s]/g, "")} `).replace(/\s+/g, " ").trim();
+// What people call a country that Wikidata doesn't list: "how about America?" means the United States.
+const SAID = { "United States": ["America"], "United Kingdom": ["Britain"] };
 // "the States" alone would claim "the states of Chad" for the United States.
 const GENERIC = new Set(["States"]);
 
 const countries = rows.map((row) => {
   const name = row.cLabel.value;
   const aliases = [...new Set(many(row, "aliases").map(typed))].filter((a) => a !== name && !GENERIC.has(a) && (a.length >= 4 || SHORT.has(a)));
+  aliases.push(...(SAID[name] ?? []).filter((a) => !aliases.includes(a)));
   return {
     name,
     aliases,

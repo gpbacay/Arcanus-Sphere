@@ -3,6 +3,7 @@
 //   with the last subject put back in, so it routes like the question it continues.
 // - factsIn: what the user says about themself ("I live in Digos"), as notes kept in .arcanus/memory. Each has a key,
 //   so a newer fact on the same thing replaces the older one ("I moved to Davao") instead of piling up beside it.
+import { same, stem, words } from "./shelf.ts";
 
 /** What the last web search or place was about; forgotten once the talk moves on (brain.ts). */
 let subject: string | null = null;
@@ -24,6 +25,53 @@ export function withSubject(text: string, about: string | null): string | null {
   if (!about || text.trim().split(/\s+/).length > 10) return null;
   for (const [re, to] of SWAPS) if (re.test(text)) return text.replace(re, to(about.replace(/\$/g, "$$$$")));
   return null;
+}
+
+// A follow-up that names a new subject and leaves the rest out: "how about America?", "and Japan?", "what of France?".
+const ELLIPSIS = /^(?:(?:but|ok(?:ay)?|so|then|well)[,\s]+)?(?:(?:how|what) about|what of|and|same (?:for|with))\s+(.+?)[?.!\s]*$/i;
+/** A new subject that is no subject: Arcanus, a pronoun, or the start of a question of its own ("and why is that?"). */
+const NOT_SUBJECT = /^(?:you|yours?|yourself|it|that|this|those|these|them|him|her|me|us|now|then|so|yes|no|why|how|what|who|whom|when|where|which|is|are|was|were|do|does|did|can|could|will|would|should|another|more|again|one)\b/i;
+const SLOT = /\b(?:of|in|for|at|on|from|about|near)\s+/gi;
+const IS = /\b(?:is|are|was|were)\s+/gi;
+
+/**
+ * `text` read as the question it shortens, or null when it is not such a follow-up or `earlier` has no slot for the
+ * new subject. The new subject takes the place of the old one: what follows the last "of", "in", "for"…, else the last
+ * "is". "how about America?" after "who is the president of the Philippines?" is "who is the president of America?".
+ * No model runs: the rewrite is the conversational query reformulation a small model fails at (it answered "The
+ * United States, the USA" to that), done by pattern, so the question then routes and is answered as if asked whole.
+ * ponytail: patterns, not a parser. A follow-up phrased another way still reaches the model with its history.
+ */
+export function followUp(text: string, earlier: string): string | null {
+  const m = text.trim().match(ELLIPSIS);
+  const prev = earlier.trim().replace(/[?.!\s]+$/, "");
+  if (!m || !prev) return null;
+  const to = m[1].replace(/^(?:in|of|for|at|on|from)\s+/i, "").trim();
+  if (!to || to.split(/\s+/).length > 5 || NOT_SUBJECT.test(to)) return null;
+  const at = [...prev.matchAll(SLOT)].at(-1) ?? [...prev.matchAll(IS)].at(-1);
+  if (at?.index === undefined) return null;
+  return `${prev.slice(0, at.index + at[0].length)}${to}${/\?\s*$/.test(earlier) ? "?" : ""}`;
+}
+
+/** What the last of `asked` (the user's messages, oldest first) meant, each follow-up read against the one before:
+ *  "and Japan?" after "how about America?" after "who is the president of the Philippines?" asks about Japan's. */
+export const meantOf = (asked: string[]) => asked.reduce((prev, s) => followUp(s, prev) ?? s, "");
+
+/**
+ * The earlier turns worth reading for `question`, the rest forgotten: fewer tokens before the first word. The last
+ * exchange always stays (a follow-up leans on it). An older exchange (a question and its reply) stays only while it
+ * shares a telling word with the question, as SF-AMS (arXiv 2607.22562) keeps entity-consistent memory and filters
+ * the rest, and as "Forget to Improve" (arXiv 2606.25115) evicts what is worth less than the room it takes: on a
+ * small model, stale turns cost time and pull the reply off topic. A question with no telling word ("why?") keeps all.
+ */
+export function keepTurns<T extends { role: string; content: string }>(turns: T[], question: string): T[] {
+  const asked = words(question).map(stem);
+  if (!asked.length) return turns;
+  const groups: T[][] = [];
+  for (const t of turns) if (t.role === "user" || !groups.length) groups.push([t]);
+  else groups.at(-1)!.push(t);
+  const shares = (g: T[]) => words(g.map((t) => t.content).join(" ")).some((w) => asked.some((a) => same(stem(w), a)));
+  return groups.flatMap((g, i) => (i === groups.length - 1 || shares(g) ? g : []));
 }
 
 /** A follow-up worth searching again: a question, and not one about Arcanus ("what do you think of it"). */

@@ -41,6 +41,17 @@ export function Thread() {
   const busy = useBusy();
   const threadRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true); // follow the newest text unless you scrolled up to read
+  const hiding = useRef<number | undefined>(undefined);
+  // The scrollbar shows while the pointer moves or the wheel turns over the thread, and hides a moment after (CSS
+  // reads data-scrollbar). Set on the element, not in state, so a pointer move never re-renders the thread.
+  const reveal = () => {
+    const el = threadRef.current;
+    if (!el) return;
+    el.dataset.scrollbar = "";
+    clearTimeout(hiding.current);
+    hiding.current = window.setTimeout(() => delete el.dataset.scrollbar, 1200);
+  };
+  useEffect(() => () => clearTimeout(hiding.current), []);
 
   // Keep the bottom in view whenever the thread grows: a message, a streamed token, a thinking step opening.
   useEffect(() => {
@@ -85,6 +96,8 @@ export function Thread() {
       className="thread"
       role="log"
       aria-label="Conversation"
+      onPointerMove={reveal}
+      onWheel={reveal}
       onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;

@@ -1,7 +1,7 @@
 // Answering a message: brain decides, the language model writes, the voice speaks, each sentence as it is written.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { almanac, archive, asksForFact, coreOf, exchanges, factsIn, fresh, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
+import { almanac, archive, asksForFact, coreOf, exchanges, factsIn, followUp, fresh, keepTurns, meantOf, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
@@ -359,10 +359,12 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
   ]
     .filter(Boolean)
     .join("\n\n");
-  const history = talk
-    .slice(-HISTORY)
-    .map((t) => ({ ...t, content: t.content.length > HISTORY_CHARS ? `${t.content.slice(0, HISTORY_CHARS)}…` : t.content }));
-  const lines = seen.map(reportLine);
+  // The window's turns that share nothing with the question are forgotten (brain keepTurns): the model reads less
+  // before its first word, and an old topic can't pull the reply. Live voice keeps its window whole: its KV cache
+  // reads only the new turn, so there a dropped turn would cost time, not save it.
+  const recent = talk.slice(-HISTORY);
+  const history = keepTurns(recent, text).map((t) => ({ ...t, content: t.content.length > HISTORY_CHARS ? `${t.content.slice(0, HISTORY_CHARS)}…` : t.content }));
+  const lines = [...seen.map(reportLine), ...(history.length < recent.length ? [`Forgot ${recent.length - history.length} earlier turns about something else`] : [])];
   const step: ThoughtStep | null = lines.length
     ? { label: "Context", description: `${used.toLocaleString()} of ${BUDGET.toLocaleString()} characters`, results: lines }
     : null;
@@ -652,7 +654,12 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
         return;
       }
     }
-    const asked = call?.rest || user.text;
+    // A follow-up that names only a new subject ("how about America?") is read as the question it shortens, before
+    // anything routes it, so Hippocampus, the almanac, the web and the model all get the whole question (brain followUp).
+    const given = call?.rest || user.text;
+    const resolved = skill ? null : followUp(given, meantOf(conversed(prior).filter((m) => m.role === "user").map((m) => m.text)));
+    const asked = resolved ?? given;
+    const meant: Msg = resolved ? { ...user, text: resolved } : user;
     const ref = deskRef();
     // A question about a file or artifact already open is not a web search, even when the vote says web.
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
@@ -661,6 +668,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     let plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
       : await think(asked, { local, stale }).finally(() => clearTimeout(waiting));
+    if (resolved && plan.trace[0]) plan.trace[0] = { ...plan.trace[0], description: `${given} → read as: ${plan.trace[0].description}` };
     trace = plan.trace;
     if (!skill) {
       const [, decided, ...rest] = plan.trace;
@@ -690,7 +698,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // than 180 days, the web is asked as well, and the almanac's line is what's said when the web can't confirm anything.
     const factual = !skill && plan.route === "chat" && !plan.facts?.length && !local;
     const earlier = factual ? (prior.findLast((m) => m.role === "user" && m.text && !m.kind)?.text ?? "") : "";
-    const query = factual ? lookupQuery(user.text, earlier) : "";
+    const query = factual ? lookupQuery(meant.text, resolved ? "" : earlier) : "";
     const known = factual ? almanac(query) : null;
     const fromAlmanac = (k: Known): ThoughtStep => ({ label: "From my almanac", description: `${k.country} · Wikidata, ${k.asOf}`, kind: "read" });
     const sayKnown = (k: Known, steps: ThoughtStep[] = []) => {
@@ -703,7 +711,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       sayKnown(known);
       return;
     }
-    if (factual && asksForFact(user.text)) {
+    if (factual && asksForFact(meant.text)) {
       const passages = await recallPassages(query).catch(() => []);
       if (stale()) return;
       if (passages[0]) {
@@ -759,7 +767,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // An open question in live voice is the only time SmolLM2 is called, and only for a sentence or two, from a
     // context built so it reads almost nothing new (buildLive).
     const liveCall = spoken && !skill;
-    const built = liveCall ? await buildLive(prior, user, plan, decision) : await buildTurns(prior, user, plan, skill, decision);
+    const built = liveCall ? await buildLive(prior, meant, plan, decision) : await buildTurns(prior, meant, plan, skill, decision);
     if (stale()) return;
     if (built.step) trace = [...trace, built.step];
     const writer = writerLabel();

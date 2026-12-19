@@ -1,6 +1,32 @@
 // Run: node src/modules/brain/context.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { archive, asksAgain, coreOf, exchanges, factsIn, nextNote, withSubject } from "./context.ts";
+import { archive, asksAgain, coreOf, exchanges, factsIn, followUp, keepTurns, meantOf, nextNote, withSubject } from "./context.ts";
+import { almanac } from "./almanac.ts";
+
+// A follow-up that names only a new subject is read as the question it shortens.
+const ph = "who is the president of the philippines?";
+assert.equal(followUp("how about america?", ph), "who is the president of america?");
+assert.equal(followUp("And Japan", "what is the capital of France"), "what is the capital of Japan");
+assert.equal(followUp("what about in Davao?", "what's the weather in Manila today"), "what's the weather in Davao");
+assert.equal(followUp("how about Newton?", "how tall was Einstein?"), "how tall was Newton?");
+for (const not of ["how about you?", "and why is that?", "what about it", "and another one", "thanks"]) assert.equal(followUp(not, ph), null, not);
+assert.equal(followUp("how about america?", ""), null); // nothing before it
+assert.equal(followUp("how about cats?", "tell me a joke"), null); // no slot for the new subject
+assert.equal(meantOf([ph, "how about america?", "and japan?"]), "who is the president of japan?");
+assert.equal(almanac(followUp("how about america?", ph)!, undefined, "2026-12-19")?.country, "United States");
+
+// Stale turns are forgotten; the last exchange and the ones on topic stay.
+const talk = [
+  { role: "user", content: "who is the president of the philippines?" },
+  { role: "assistant", content: "Bongbong Marcos is the President of the Philippines." },
+  { role: "user", content: "write a haiku about rain" },
+  { role: "assistant", content: "Soft rain on the roof" },
+  { role: "user", content: "tell me a joke" },
+  { role: "assistant", content: "Why did the chicken cross the road?" },
+];
+assert.deepEqual(keepTurns(talk, "who is the president of america?"), [...talk.slice(0, 2), ...talk.slice(4)]);
+assert.deepEqual(keepTurns(talk, "why?"), talk); // nothing to judge by: all kept
+assert.deepEqual(keepTurns(talk.slice(1), "unrelated words entirely"), talk.slice(4)); // a window starting mid-exchange
 
 // A follow-up gets the last subject back in.
 assert.equal(withSubject("how far is it", "Kyoto"), "how far is Kyoto");

@@ -8,4 +8,4 @@ export { research, worldly, type Researched } from "./research";
 export { unbacked } from "./verify";
 export { searchIntent } from "./arc1";
 export type { Outcome } from "./skills";
-export { archive, coreOf, exchanges, factsIn, nextNote } from "./context";
+export { archive, coreOf, exchanges, factsIn, followUp, keepTurns, meantOf, nextNote } from "./context";

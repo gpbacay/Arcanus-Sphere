@@ -580,6 +580,17 @@ select.field option {
   border-top: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
   mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  scrollbar-color: transparent transparent; /* hidden until the pointer moves over it (Thread.tsx sets data-scrollbar) */
+  transition: scrollbar-color var(--t-short) var(--ease);
+}
+.thread[data-scrollbar] {
+  scrollbar-color: var(--outline-variant) transparent;
+}
+.thread::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+.thread[data-scrollbar]::-webkit-scrollbar-thumb {
+  background: var(--outline-variant);
 }
 /* A short conversation sits by the composer, not under the header. */
 .thread > :first-child {
