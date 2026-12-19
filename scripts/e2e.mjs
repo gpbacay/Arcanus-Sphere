@@ -478,7 +478,11 @@ try {
   if (await page(`!!document.querySelector('[aria-label="Close Artifacts"]')`)) await click('[aria-label="Close Artifacts"]');
   await until("the Artifacts pane closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"]')`));
 
-  // Written by the language model.
+  // Written by the language model. SmolLM2 answers until Qwen3 is ready, then Qwen3 takes over.
+  if (!smollm) {
+    await until("Qwen3 to take over from SmolLM2", () => page(`document.querySelector(".app-status")?.textContent.includes("Qwen3-0.6B · ready")`), 600);
+    log(`Qwen3 took over ${since()}`);
+  }
   const written = await ask("Why is the sky blue?");
   const speed = written.trace.match(/First word in [\d.]+ s[^·]*· \d+ tokens at [\d.]+ tok\/s/)?.[0];
   if (!written.reply.trim() || !speed) throw new Error(`The language model didn't write a reply: ${JSON.stringify(written)}`);

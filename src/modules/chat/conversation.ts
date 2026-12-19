@@ -6,7 +6,7 @@ import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
 import { listen } from "@/modules/listen";
-import { cloudOn, llm, modelSize, MODELS, writerLabel, type Turn } from "@/modules/llm";
+import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
@@ -784,7 +784,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       }
     }
     speaking?.();
-    const device = llm.state.state.device === "webgpu" ? "WebGPU" : "WebAssembly";
+    const device = result.local === "qwen" ? "WebGPU" : "WebAssembly";
     const written = own(result.text || shown.trim() || "…");
     // Cut off at the cap, or where it strayed from its notes: keep exactly what was spoken (a clause may have been
     // said past the last full stop).
@@ -793,7 +793,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const wrote = result.cached
       ? { label: "Recalled an earlier reply", description: "Same prompt as before, and SmolLM2 writes the same words for it, so it didn't run again" }
       : {
-          label: `${result.cloud ?? MODELS[modelSize()].label} wrote this`,
+          label: `${result.cloud ?? MODELS[result.local ?? llm.size()].label} wrote this`,
           description: result.cloud
             ? `First word in ${(result.firstMs / 1000).toFixed(1)} s · about ${result.tokens} tokens · in the cloud`
             : `First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}${result.fellBack ? ` · the cloud model couldn't (${result.fellBack.slice(0, 120)})` : ""}`,
@@ -860,7 +860,7 @@ async function answerCall(chatId: string, user: Msg, decision: string, stale: ()
       const text = answersCall(written.text);
       if (text) {
         settle(said, { content: "Answered my name", detail: drafts.length ? `${drafts.length + 1} drafts` : "first draft" });
-        return { text, said, trace: [...trace, { label: `${MODELS[modelSize()].label} wrote this`, description: `Sampled, so the words differ from call to call${drafts.length ? ` · ${drafts.length} drafts set aside` : ""}` }] };
+        return { text, said, trace: [...trace, { label: `${MODELS[written.local ?? llm.size()].label} wrote this`, description: `Sampled, so the words differ from call to call${drafts.length ? ` · ${drafts.length} drafts set aside` : ""}` }] };
       }
       drafts.push(written.text);
     }

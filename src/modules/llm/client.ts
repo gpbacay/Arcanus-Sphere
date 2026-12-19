@@ -3,12 +3,13 @@
 // The language model (SmolLM2 or Qwen3) runs in its own Web Worker (llm.worker.ts). This is the main-thread side: load state, streaming, stop,
 // and a cache of finished replies.
 import { Lru } from "@/shared/lru";
+import { afterGpu } from "@/shared/boot";
 import { Store, IDLE, startWorker, type Engine, type LoadState } from "@/shared/store";
 import { cloudOn, cloudSettings, cloudWrite } from "./cloud";
 
 export type Turn = { role: "system" | "user" | "assistant"; content: string };
 /** `prompted`: the prompt's length in tokens; `reused`: how many of them came from the last reply's KV cache. */
-export type Written = { text: string; tokens: number; firstMs: number; perSecond: number; prompted?: number; reused?: number; cached?: boolean; /** The cloud model that wrote it. */ cloud?: string; /** Why the cloud model didn't, so SmolLM2 did. */ fellBack?: string };
+export type Written = { text: string; /** The model on this device that wrote it. */ local?: ModelSize; tokens: number; firstMs: number; perSecond: number; prompted?: number; reused?: number; cached?: boolean; /** The cloud model that wrote it. */ cloud?: string; /** Why the cloud model didn't, so SmolLM2 did. */ fellBack?: string };
 type Pending = { onToken: (text: string) => void; resolve: (r: Written) => void; reject: (e: Error) => void };
 
 // The two sizes of SmolLM2. Scored by `npm run eval` on the same 26 messages: 135M passed 19 and 360M passed 24,
@@ -16,7 +17,8 @@ type Pending = { onToken: (text: string) => void; resolve: (r: Written) => void;
 // gets wrong. In the browser on the dev laptop (i5-1240P) 135M wrote about 5 tokens a second and 360M 1.3, and 360M
 // is twice the download. Qwen3-0.6B passed 26 of 27, and on the dev laptop's Intel iGPU (WebGPU) writes about as fast
 // as 135M (first word 1-5 s, 4-6 tok/s), so it is the default wherever there is WebGPU. Its cost: it boots in
-// 1.5-2 min against ~17 s, and a first visit downloads ~570 MB. Without WebGPU, 135M.
+// 1.5-2 min against ~17 s, and a first visit downloads ~570 MB. Without WebGPU, 135M. So that wait is never the user's,
+// 135M answers from ~17 s while Qwen3 gets ready behind it, and Qwen3 takes over between two replies (Llm.upgrade).
 export const MODELS = {
   small: { id: "HuggingFaceTB/SmolLM2-135M-Instruct", label: "SmolLM2-135M", detail: "135M Q4 · on the CPU (~180 MB)" },
   large: { id: "HuggingFaceTB/SmolLM2-360M-Instruct", label: "SmolLM2-360M", detail: "360M Q4 · on the CPU (~390 MB)" },
@@ -58,10 +60,17 @@ class Llm {
   // The worker writes one thing at a time: a reply asked for while the boot greeting is written waits for it.
   private turn: Promise<unknown> = Promise.resolve();
   private aborts = new Set<AbortController>();
+  private upgraded = false;
+  private upgrading = false;
 
-  start() {
-    // Its own worker, started with the sphere, not after it. The render loop never waits on this download.
-    this.worker ??= startWorker(this.state, () => new Worker(new URL("./llm.worker.ts", import.meta.url), { type: "module", name: MODELS[modelSize()].id }), (data) => {
+  /** The model writing replies now: the one chosen, except that SmolLM2-135M writes for Qwen3 until Qwen3 is ready. */
+  size(): ModelSize {
+    const chosen = modelSize();
+    return chosen === "qwen" && !this.upgraded ? "small" : chosen;
+  }
+
+  private spawn(size: ModelSize, state: Store<LoadState>) {
+    return startWorker(state, () => new Worker(new URL("./llm.worker.ts", import.meta.url), { type: "module", name: MODELS[size].id }), (data) => {
       const job = this.pending.get(data.id as number);
       if (!job) return;
       if (data.type === "token") job.onToken(data.text as string);
@@ -69,8 +78,37 @@ class Llm {
       else if (data.type === "error") job.reject(new Error(String(data.message)));
       if (data.type !== "token") this.pending.delete(data.id as number);
     });
-    this.worker.catch(() => (this.worker = null));
+  }
+
+  start() {
+    // Its own worker, started with the sphere, not after it. The render loop never waits on this download.
+    if (!this.worker) {
+      const worker = (this.worker = this.spawn(this.size(), this.state));
+      worker.catch(() => (this.worker = null));
+      if (this.size() !== modelSize()) worker.then(() => this.upgrade(), () => undefined);
+    }
     return this.worker;
+  }
+
+  /** Load Qwen3 in a worker of its own while SmolLM2 answers, then hand it the next reply. */
+  private upgrade() {
+    if (this.upgrading) return;
+    this.upgrading = true;
+    // Behind Moonshine and Smart Turn (afterGpu): the voice is ready first, and two GPU compiles at once kill the tab.
+    afterGpu(() => this.spawn("qwen", new Store<LoadState>(IDLE))).then(
+      (qwen) => {
+        // In the line of replies, so the one being written finishes on SmolLM2 and the next is Qwen3's.
+        this.turn = this.turn.then(() => {
+          const old = this.worker;
+          this.worker = Promise.resolve(qwen);
+          this.upgraded = true;
+          this.replies.clear(); // SmolLM2's words, not Qwen3's
+          void old?.then((w) => w.terminate(), () => undefined); // its memory back
+          this.state.set({ status: "ready", device: "webgpu" });
+        });
+      },
+      (err: unknown) => console.warn("Qwen3 didn't load; SmolLM2 keeps writing.", err),
+    );
   }
 
   /** Write a reply, streaming each piece to `onToken`. Rejects when the model can't load: callers degrade from there. */
@@ -105,16 +143,19 @@ class Llm {
       onToken(hit.text);
       return { ...hit, cached: true };
     }
-    const worker = await this.start();
+    await this.start();
     let id = 0;
-    const job = this.turn.then(
-      () =>
-        new Promise<Written>((resolve, reject) => {
-          id = ++this.seq;
-          this.pending.set(id, { onToken, resolve, reject });
-          worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix });
-        }),
-    );
+    const job = this.turn.then(async () => {
+      // Read here, in the line, not before it: Qwen3 may have taken over from SmolLM2 meanwhile.
+      const local = this.size();
+      const worker = await this.start();
+      const written = await new Promise<Written>((resolve, reject) => {
+        id = ++this.seq;
+        this.pending.set(id, { onToken, resolve, reject });
+        worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix });
+      });
+      return { ...written, local };
+    });
     this.turn = job.catch(() => undefined);
     const written = await job;
     // A stopped reply is cut short: keep only replies that ran to the end.
@@ -133,14 +174,14 @@ class Llm {
 export const llm = new Llm();
 
 /** The model that writes replies now: the cloud model chosen in Settings, or the one on this device. */
-export const writerLabel = () => (cloudOn() ? cloudSettings().model : MODELS[modelSize()].label);
+export const writerLabel = () => (cloudOn() ? cloudSettings().model : MODELS[llm.size()].label);
 
 export const llmEngine: Engine = {
   get name() {
-    return MODELS[modelSize()].label;
+    return MODELS[llm.size()].label;
   },
   get detail() {
-    return MODELS[modelSize()].detail;
+    return MODELS[llm.size()].detail + (llm.size() !== modelSize() ? ` · ${MODELS[modelSize()].label} takes over once its GPU is ready` : "");
   },
   state: llm.state,
   start: () => void llm.start().catch(() => undefined),

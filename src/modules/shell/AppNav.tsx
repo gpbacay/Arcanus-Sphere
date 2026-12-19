@@ -255,7 +255,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </label>
       <label className="model-row">
         <span className="setting-label">Language model</span>
-        <span className="setting-note">Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip, but takes a minute or two to start. SmolLM2 starts in seconds. Changing it reloads Arcanus.</span>
+        <span className="setting-note">Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip. It takes a minute or two to start, so SmolLM2-135M answers until it is ready. Changing it reloads Arcanus.</span>
         <select className="field" value={modelSize()} onChange={(event) => setModelSize(event.target.value as ModelSize)}>
           {hasGpu() ? <option value="qwen">{MODELS.qwen.label} · best answers, on the GPU · 570 MB</option> : null}
           <option value="small">{MODELS.small.label} · starts fastest · 180 MB</option>
