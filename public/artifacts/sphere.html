@@ -33,6 +33,8 @@
   .tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .tools .sep { width: 20px; height: 1px; margin: 4px 0; background: var(--outline-variant); }
   @media (pointer: coarse) { .tools button { width: 40px; height: 40px; } }
+  /* A short phone: a slimmer column, so it stays between the chat's header and its composer. */
+  @media (pointer: coarse) and (max-height: 720px) { .tools button { width: 34px; height: 34px; } .tools .sep { margin: 2px 0; } }
   /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
   .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;
     background: radial-gradient(circle, #fff1c9 0 3%, rgba(255, 154, 46, 0.55) 10%, rgba(255, 154, 46, 0.12) 42%, transparent 70%);

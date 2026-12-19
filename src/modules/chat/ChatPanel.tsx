@@ -78,7 +78,8 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
   const status = useStatus(mood);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [renaming, setRenaming] = useState(false);
+  // The conversation being renamed, in its own row of the menu.
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   const shown = chats.filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase()));
@@ -94,65 +95,80 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
 
   function pick(id: string) {
     select(id);
-    setRenaming(false);
     setMenuOpen(false);
   }
 
   function startNew() {
     newChat();
     releaseHeld();
-    setRenaming(false);
     setMenuOpen(false);
     document.getElementById(COMPOSER_ID)?.focus();
   }
 
   function commitRename() {
-    rename(renameValue);
-    setRenaming(false);
+    if (renaming) rename(renameValue, renaming);
+    setRenaming(null);
   }
 
   return (
     <header className="panel-head">
       <div className="panel-title">
-        {renaming ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              commitRename();
-            }}
-          >
-            <input
-              className="field"
-              value={renameValue}
-              maxLength={40}
-              aria-label="Conversation name"
-              autoFocus
-              onChange={(e) => setRenameValue(e.target.value)}
-              onBlur={commitRename}
-              onKeyDown={(e) => e.key === "Escape" && setRenaming(false)}
-            />
-          </form>
-        ) : (
-          <>
-            <h2 className="panel-name truncate">{current?.title ?? "Arcanus"}</h2>
-            {/* Green while Arcanus can answer, grey while it is off, loading or offline; the words are its label. */}
-            <span className="status-dot" data-live={status.live || undefined} role="img" aria-label={status.text} title={status.text} />
-          </>
-        )}
+        <h2 className="panel-name truncate">{current?.title ?? "Arcanus"}</h2>
+        {/* Green while Arcanus can answer, grey while it is off, loading or offline; the words are its label. */}
+        <span className="status-dot" data-live={status.live || undefined} role="img" aria-label={status.text} title={status.text} />
       </div>
       <div className="panel-menu" ref={menuRef}>
         <button type="button" className="icon-btn" aria-label="Conversations" title="Conversations" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((v) => !v)}>
           <Icon name="history" />
         </button>
         {menuOpen ? (
-          <div id={menuId} role="menu" className="menu" onKeyDown={(e) => e.key === "Escape" && setMenuOpen(false)}>
+          <div id={menuId} role="menu" className="menu" onKeyDown={(e) => e.key === "Escape" && !renaming && setMenuOpen(false)}>
             <input className="field" value={query} placeholder="Search conversations" aria-label="Search conversations" autoFocus onChange={(e) => setQuery(e.target.value)} />
             <div className="menu-list">
               {shown.map((chat) => (
-                <button key={chat.id} type="button" role="menuitem" className="menu-item" onClick={() => pick(chat.id)}>
-                  <span className="truncate">{chat.title}</span>
-                  {chat.id === current?.id ? <Icon name="check" size={14} /> : null}
-                </button>
+                // A row: the conversation, a check on the open one, then its rename and delete buttons.
+                <div key={chat.id} className="menu-row">
+                  {renaming === chat.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitRename();
+                      }}
+                    >
+                      <input
+                        className="field"
+                        value={renameValue}
+                        maxLength={40}
+                        aria-label="Conversation name"
+                        autoFocus
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onBlur={commitRename}
+                        onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
+                      />
+                    </form>
+                  ) : (
+                    <button type="button" role="menuitem" className="menu-item" onClick={() => pick(chat.id)}>
+                      <span className="truncate">{chat.title}</span>
+                      {chat.id === current?.id ? <Icon name="check" size={14} /> : null}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="icon-btn"
+                    aria-label={`Rename ${chat.title}`}
+                    title="Rename"
+                    onClick={() => {
+                      setRenameValue(chat.title);
+                      setRenaming(chat.id);
+                    }}
+                  >
+                    <Icon name="pencil" size={14} />
+                  </button>
+                  <button type="button" role="menuitem" className="icon-btn" data-danger aria-label={`Delete ${chat.title}`} title="Delete" onClick={() => discard({ kind: "chat", id: chat.id })}>
+                    <Icon name="trash" size={14} />
+                  </button>
+                </div>
               ))}
               {!shown.length ? <p className="menu-empty">No conversation matches.</p> : null}
             </div>
@@ -160,33 +176,6 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
             <button type="button" role="menuitem" className="menu-item" onClick={startNew}>
               New conversation
             </button>
-            {current ? (
-              <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setRenameValue(current.title);
-                    setRenaming(true);
-                  }}
-                >
-                  Rename conversation
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="menu-item danger"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    discard({ kind: "chat", id: current.id });
-                  }}
-                >
-                  Delete conversation
-                </button>
-              </>
-            ) : null}
             <button
               type="button"
               role="menuitem"

@@ -1,4 +1,4 @@
-// Answering a message: brain decides, the language model writes, the voice speaks, each sentence as it is written.
+// Answering a message: brain decides, the language model writes, the voice speaks it once it is written and checked.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
 import { almanac, archive, asksForFact, coreOf, exchanges, factsIn, followUp, fresh, keepTurns, meantOf, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
@@ -397,9 +397,6 @@ function reportLine(r: Report[number]) {
   return `${name.slice(0, 48)} · ${r.chars === r.of ? r.chars : r.chars ? `${r.chars} of ${r.of}, cut` : "left out"}`;
 }
 
-// Said when a spoken question takes a while to look up, so the silence doesn't sound like not having been heard.
-const WAIT_LINE = "One moment.";
-const WAIT_MS = 1500;
 const sayAll = (text: string) => takeSentences(`${text}\n`).sentences.forEach((s) => voice.say(s));
 const warmAll = (text: string) => takeSentences(`${text}\n`).sentences.forEach((s) => voice.warm(s));
 const lastRole = (messages: Msg[], role: Msg["role"]) => messages.findLastIndex((m) => m.role === role);
@@ -664,10 +661,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // A question about a file or artifact already open is not a web search, even when the vote says web.
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
     const local = !skill && (aboutAttached(asked) || aboutOpen(asked, ref.paths, ref.artifact));
-    const waiting = spoken && !skill ? setTimeout(() => !stale() && voice.say(WAIT_LINE), WAIT_MS) : undefined;
     let plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
-      : await think(asked, { local, stale }).finally(() => clearTimeout(waiting));
+      : await think(asked, { local, stale });
     if (resolved && plan.trace[0]) plan.trace[0] = { ...plan.trace[0], description: `${given} → read as: ${plan.trace[0].description}` };
     trace = plan.trace;
     if (!skill) {
@@ -723,7 +719,6 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
         return;
       }
       if (navigator.onLine && worldly(query)) {
-        if (spoken) voice.say(WAIT_LINE); // a search takes seconds: the silence shouldn't sound like not being heard
         show([...trace, { label: "Not in my books", description: "Searching the web, then checking it", status: "active" }]);
         const found = await research(query, decision);
         if (stale()) return;
@@ -789,12 +784,13 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // for two years before she left"): it is not said, and the reply ends there.
     let strayed = false;
     const strays = (line: string) => strict && said.length > 0 && (strayed || grounding(line, built.evidence).unsupported.length > 0);
-    let speaking: (() => void) | null = null;
     let titled = !title;
     let shown = "";
     let unspoken = "";
     let spoke = false;
-    const said: string[] = []; // every piece handed to the voice, in order
+    // Every piece the voice will say, in order. Nothing is said while Arcanus is still thinking: the reply is checked
+    // below (the sites, the name asked for, its notes) and may be replaced, so it is said once, after, never twice.
+    const said: string[] = [];
     let result;
     try {
       result = await llm.generate(
@@ -816,9 +812,8 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
               break;
             }
             said.push(line);
-            voice.say(line);
+            voice.warm(line); // written ahead, not played: it plays the moment the reply passes its checks
           }
-          if (sentences.length) speaking ??= voiced(generating);
           show([...trace, writing(where)], strayed ? said.join(" ") : own(shown));
         },
         { maxNewTokens: spoken ? VOICE_TOKENS : undefined }
@@ -844,11 +839,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       else {
         const line = titled ? own(unspoken) : polite(own(unspoken));
         said.push(line);
-        voice.say(line);
-        speaking ??= voiced(generating);
+        voice.warm(line);
       }
     }
-    speaking?.();
     const device = result.local === "qwen" ? "WebGPU" : "WebAssembly";
     const written = own(result.text || shown.trim() || "…");
     // Cut off at the cap, or where it strayed from its notes: keep exactly what was spoken (a clause may have been
@@ -864,6 +857,12 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
             : `First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}${result.fellBack ? ` · the cloud model couldn't (${result.fellBack.slice(0, 120)})` : ""}`,
         };
     const grounded = built.evidence.length ? grounding(text, built.evidence) : null;
+    // The reply as written, said now that it has passed every check.
+    const sayWritten = () => {
+      if (!said.length) return;
+      said.forEach((line) => voice.say(line));
+      voiced(generating)();
+    };
     // Grounded is not answered: "Arcanus" is in its notes, but it is not the name of its creator.
     const named = strict ? missedName(asked, text, built.evidence) : null;
     const weak = web ? unbacked(asked, text, web.said) : [];
@@ -876,18 +875,19 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       voiced(generating, "Speaking what the sources say instead")();
     } else if (web && !result.cached && text.trim()) {
       web.keep(text, web.evidence.map((e) => e.split(":")[0]));
+      sayWritten();
     } else if (named) {
       text = named;
       voice.cancel();
       say(text);
       voiced(generating, "Speaking the corrected reply")();
     } else if (grounded && grounded.score < 0.5) {
-      // The model's words were already being spoken: stop them and say the replacement, so the chat and the voice agree.
+      // Not backed by its notes: the replacement is said instead, so the chat and the voice agree.
       text = spokenLine(built.evidence[0]);
       voice.cancel();
       say(text);
       voiced(generating, "Speaking the corrected reply")();
-    }
+    } else sayWritten();
     settle(generating, { content: "Wrote the reply", detail: result.cached ? "an earlier reply, recalled" : wrote.description });
     const checked = grounded
       ? {
@@ -906,7 +906,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       ...(web ? [weak.length ? { label: "Not backed by the sites, so not said", description: `${weak.slice(0, 3).join(", ")} on fewer than two sites`, kind: "think" as const } : { label: "Backed by the sites", description: "Every name and number it wrote is on two or more of them", kind: "think" as const }] : []),
       ...(known && text === known.line ? [fromAlmanac(known)] : []),
       ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said", kind: "think" as const }] : []),
-      ...(voice.state.state.off ? [] : [{ label: "Paradee-8M spoke it", description: "Sentence by sentence, as it was written" }]),
+      ...(voice.state.state.off ? [] : [{ label: "Paradee-8M spoke it", description: "Once it was written and checked" }]),
     ]);
   } catch (err) {
     // Whatever broke, the reply ends here, so Arcanus is never left stuck thinking.
@@ -1262,8 +1262,7 @@ export function talk() {
   let carried = ""; // the first half, when its words arrived while you were already saying the rest
   let sent: string | null = null; // the last spoken message's id
   let tail = false; // the last thing heard is that message, or led straight on from it
-  const said = () => `${WAIT_LINE} ${live.state.reply?.text || lastAssistant()}`;
-  voice.warm(WAIT_LINE);
+  const said = () => live.state.reply?.text || lastAssistant();
   const interrupt = () => {
     cancelGreet();
     voice.cancel();

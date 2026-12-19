@@ -354,7 +354,7 @@ body {
   flex-wrap: wrap;
   container-type: inline-size;
 }
-@container (max-width: 360px) {
+@container (max-width: 300px) {
   .panel-head .panel-title {
     flex: 1 0 100%;
   }
@@ -400,9 +400,6 @@ body {
   min-width: 0;
 }
 
-.panel-title > form {
-  flex: 1;
-}
 .panel-name {
   margin: 0;
   font: var(--title-small);
@@ -443,6 +440,7 @@ body {
 .menu-list {
   max-height: 260px;
   margin-top: 4px;
+  overflow-x: hidden; /* a touch button's 48px hit area would scroll it sideways */
   overflow-y: auto;
 }
 
@@ -468,6 +466,22 @@ body {
   outline-offset: -2px;
 }
 .menu-item.danger {
+  color: var(--error);
+}
+/* A conversation's row: its name and check, then its rename and delete icon buttons on the same line. */
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.menu-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.menu-row .icon-btn {
+  color: var(--on-surface-variant);
+}
+.menu-row .icon-btn[data-danger]:hover {
   color: var(--error);
 }
 
@@ -4224,6 +4238,19 @@ button.md-wiki:hover {
   }
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .panel-head {
     border-radius: var(--shape-lg);
+  }
+  /* The sphere's toolbar runs down the right edge, between the header and the composer: the messages keep clear of it. */
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .thread {
+    padding-right: 68px;
+  }
+  /* The conversations menu spans the header, so it never runs off the screen's left edge. */
+  .panel-menu {
+    position: static;
+  }
+  .panel-menu > .menu {
+    left: 0;
+    right: 0;
+    width: auto;
   }
   .app-status,
   .app-topbar-title,

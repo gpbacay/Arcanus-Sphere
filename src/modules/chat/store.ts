@@ -188,8 +188,8 @@ export function newChat(title = "Untitled", role?: string) {
   return chat.id;
 }
 
-export function rename(title: string) {
-  write(chatStore.state.currentId, (chat) => ({ ...chat, title: title.trim().slice(0, 40) || "Untitled" }));
+export function rename(title: string, id = chatStore.state.currentId) {
+  write(id,(chat) => ({ ...chat, title: title.trim().slice(0, 40) || "Untitled" }));
 }
 
 export const setReplyTo = (replyTo: Msg | null) => chatStore.set({ replyTo });
