@@ -48,7 +48,8 @@ export function takeSentences(buffer: string, long = 80): { sentences: string[];
 
 /** The words to say from a note or a tool result: the first sentence, kept short enough to speak at once. */
 export function spokenLine(text: string) {
-  const sentence = text.split(/(?<=[.!?])\s/)[0]?.trim() ?? "";
+  // Not cut after an initial or a title: "Ferdinand Marcos, Jr. (b. 1957) is …" was quoted as "Ferdinand Marcos, Jr."
+  const sentence = text.split(/(?<=[.!?])(?<!\b(?:\p{L}|Jr|Sr|Mr|Mrs|Ms|Dr|St|Prof|Gen|Sen|vs|etc|No)\.)\s/u)[0]?.trim() ?? "";
   const line = (sentence || text).replace(/\s+/g, " ").trim();
   return line.length > 220 ? `${line.slice(0, 217)}…` : line;
 }

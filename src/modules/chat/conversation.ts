@@ -1,7 +1,7 @@
 // Answering a message: brain decides, the language model writes, the voice speaks, each sentence as it is written.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { archive, asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, worldly, teach, think, type Plan } from "@/modules/brain";
+import { archive, asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
@@ -74,6 +74,12 @@ type Report = ReturnType<typeof assemble>["report"];
 let lastContext: { report: Report; used: number; budget: number } | null = null;
 /** What a reply is written from: the model's turns, the evidence it should rest on (for the grounding check), and
  *  the Graph of Thought's aggregate thought, which the writing grows from. */
+/** What a web search found, as the language model reads it. With it, the model reads only that, the guardrails and
+ *  ARCANUS.md: open files and notes about something else made a fact question twice as long to read (~850 tokens
+ *  against ~400 for Qwen3, seconds before the first word) and gave the small model more to mix in. */
+const WEB_SOURCE = "Web search results";
+const forWeb = (plan: Plan) => <T extends { label: string }>(s: T) => plan.source !== WEB_SOURCE || s.label === GUARD || s.label === STANDING || s.label === WEB_SOURCE;
+
 type Built = { turns: Turn[]; step: ThoughtStep | null; evidence: string[]; context: string };
 
 /** The message as the model should read it: a skill's command name taken off. */
@@ -242,14 +248,15 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
   const recalled = recallNotes(user.text, notes);
   const talk = conversed(prior).map((m): Turn => ({ role: m.role, content: m.text }));
   const back = recallTurns(user.text, talk);
-  const own = plan.facts?.length && !plan.source ? plan.facts : [];
+  // Its own facts, or what a web search found (a tool's result is spoken as it is and never gets here).
+  const own = plan.facts ?? [];
   const ownBlock = own.length ? `${own.map((f) => `- ${f}`).join("\n")}\n\n${ONLY_ASKED}` : "";
   const { turns, report, used, budget } = liveTurns(
     talk,
     user.text,
     [
       { label: GUARD, text: guard, priority: 0 }, // with the message, not the system prompt, so the KV cache holds
-      { label: "Facts you may use", text: ownBlock, priority: 0 },
+      { label: plan.source ?? "Facts you may use", text: plan.source ? factsBlock(own, plan.source) : ownBlock, priority: 0 },
       ...desk.map((s) => ({ ...s, priority: 1 })),
       { label: CORE, text: coreOf(notes), priority: 1 },
       { label: RECALLED, text: back, priority: 2 },
@@ -257,7 +264,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
       { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 1 },
       // Last, so the spoken question is read right after the file.
       ...handed.map((s) => ({ ...s, text: `The question is about this file. Answer from it.\n\n${s.text}` })),
-    ],
+    ].filter(forWeb(plan)),
   );
   lastContext = { report, used, budget };
   const description = `${turns.length - 2} earlier turns · ${used.toLocaleString()} of ${budget.toLocaleString()} characters of notes`;
@@ -327,7 +334,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
       { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 3 },
       { label: "Linked notes", text: linked.map((n) => `[${n.path.split("/").pop()}]\n${n.text.trim()}`).join("\n\n"), priority: 4 },
       { label: `Where ${sitting} sits among the files`, text: sits, priority: 4 },
-    ],
+    ].filter(forWeb(plan)),
     BUDGET
   );
   // The file is not in `report`: it is sent with the question, so the budget cannot leave it out.
@@ -640,7 +647,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
     const local = !skill && (aboutAttached(asked) || aboutOpen(asked, ref.paths, ref.artifact));
     const waiting = spoken && !skill ? setTimeout(() => !stale() && voice.say(WAIT_LINE), WAIT_MS) : undefined;
-    const plan: Plan = skill
+    let plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
       : await think(asked, { local, stale }).finally(() => clearTimeout(waiting));
     trace = plan.trace;
@@ -661,6 +668,11 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // only make an answer up. So the web is searched, and its answer said only when independent sites agree on it
     // (brain research, verify). When they don't, I say I don't know and why. A question about you or me never leaves
     // this device (worldly), and offline SmolLM2 answers as before.
+    // When the language model can write now, it reads what the sites said and answers in its own words: a sentence
+    // picked from one site was often a headline or a list's title, and a date or a figure spread over two sites was
+    // never confirmed. What it writes is then held to the same rule (unbacked): its names and numbers must be on two
+    // sites, or the sites' own agreed sentence (or "I don't know") is said instead.
+    let web: Researched | null = null;
     if (!skill && plan.route === "chat" && !plan.facts?.length && asksForFact(user.text) && !local) {
       const earlier = prior.findLast((m) => m.role === "user" && m.text && !m.kind)?.text ?? "";
       const query = lookupQuery(user.text, earlier);
@@ -679,7 +691,12 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
         show([...trace, { label: "Not in my books", description: "Searching the web, then checking it", status: "active" }]);
         const found = await research(query, decision);
         if (stale()) return;
-        if (found) {
+        if (found?.evidence.length && (cloudOn() || llm.state.state.status === "ready")) {
+          web = found;
+          plan = { ...plan, facts: found.evidence, source: WEB_SOURCE };
+          trace = [...trace, { label: "Not in my books", description: query }, found.step];
+        } else if (found) {
+          if (found.answer) found.keep(found.answer);
           const said = thought("generate", found.known ? "Said what the sources agree on" : "Said I don't know", { parents: [found.kept], detail: "no language model" });
           say(found.line);
           voiced(said)();
@@ -690,7 +707,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     }
     // A tool or a web result is spoken as it is. SmolLM2 rewrites those into something else, so it is not called.
     // A note about Arcanus, including who made it, is written by SmolLM2.
-    if (!skill && plan.source && plan.facts?.length) {
+    if (!skill && plan.source && plan.facts?.length && !web) {
       const line = spokenLine(plan.facts[0]);
       const said = thought("generate", "Spoke the result as it is", { parents: [decision], detail: "not rewritten by the language model" });
       say(line);
@@ -801,7 +818,17 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const grounded = built.evidence.length ? grounding(text, built.evidence) : null;
     // Grounded is not answered: "Arcanus" is in its notes, but it is not the name of its creator.
     const named = strict ? missedName(asked, text, built.evidence) : null;
-    if (named) {
+    const weak = web ? unbacked(asked, text, web.said) : [];
+    if (web && (weak.length || (grounded && grounded.score < 0.5))) {
+      // Not what the sites say: their own agreed sentence, or that I don't know.
+      text = web.line;
+      if (web.answer) web.keep(web.answer);
+      voice.cancel();
+      say(text);
+      voiced(generating, "Speaking what the sources say instead")();
+    } else if (web && !result.cached && text.trim()) {
+      web.keep(text, web.evidence.map((e) => e.split(":")[0]));
+    } else if (named) {
       text = named;
       voice.cancel();
       say(text);
@@ -827,6 +854,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       wrote,
       ...(checked ? [checked] : []),
       ...(named ? [{ label: "Corrected: it missed the name you asked for", description: "Said from my notes instead" }] : []),
+      ...(web ? [weak.length ? { label: "Not backed by the sites, so not said", description: `${weak.slice(0, 3).join(", ")} on fewer than two sites` } : { label: "Backed by the sites", description: "Every name and number it wrote is on two or more of them" }] : []),
       ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said" }] : []),
       ...(voice.state.state.off ? [] : [{ label: "Paradee-8M spoke it", description: "Sentence by sentence, as it was written" }]),
     ]);

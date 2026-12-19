@@ -71,6 +71,12 @@ assert.equal(asksForFact("how are you today"), false);
 assert.equal(asksForFact("can you understand tagalog?"), false);
 assert.equal(asksForFact("do you speak french?"), false);
 assert.equal(asksForFact("are you online?"), false);
+// Asked politely, a fact question is still one, and its "you" and "me" don't keep it off the web.
+assert.equal(asksForFact("can you tell me who the president of the philippines is?"), true);
+assert.equal(asksForFact("do you know how tall mount everest is?"), true);
+assert.equal(asksForFact("how far is the moon?"), true);
+assert.equal(asksForFact("tell me a joke"), false);
+assert.equal(lookupQuery("Can you tell me who the president of the Philippines is, please?"), "who the president of the Philippines is?");
 assert.equal(lookupQuery("what's his famous quote?", "give me a quote of einstein"), "give me a quote of einstein what's his famous quote?");
 assert.equal(lookupQuery("what is the capital of france"), "what is the capital of france");
 

@@ -36,7 +36,7 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000). A browser's first visit loads about 760 MB of models (Qwen3 570 MB and SmolLM2 180 MB, or SmolLM2 alone without WebGPU; Paradee 9 MB). Qwen3 then takes a minute or two at every start to get the GPU ready, so SmolLM2-135M (ready in about 17 s) answers until it is, and Qwen3 takes over between two replies. Smart Turn's 32 MB and Moonshine's 51 MB load once SmolLM2 is ready, before Qwen3, so the first thing you say is not kept waiting; the browser caches them for later visits. The models run on multi-threaded WebAssembly: the app sends cross-origin isolation headers (`next.config.ts`) so ONNX Runtime can use several cores.
 
 ```bash
-npm run models              # optional, once: fetch the models into public/models (~850 MB, git-ignored; Python with onnx makes Qwen3 faster)
+npm run models              # optional, once: fetch the models into public/models (~1.4 GB, git-ignored; with Python and onnx, Qwen3 starts twice as fast in half the memory)
 npm run models -- --large   # the larger SmolLM2 too (~390 MB more)
 ```
 

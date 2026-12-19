@@ -37,19 +37,25 @@ export const same = (a: string, b: string) => (a.length < b.length ? b.startsWit
 // A fact question. Small talk, capability checks, and "write me a poem" are not: those still go to the language model.
 // No bare `?` catch-all: that sent every question to books→web and pulled random Wikipedia into the answer.
 // ponytail: a pattern, not a classifier. Add a phrase when a real fact slips through and gets invented.
-const LOOKUP = /\bquotes?\b|^(?:who|what|when|where|why|how many|how much)\b/i;
+const LOOKUP = /\bquotes?\b|^(?:who|whom|whose|what|when|where|which|why|how (?:many|much|tall|old|far|long|big|large|deep|high|fast|heavy|hot|cold|wide))\b/i;
 const CHATTER = /^(?:hi|hello|hey|thanks|thank you|ok|okay)\b|\b(joke|poem|story)\b|\bhow are you\b|\b(?:can|could|do|would|will|are) you\b/i;
 const DANGLING = /\b(he|she|his|her|hers|their|they|them|it|its|that|this)\b/i;
+// The polite way into a question: "can you tell me who …", "do you know when …". Without taking it off, its "you" made
+// "can you tell me who the president of the Philippines is?" small talk, so it was never looked up.
+const POLITE = /^(?:(?:hey|hi|ok|okay|so|um|uh)[,\s]+)?(?:(?:please|can you|could you|would you|will you)\s+)?(?:(?:please\s+)?(?:tell|show) me|do you (?:happen to )?know|i (?:want|would like|wanna) to know|i(?:'m| am) wondering|i wonder)[,\s]+/i;
+
+/** The question itself, without the polite words around it. */
+export const bareQuestion = (text: string) => text.trim().replace(POLITE, "").replace(/[,\s]+please\s*(?=[?.!]*$)/i, "").trim();
 
 export function asksForFact(text: string) {
-  const t = text.trim();
+  const t = bareQuestion(text);
   return LOOKUP.test(t) && !CHATTER.test(t);
 }
 
 /** The words to retrieve for `text`. A follow-up ("what's his famous quote?") keeps the previous question's topic. */
 export function lookupQuery(text: string, earlier = "") {
-  const q = text.replace(/\s+/g, " ").trim();
-  const prev = earlier.replace(/[?.!]+$/g, "").replace(/\s+/g, " ").trim();
+  const q = bareQuestion(text.replace(/\s+/g, " "));
+  const prev = bareQuestion(earlier).replace(/[?.!]+$/g, "").replace(/\s+/g, " ").trim();
   return prev && DANGLING.test(q) ? `${prev} ${q}` : q;
 }
 

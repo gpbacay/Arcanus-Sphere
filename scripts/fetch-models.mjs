@@ -40,13 +40,16 @@ for (const [name, revision, list] of wanted) {
       await pipeline(Readable.fromWeb(res.body), createWriteStream(`${path}.part`));
       renameSync(`${path}.part`, path);
       console.log(`[models] ${name}/${file} · ${(statSync(path).size / 1e6).toFixed(1)} MB`);
-      if (name === QWEN[0] && file.endsWith(".onnx") && spawnSync("python", [join(dirname(fileURLToPath(import.meta.url)), "last-logit.py"), path], { stdio: "inherit" }).status !== 0)
-        console.warn("[models] Qwen3 kept as downloaded: Python with onnx (pip install onnx) makes its first words come sooner.");
     } catch (err) {
       failed++;
       console.warn(`[models] ${name}/${file} failed: ${err instanceof Error ? err.message : err}`);
     }
   }
 }
+// Qwen3, made to score the last position only and copied with its weights apart (onnx-ext/: half the memory and the
+// boot time in the browser), by scripts/last-logit.py. Also for a model fetched before that copy existed.
+const qwen = join(dest, QWEN[0], "onnx", "model_q4f16.onnx");
+if (existsSync(qwen) && !existsSync(join(dest, QWEN[0], "onnx-ext", "model_q4f16.onnx")) && spawnSync("python", [join(dirname(fileURLToPath(import.meta.url)), "last-logit.py"), qwen], { stdio: "inherit" }).status !== 0)
+  console.warn("[models] Qwen3 kept as downloaded: Python with onnx (pip install onnx) makes it start faster, in half the memory, and write its first words sooner.");
 console.log(failed ? `[models] ${failed} files failed. Run it again to retry them.` : "[models] Everything is in public/models.");
 process.exit(failed ? 1 : 0);

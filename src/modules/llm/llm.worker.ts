@@ -35,10 +35,11 @@ function load() {
     if (onnx.wasm) onnx.wasm.wasmPaths = ORT_PATH;
     env.allowLocalModels = true;
     env.localModelPath = MODELS_PATH;
-    if (onnx.wasm) onnx.wasm.numThreads = Math.max(1, Math.min(4, cores - 2));
     const name = self.name || "HuggingFaceTB/SmolLM2-135M-Instruct";
     const gpu = name.includes("Qwen3");
-    const device = gpu ? "webgpu" : "wasm";
+    // On WebGPU the CPU threads sit idle: one, so SmolLM2 (writing meanwhile) and the voice keep the cores.
+    if (onnx.wasm) onnx.wasm.numThreads = gpu ? 1 : Math.max(1, Math.min(4, cores - 2));
+    const device = gpu ? ("webgpu" as const) : ("wasm" as const);
     if (gpu && !(await (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu?.requestAdapter()))
       throw new Error("No WebGPU here, which Qwen3 needs: choose SmolLM2 in Settings.");
     const files = new Map<string, { loaded: number; total: number }>();
@@ -53,11 +54,15 @@ function load() {
       post({ type: "progress", loaded, total });
     };
     const tokenizer = await AutoTokenizer.from_pretrained(name, { progress_callback });
-    const model = await AutoModelForCausalLM.from_pretrained(name, {
-      device,
-      dtype: gpu ? "q4f16" : "q4",
-      progress_callback,
-    });
+    const options = { device, dtype: gpu ? ("q4f16" as const) : ("q4" as const), progress_callback };
+    // Qwen3's weights in a file of their own (onnx-ext/, made by `npm run models`): the runtime sends them to the GPU
+    // without first copying all 570 MB into its WebAssembly memory, which never shrinks. Half the memory (1.3 GB, not
+    // 2.5) and half the load time. Hugging Face has no such copy: where it is missing, the single file loads as before.
+    // Tried first, not asked about first, so a copy already in the browser's cache loads even when this server can't
+    // be reached.
+    const model = gpu
+      ? await AutoModelForCausalLM.from_pretrained(name, { ...options, subfolder: "onnx-ext", use_external_data_format: true }).catch(() => AutoModelForCausalLM.from_pretrained(name, options))
+      : await AutoModelForCausalLM.from_pretrained(name, options);
     // Between two tokens, let messages in. The writing loop only ever awaits finished work, so without this a "stop" sat
     // unread until the reply was complete: an interrupted reply went on for up to 9 s in silence, and the next waited for it.
     const forward = model.forward.bind(model);

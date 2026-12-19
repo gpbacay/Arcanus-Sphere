@@ -24,10 +24,21 @@ export type Verdict = { answer: Candidate | null; candidates: Candidate[]; sites
 // ponytail: fixed threshold. Measure it on questions with known answers before raising it.
 const AGREE = 2; // sites that must say it, its own included
 
-const SENTENCE = /(?<=[.!?])\s+|\n+/;
+// Not after an initial or a title: "Ferdinand R. Marcos Jr. (b. 1957) is …" is one sentence.
+const SENTENCE = /(?<=[.!?])(?<!\b(?:\p{L}|Jr|Sr|Mr|Mrs|Ms|Dr|St|Prof|Gen|Sen|Rep|Gov|Pres|vs|etc|No)\.)\s+|\n+/u;
+// A sentence that states something ("Marcos is the 17th president"), not a headline ("Marcos to name new vice president").
+// Its verb comes early, as in a definition, not deep in a news paragraph.
+const states = (text: string) => (/^(?:\S+\s+){0,7}?(?:is|are|was|were|has|have|had|became|serves|served)\b/i.test(text) ? 1 : 0);
+// A question or a page title that asks one is never the answer: "Why is the Sky Blue (or Red)" was said as one.
+// Nor a page's pitch ("Discover how tall is Mount Everest") or a title ("Japan Population (2026) - Worldometer").
+const asks = (text: string) =>
+  /\?\s*$|^(?:who|what|when|where|why|how|which|discover|learn|find out|see|read|explore|click|check out|watch|browse)\b|\s\|\s|\s[-–—]\s\p{Lu}[\p{L}.]*\W*$/iu.test(text);
 const numbers = (text: string) => (text.match(/\d+(?:[.,:]\d+)*/g) ?? []).map((n) => n.replace(/,(?=\d{3}\b)/g, ""));
 // A capitalized word that isn't a filler word: a name ("Paris", "Armstrong").
 const names = (text: string) => words((text.match(/\b\p{Lu}\p{L}{2,}/gu) ?? []).join(" "));
+
+/** Marks a result's title in what a site said. */
+export const TITLE = "\u2063";
 
 export function siteOf(url: string) {
   try {
@@ -48,7 +59,8 @@ export function sourcesOf(results: Source[], brief = ""): Map<string, string> {
     const site = siteOf(url);
     if (text.trim()) said.set(site, `${said.get(site) ?? ""}\n${text.trim()}`);
   };
-  for (const r of results) add(r.url, [r.title, r.snippet].filter(Boolean).join(". "));
+  // A title on a line of its own, marked: it backs a claim, but is never said as the answer ("Moon Distance Calculator").
+  for (const r of results) add(r.url, [r.title && `${TITLE}${r.title}`, r.snippet].filter(Boolean).join("\n"));
   let current = "";
   for (const line of brief.split("\n")) {
     const url = line.match(/https?:\/\/[^\s)>\]]+/)?.[0];
@@ -80,14 +92,45 @@ function bestSentence(text: string, asked: string[]) {
   let best = "";
   let top = 0;
   for (const raw of text.split(SENTENCE)) {
+    if (raw.startsWith(TITLE)) continue;
     const s = raw.replace(/\s+/g, " ").trim();
-    if (s.length < 12 || s.length > 400) continue;
+    if (s.length < 12 || s.length > 400 || asks(s)) continue;
     const has = holder(s);
     const hit = asked.filter((a) => has({ term: stem(a), kind: "word", said: a })).length;
     if (hit > top) [best, top] = [s, hit];
   }
   return asked.length && top >= Math.min(2, asked.length) && top / asked.length >= 0.5 ? best : "";
 }
+
+// Words of address a reply may hold that no source will: they claim nothing.
+const ADDRESS = new Set(["sir", "ma'am", "madam", "arcanus"]);
+
+/**
+ * The numbers and names in `answer` that fewer than AGREE sites in `said` hold: what a model wrote from search results
+ * that the sources don't back, so it is not said. The same rule as verify(), put to the model's own claims instead of
+ * a sentence picked from one site. Its plain words are left to the grounding check.
+ */
+export function unbacked(question: string, answer: string, said: Map<string, string>): string[] {
+  const holders = [...said.values()].map((text) => {
+    const has = holder(text);
+    const nums = numbers(text).map(Number);
+    // A figure rounded the way people say it is the same figure: "384,000 km" from sites that say 384,400 (within 2%).
+    // Not a year: 1945 is not 1939.
+    return (c: Claim) => has(c) || (c.kind === "number" && !/^(?:1[0-9]|20)\d\d$/.test(c.term) && nums.some((n) => n >= 100 && Math.abs(n - +c.term) <= 0.02 * n));
+  });
+  const given = [...said.values()].map(dates);
+  const weak = claims(answer, words(question), numbers(question))
+    .filter((c) => c.kind !== "word" && !ADDRESS.has(c.said.toLowerCase()) && holders.filter((has) => has(c)).length < AGREE)
+    .map((c) => c.said);
+  // A date is one claim, not three: Qwen3-0.6B wrote "September 1, 1945" for the end of World War II from sites that
+  // say 1 September 1939 and 2 September 1945, and its day, month and year were each on two of them.
+  return [...weak, ...dates(answer).filter((d) => given.filter((g) => g.includes(d)).length < AGREE)];
+}
+
+const MONTH = "(january|february|march|april|may|june|july|august|september|october|november|december)";
+const DATE = new RegExp(String.raw`\b${MONTH}\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b|\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTH},?\s+(\d{4})\b`, "gi");
+/** The full dates in `text`, written one way: "2 September 1945" and "September 2, 1945" are both "september 2 1945". */
+export const dates = (text: string) => [...text.matchAll(DATE)].map((m) => (m[1] ? `${m[1]} ${+m[2]} ${m[3]}` : `${m[5]} ${+m[4]} ${m[6]}`).toLowerCase());
 
 /** Whether the sites in `said` give one answer to `question`, and which. */
 export function verify(question: string, said: Map<string, string>): Verdict {
@@ -120,7 +163,7 @@ export function verify(question: string, said: Map<string, string>): Verdict {
       .map((o) => ({ site: o.site, text: o.text }));
     return { text, site, anchor: anchor.said, backers, against };
   });
-  candidates.sort((a, b) => b.backers.length - b.against.length - (a.backers.length - a.against.length) || b.backers.length - a.backers.length);
+  candidates.sort((a, b) => b.backers.length - b.against.length - (a.backers.length - a.against.length) || states(b.text) - states(a.text) || b.backers.length - a.backers.length);
   const best = candidates[0];
   if (!best) return { answer: null, candidates, sites, why: sites.length ? "none of the results answered it" : "the search found nothing" };
   if (best.backers.length + 1 >= AGREE && best.backers.length + 1 > best.against.length) return { answer: best, candidates, sites, why: "" };

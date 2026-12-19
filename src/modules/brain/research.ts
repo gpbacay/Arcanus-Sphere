@@ -9,7 +9,7 @@ import { slug } from "@/modules/harness";
 import { settle, thought } from "@/modules/mind";
 import { search } from "@/modules/web";
 import { HOME, writeFile } from "@/modules/workspace";
-import { sourcesOf, verify } from "./verify";
+import { sourcesOf, TITLE, verify } from "./verify";
 
 export type Researched = {
   /** What to say: the confirmed answer and who says it, or that Arcanus doesn't know and why. */
@@ -18,7 +18,20 @@ export type Researched = {
   step: ThoughtStep;
   /** The thought the reply grows from. */
   kept: string;
+  /** What each site said, and the top ones as the language model reads them ("site: text"), so it can write the
+   *  answer itself; unbacked() then checks what it wrote against `said`. */
+  said: Map<string, string>;
+  evidence: string[];
+  /** The sentence the sites agree on, when they do: what is said when the language model can't write it. */
+  answer?: string;
+  /** Keep what was said as a book (.arcanus/knowledge), with the sites it came from, so it is known offline next time.
+   *  Called by the reply with its final words: keeping the picked sentence before kept a page title ("Japan Population
+   *  (2026) - Worldometer") as the answer to every later asking, whatever was said. */
+  keep(answer: string, sites?: string[]): void;
 };
+
+const EVIDENCE_SITES = 5;
+const EVIDENCE_CHARS = 320; // a site's snippet: five of them are ~400 tokens, read in a second or two
 
 /** A question about the world, not about the user, Arcanus or this conversation ("what is my name", "what did you
  *  say"): only those go to the web. The rest stay on this device, and the web couldn't answer them anyway. */
@@ -37,6 +50,12 @@ export async function research(question: string, parent: string | null): Promise
     return null;
   }
   const said = sourcesOf(found.results, found.brief);
+  const keep = (answer: string, sites: string[] = []) =>
+    void learn(question, answer, sites).then(
+      (path) => thought("learn", "Kept it in my books", { parents: [looking], detail: path }),
+      () => undefined, // no workspace yet: nothing is kept, and the reply goes on
+    );
+  const evidence = [...said].slice(0, EVIDENCE_SITES).map(([site, text]) => `${site}: ${text.replaceAll(TITLE, "").replace(/\s+/g, " ").replace(/\s+([.,;:!?])/g, "$1").trim().slice(0, EVIDENCE_CHARS)}`);
   settle(looking, { content: `Searched ${found.engine || "the web"}`, detail: `${said.size} sites`, results: [...said.keys()].slice(0, 6) });
   const verdict = verify(question, said);
   for (const c of verdict.candidates.slice(0, 4)) {
@@ -54,19 +73,22 @@ export async function research(question: string, parent: string | null): Promise
       line: `I don't know. I searched the web, but ${verdict.why}.`,
       known: false,
       kept,
+      said,
+      evidence,
+      keep,
       step: { label: "Checked the web: not confirmed", description: verdict.why, results: verdict.sites.slice(0, 4) },
     };
   }
   const sites = [best.site, ...best.backers];
   const kept = thought("keep_best", `Kept what ${sites.length} sites agree on`, { parents: [looking], detail: best.text, results: sites.slice(0, 4) });
-  void learn(question, best.text, sites).then(
-    (path) => thought("learn", "Kept it in my books", { parents: [kept], detail: path }),
-    () => undefined, // no workspace yet: nothing is kept, and the reply goes on
-  );
   return {
-    line: `${best.text} I checked: ${list(sites.slice(0, 3))} ${sites.length > 2 ? "all " : "both "}say so.`,
+    line: `${best.text.replace(/\s+([.,;:!?])/g, "$1")} I checked: ${list(sites.slice(0, 3))} ${sites.length > 2 ? "all " : "both "}say so.`,
     known: true,
     kept,
+    said,
+    evidence,
+    answer: best.text.replace(/\s+([.,;:!?])/g, "$1"),
+    keep: (answer, backers = sites) => keep(answer, backers),
     step: { label: `Checked the web: ${sites.length} sites agree`, description: `on "${best.anchor}"${best.against.length ? ` · ${best.against.length} disagreed` : ""}`, results: sites.slice(0, 4) },
   };
 }

@@ -25,7 +25,7 @@ export const ONLY_ASKED =
 /** What a well-mannered person calls the user, from their account: "Sir", "Ma'am", or nothing when unsaid. */
 export const titleFor = (gender?: string) => (gender === "male" ? "Sir" : gender === "female" ? "Ma'am" : "");
 
-const ABBREVIATION = /\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|No|e\.g|i\.e|[A-Z])$/;
+const ABBREVIATION = /\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|No|e\.g|i\.e|[A-Z])$|\(\p{Ll}$/u; // "(b. 1957)" too
 
 /**
  * A reply that addresses the user as a person would: the title once, at the end of its first sentence ("It's 3:42
