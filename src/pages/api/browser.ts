@@ -448,6 +448,25 @@ async function go(t: Tab, target: string, local: boolean) {
   return read(t);
 }
 
+/**
+ * Open `url` in a tab of its own, run `expression` on the page once it has loaded, and close the tab. For the web
+ * relay's search when DuckDuckGo blocks its plain fetch (app/api/web/route.ts): a search engine lets a real browser
+ * through. `expression` must return something JSON can carry.
+ * ponytail: one tab per call, made and closed. Keep one open if searches come back to back often.
+ */
+export async function inBrowser<T>(url: string, expression: string): Promise<T> {
+  const s = await session();
+  const id = `relay-${crypto.randomUUID()}`;
+  const t = await openTab(s, id);
+  try {
+    await go(t, url, false);
+    const { result } = (await t.page.send("Runtime.evaluate", { expression, returnByValue: true })) as { result: { value: T } };
+    return result.value;
+  } finally {
+    await retire(s, id);
+  }
+}
+
 async function step(t: Tab, delta: -1 | 1) {
   const { entries, currentIndex } = (await t.page.send("Page.getNavigationHistory")) as { entries: { id: number; url: string }[]; currentIndex: number };
   const to = entries[currentIndex + delta];

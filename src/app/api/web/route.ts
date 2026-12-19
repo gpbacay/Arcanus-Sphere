@@ -2,7 +2,8 @@
 // (CORS), so this fetches a page or a search for it and hands back text. It runs only when you browse, ask Arcanus
 // to look something up, or ask a fact your books don't hold (the question alone is sent); your chats never come here.
 //   GET /api/web?url=https://…  -> Page   (title + readable text with links)
-//   GET /api/web?q=…            -> { results, engine, brief? }   (free-search, else DuckDuckGo, else Wikipedia)
+//   GET /api/web?q=…            -> { results, engine, brief? }   (free-search, else DuckDuckGo, else DuckDuckGo or Bing in
+//                                   the live browser, else Wikipedia)
 // Opening a page in the machine's own browser is not here: that acts on the computer, so it is /api/device's, which
 // only this machine can call. This route also serves a phone on the same network (the AR page), so it can only be
 // kept to Arcanus's own page: a request must carry the x-arcanus header, which another site in someone's browser
@@ -14,6 +15,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { readBrief, readDuckDuckGo, readHtml, readWikipedia, type Page, type Result } from "@/shared/html";
 import { privateAddress } from "@/shared/loopback";
+import { inBrowser } from "@/pages/api/browser";
 import { freeSearch } from "./free-search";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +68,24 @@ async function body(res: Response) {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
+/** Bing's results as its page holds them. textContent, not innerText: a tab nobody looks at isn't laid out, and its
+ *  innerText was empty. */
+const BING = `[...document.querySelectorAll("#b_results > li.b_algo")].map((li) => { const text = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim(); return { title: text(li.querySelector("h2")), url: li.querySelector("h2 a")?.href ?? "", snippet: text(li.querySelector(".b_caption p, p")) }; })`;
+
+/** Bing's links go through bing.com/ck/a, with the address inside as "a1" and base64url: the address itself. */
+function readBing(results: Result[] | null | undefined): Result[] {
+  return (results ?? []).flatMap((r) => {
+    let url = r.url;
+    try {
+      const inner = new URL(url).hostname.endsWith("bing.com") ? new URL(url).searchParams.get("u") : null;
+      if (inner?.startsWith("a1")) url = Buffer.from(inner.slice(2), "base64url").toString("utf8");
+    } catch {
+      return [];
+    }
+    return /^https?:\/\//.test(url) && r.title ? [{ ...r, url }] : [];
+  });
+}
+
 async function search(q: string): Promise<{ results: Result[]; engine: string; brief?: string }> {
   try {
     const brief = (await freeSearch().research(q)).slice(0, 3500);
@@ -74,12 +94,25 @@ async function search(q: string): Promise<{ results: Result[]; engine: string; b
   } catch {
     /* uvx missing, or the engines blocked this process: DuckDuckGo below */
   }
+  const duck = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`;
   try {
-    const { res } = await get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`);
+    const { res } = await get(duck);
     const results = readDuckDuckGo(await body(res));
     if (results.length) return { results, engine: "DuckDuckGo" };
   } catch {
-    /* DuckDuckGo sometimes answers bots with a challenge page: Wikipedia below */
+    /* DuckDuckGo sometimes answers bots with a challenge page: the live browser below */
+  }
+  // The same search in Arcanus's live browser (a real, headless Chromium on this computer). Before this only Wikipedia
+  // answered when DuckDuckGo blocked the fetch: one site, which can never confirm an answer (brain/verify.ts), so every
+  // fact came back "I don't know". DuckDuckGo may let the browser through; when it has flagged this address it shows
+  // the browser its picture check too (seen 2026-12-19), so Bing is asked there next.
+  try {
+    const results = readDuckDuckGo(await inBrowser<string>(duck, "document.documentElement.outerHTML"));
+    if (results.length) return { results, engine: "DuckDuckGo (live browser)" };
+    const bing = readBing(await inBrowser<Result[]>(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en`, BING));
+    if (bing.length) return { results: bing, engine: "Bing (live browser)" };
+  } catch {
+    /* no Chromium-based browser here: Wikipedia below */
   }
   const { res } = await get(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=8&srsearch=${encodeURIComponent(q)}`, "application/json");
   return { results: readWikipedia(JSON.parse(await body(res))), engine: "Wikipedia" };
