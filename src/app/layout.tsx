@@ -34,6 +34,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#1b2023",
   viewportFit: "cover",
+  interactiveWidget: "resizes-content", // the keyboard shrinks the page, so the composer stays above it
 };
 
 export default function RootLayout({

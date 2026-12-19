@@ -21,9 +21,8 @@
  * FIRST VIEWPORT: the workbench: a bar on top, the chat as the left pane, the sphere (an artifact) and the other
  *   artifacts and open files as tabs in the center, files / version control / git graph / agents on the right, a slim
  *   status bar at the foot.
- * The names below are Material 3's. The old instrument-glass names (--accent, --line, --glass, ...) are kept further
- *   down as aliases of them so a surface that hasn't been restyled yet still draws; Part C of KNOWLEDGE_AND_M3_PLAN.md
- *   deletes each alias once nothing reads it.
+ * The names are Material 3's, and only Material 3's: the old instrument-glass names (--accent, --line, --glass, ...) are
+ *   gone. A sealed artifact made before the change still reads them: src/modules/artifacts/seal.ts hands them in.
  */
 
 :root {
@@ -108,30 +107,7 @@
   --fill-2: color-mix(in srgb, var(--on-surface) 12%, transparent);
   --fill-3: color-mix(in srgb, var(--on-surface) 16%, transparent);
 
-  /* Old names, kept as aliases of the tokens above until nothing reads them (removed in Task C7). */
-  --bg-root: var(--surface-container-lowest);
-  --pane-bg: var(--surface);
-  --glass: var(--surface-container);
-  --glass-solid: var(--surface-container-high);
-  --glass-sheen: none;
-  --glass-blur: none;
-  --glass-shadow: none;
-  --accent-glow: none;
-  --tick: transparent;
-  --line: var(--outline-variant);
-  --line-strong: var(--outline);
-  --text: var(--on-surface);
-  --text-muted: var(--on-surface-variant);
-  --text-faint: var(--outline);
-  --accent: var(--primary);
-  --accent-hot: var(--on-primary-container);
-  --accent-ink: var(--on-primary);
-  --accent-soft: color-mix(in srgb, var(--primary) 12%, transparent);
-  --danger: var(--error);
-  --danger-soft: color-mix(in srgb, var(--error) 14%, transparent);
-  --r: var(--shape-md);
-  --r-sm: var(--shape-sm);
-
+  /* The shadcn sidebar's names (src/shared/ui/sidebar.tsx), as Material 3 roles. */
   --sidebar: var(--surface-container-high);
   --sidebar-foreground: var(--on-surface);
   --sidebar-primary: var(--primary);
@@ -219,7 +195,7 @@ body {
 .app-topbar,
 .side-pane {
   border: 1px solid var(--outline-variant);
-  border-radius: 0;
+  border-radius: 0; /* docked panes meet the window's edge square (rule 4) */
   background: var(--surface);
   color: var(--on-surface);
 }
@@ -427,7 +403,7 @@ body {
 
 .panel-title {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0%; /* no content size, so a long title never pushes the buttons onto a second row */
   min-width: 0;
 }
 
@@ -876,12 +852,6 @@ select.field option {
 .msg:focus-within .msg-actions {
   opacity: 1;
 }
-@media (hover: none) {
-  .msg-actions {
-    opacity: 1;
-  }
-}
-
 .caret {
   display: inline-block;
   width: 6px;
@@ -2238,13 +2208,6 @@ select.field option {
 .grip[aria-orientation="vertical"]:is(:hover, :focus-visible, :active) {
   background: linear-gradient(var(--primary), var(--primary)) center / 2px 100% no-repeat;
 }
-@media (hover: none) {
-  .grip[aria-orientation="horizontal"],
-  .term-grip {
-    top: -12px;
-    height: 24px; /* a finger needs more than 4px; the line it draws stays 2px */
-  }
-}
 .scm-sync,
 .scm-account,
 .scm-remote {
@@ -2360,7 +2323,7 @@ select.field option {
   flex: none;
   width: 18px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   text-align: center;
   color: var(--think);
@@ -2523,12 +2486,6 @@ select.field option {
   background: color-mix(in srgb, var(--on-primary) var(--state-hover), var(--primary));
   color: var(--on-primary);
 }
-@media (hover: none) {
-  .pane-actions .icon-btn {
-    width: 34px;
-    height: 34px; /* a finger-sized target on touch screens */
-  }
-}
 .btn-primary {
   margin-left: auto;
 }
@@ -2622,7 +2579,7 @@ select.field option {
 }
 .app-dialog .device-details {
   border: 0;
-  border-radius: 0;
+  border-radius: 0; /* a plain list inside the dialog: the dialog's own corner frames it */
 }
 .app-dialog .device-details li {
   padding: 2px 0;
@@ -2873,17 +2830,14 @@ select.field option {
   flex: 1;
 }
 .ar-experiences .pane-sub {
+  font: var(--label-small);
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .ar-experiences .icon-btn[data-danger] {
   width: auto;
-  padding: 0 8px;
+  padding: 0 12px;
   color: var(--error);
-  font-size: 11px;
-  font-weight: 600;
+  font: var(--label-medium);
 }
 .pane-body .ar-create,
 .pane-body .ar-rename {
@@ -2922,18 +2876,19 @@ select.field option {
 .ar-share p {
   margin: 0;
   color: var(--on-surface-variant);
-  font-size: 12.5px;
+  font: var(--body-small);
 }
 .ar-link .ar-warn {
   color: var(--think);
-  font-size: 11.5px;
+  font: var(--body-small);
 }
+/* A QR code must be dark on white to scan: its white is the one thing here that is not a token. */
 .ar-qr,
 .ar-marker {
-  padding: 6px;
+  padding: 8px;
   border-radius: var(--shape-sm);
   background: #fff;
-  box-shadow: 0 0 0 1px var(--outline), 0 0 30px -8px rgba(111, 224, 255, 0.45);
+  box-shadow: 0 0 0 1px var(--outline-variant);
 }
 .ar-marker {
   width: 160px;
@@ -2949,14 +2904,14 @@ select.field option {
 .ar-create p {
   margin: 0;
   color: var(--on-surface-variant);
-  font-size: 12.5px;
+  font: var(--body-small);
 }
 .ar-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   color: var(--on-surface-variant);
-  font-size: 11.5px;
+  font: var(--label-medium);
 }
 .ar-field .field {
   max-width: none;
@@ -2970,34 +2925,37 @@ select.field option {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 12px;
   border: 1px solid var(--outline-variant);
-  background: var(--fill-1);
+  border-radius: var(--shape-md);
   color: var(--on-surface);
   text-align: left;
+  transition: background var(--t-short) var(--ease);
 }
 .ar-type svg {
   flex: none;
   margin-top: 2px;
-  color: var(--primary);
+  color: var(--on-surface-variant);
 }
 .ar-type strong {
   display: block;
-  font-size: 12.5px;
-  font-weight: 600;
+  font: var(--label-large);
 }
 .ar-type small {
   display: block;
   color: var(--on-surface-variant);
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-.ar-type[aria-pressed="true"] {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  font: var(--body-small);
 }
 .ar-type:hover {
-  background: var(--fill-2);
+  background: var(--fill-1);
+}
+.ar-type[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.ar-type[aria-pressed="true"] :is(svg, small) {
+  color: inherit;
 }
 .ar-file {
   display: flex;
@@ -3015,96 +2973,9 @@ select.field option {
   }
 }
 
-/* —— Phone: one page at a time under the top bar —— */
-@media (max-width: 767px) {
-  :root {
-    --gap: 8px;
-  }
-
-  .signin-pane .field,
-  .account-form .field {
-    font-size: 16px; /* stops iOS from zooming the page when the field is focused */
-  }
-  /* Tabs, fields and buttons a thumb can hit: see (hover: none) below. */
-
-  .panel-head {
-    flex-shrink: 0;
-    flex-wrap: nowrap;
-    min-height: 48px;
-    padding-left: 10px;
-    overflow: visible;
-  }
-  /* One page at a time: the others stay open underneath, so closing the Operating System leaves the editor. */
-  .side-pane[data-at]:not([data-front]),
-  .panel[data-at]:not([data-front]) {
-    visibility: hidden;
-  }
-  .composer textarea {
-    font-size: 16px; /* stops iOS from zooming the page when the field is focused */
-  }
-  .msg[data-role="user"] {
-    max-width: 90%;
-  }
-}
-
-/* Touch: the standard density. Buttons and icon buttons are 40px with a 48px hit area, fields, rows and tabs 48px. */
-@media (hover: none) {
-  .btn,
-  .btn-primary {
-    height: 40px;
-    padding: 0 24px;
-  }
-  .btn-primary ~ .btn,
-  .btn:has(~ .btn-primary) {
-    padding: 0 16px;
-  }
-  .icon-btn,
-  .app-nav-btn {
-    position: relative;
-    width: 40px;
-    height: 40px;
-  }
-  .icon-btn::before,
-  .app-nav-btn::before {
-    content: "";
-    position: absolute;
-    inset: -4px;
-  }
-  .field {
-    height: 48px;
-  }
-  textarea.field {
-    height: auto;
-  }
-  .send {
-    position: relative;
-  }
-  .send::before {
-    content: "";
-    position: absolute;
-    inset: -4px;
-  }
-  .msg-actions .icon-btn {
-    width: 40px;
-    height: 40px;
-  }
-  .menu-item,
-  .commands button {
-    min-height: 48px;
-  }
-  .art-head,
-  .dock-head,
-  .os-head {
-    min-height: 48px;
-  }
-  .art-tab,
-  .dock-tab,
-  .os-view {
-    min-height: 48px;
-  }
-}
-
-/* —— AR page —— */
+/* —— AR page ——
+   The camera is behind everything here, so nothing on this page is translucent: its controls and bubbles are opaque
+   Material 3 surfaces (a translucent one would be text over a live picture), and its only black is the camera's own. */
 .ar {
   position: fixed;
   inset: 0;
@@ -3122,11 +2993,11 @@ select.field option {
 .arc-status,
 .arc-btn,
 .arc-input {
-  border: 1px solid var(--outline);
-  background: var(--glass);
+  background: var(--surface-container-high);
   color: var(--on-surface);
 }
 
+/* Floating over the camera: a pill with --elevation-2. */
 .ar-back {
   position: absolute;
   top: max(var(--gap), env(safe-area-inset-top));
@@ -3134,11 +3005,11 @@ select.field option {
   z-index: 3;
   display: inline-flex;
   align-items: center;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: var(--shape-sm);
-  font-size: 12.5px;
-  font-weight: 600;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--shape-full);
+  box-shadow: var(--elevation-2);
+  font: var(--label-large);
 }
 .ar-card {
   position: absolute;
@@ -3150,30 +3021,25 @@ select.field option {
   justify-content: center;
   gap: 12px;
   padding: 24px;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(111, 224, 255, 0.08), transparent 55%),
-    rgba(4, 6, 10, 0.9);
+  background: var(--surface);
   text-align: center;
 }
 .ar-card h1 {
-  max-width: 300px;
+  max-width: 320px;
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font: var(--title-large);
   text-wrap: balance;
 }
 .ar-card p {
-  max-width: 300px;
+  max-width: 320px;
   margin: 0;
   color: var(--on-surface-variant);
-  font-size: 13px;
+  font: var(--body-medium);
 }
 .ar-card .btn {
-  height: 44px;
-  margin: 4px 0 0;
-  padding: 0 28px;
-  font-size: 14px;
+  height: 40px;
+  margin: 12px 0 0;
+  padding: 0 24px;
 }
 .ar-hint {
   position: absolute;
@@ -3183,9 +3049,10 @@ select.field option {
   width: max-content;
   max-width: calc(100% - 24px);
   margin: 0;
-  padding: 6px 12px;
-  border-radius: var(--shape-sm);
-  font-size: 12px;
+  padding: 8px 16px;
+  border-radius: var(--shape-md);
+  box-shadow: var(--elevation-2);
+  font: var(--body-small);
   text-align: center;
   transform: translateX(-50%);
   pointer-events: none;
@@ -3233,25 +3100,18 @@ select.field option {
 .arc-log .msg {
   max-width: 88%;
 }
-.arc-log .msg-bubble {
-  font-size: 14.5px;
-}
-.arc-log .msg[data-role="assistant"] .msg-bubble {
-  font-size: 14.5px;
-  background: rgba(2, 6, 12, 0.66);
-}
 .arc-thinking {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   max-width: 100%;
   margin: 0;
-  padding: 5px 10px;
+  padding: 6px 16px;
   overflow: hidden;
-  border: 1px solid rgba(255, 191, 94, 0.3);
-  background: rgba(2, 6, 12, 0.66);
+  border-radius: var(--shape-full);
+  background: var(--surface-container-high);
   color: var(--on-surface-variant);
-  font-size: 12.5px;
+  font: var(--label-medium);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -3271,12 +3131,11 @@ select.field option {
   gap: 8px;
   max-width: min(520px, 100%);
   margin: 0;
-  padding: 5px 10px;
-  border-radius: var(--shape-sm);
+  padding: 6px 16px;
+  border-radius: var(--shape-md);
   color: var(--on-surface-variant);
-  font-size: 12.5px;
-  line-height: 1.35;
-  animation: arc-in 0.3s var(--ease);
+  font: var(--body-small);
+  animation: arc-in var(--t-long) var(--ease);
 }
 .arc-status i {
   background: var(--outline);
@@ -3333,41 +3192,42 @@ select.field option {
   place-items: center;
   flex: none;
   cursor: pointer;
-  transition: opacity 0.2s, border-color 0.2s, color 0.2s;
+  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
 }
+/* A 48px circle, tonal; the pressed one is --primary-container, the send button is filled. */
 .arc-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: var(--shape-md);
+  width: 48px;
+  height: 48px;
+  border-radius: var(--shape-full);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .arc-btn[aria-pressed="true"] {
-  border-color: rgba(111, 224, 255, 0.6);
+  background: var(--primary-container);
   color: var(--on-primary-container);
 }
 .arc-btn[data-primary]:not(:disabled) {
-  border-color: rgba(111, 224, 255, 0.7);
-  background: rgba(111, 224, 255, 0.18);
-  color: var(--on-primary-container);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 .arc-btn:disabled,
 .arc-mic:disabled {
-  opacity: 0.35;
+  opacity: var(--disabled);
   cursor: default;
 }
+/* The microphone, the one main action: a 64px filled circle. No glow. */
 .arc-mic {
   width: 64px;
   height: 64px;
   margin: 0 4px;
-  border: 1px solid rgba(111, 224, 255, 0.7);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(111, 224, 255, 0.28), rgba(111, 224, 255, 0.1) 70%);
-  color: var(--on-primary-container);
-  box-shadow: 0 0 0 4px rgba(111, 224, 255, 0.08), 0 0 26px rgba(111, 224, 255, 0.35);
+  border-radius: var(--shape-full);
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: var(--elevation-2);
 }
 .arc-mic[data-recording] {
-  border-color: var(--error);
-  background: color-mix(in srgb, var(--error) 14%, transparent);
-  color: var(--error);
+  background: var(--error-container);
+  color: var(--on-error-container);
   box-shadow: 0 0 0 0 var(--error);
   animation: arc-ring 1.4s ease-out infinite;
 }
@@ -3379,24 +3239,29 @@ select.field option {
 .arc-input {
   flex: 1;
   min-width: 0;
-  height: 46px;
-  padding: 0 14px;
-  border-radius: var(--shape-md);
-  font: inherit;
+  height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--shape-full);
+  font: var(--body-medium);
   font-size: 16px; /* 16px or iOS zooms the page when the field is focused */
   outline: none;
+}
+.arc-input::placeholder {
+  color: var(--on-surface-variant);
+}
+.arc-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
 }
 @media (max-width: 380px) {
   .arc-dock {
     gap: 6px;
   }
   .arc-btn {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
-}
-.arc-input:focus {
-  border-color: rgba(111, 224, 255, 0.6);
 }
 
 /* A [[link]] to a note: in a previewed file it opens the note; in the chat it is only its name. */
@@ -3822,7 +3687,7 @@ button.md-wiki:hover {
   min-height: 0;
   margin: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 0; /* docked panes meet the window's edge square (rule 4) */
   background: var(--surface);
   transform: none;
   animation: none;
@@ -3865,7 +3730,7 @@ button.md-wiki:hover {
   padding: 4px 8px 4px 16px;
   border: 0;
   border-bottom: 1px solid var(--outline-variant);
-  border-radius: 0;
+  border-radius: 0; /* docked: the header is the pane's own top edge */
   background: var(--surface-container);
 }
 .panel > .thread,
@@ -4017,6 +3882,15 @@ button.md-wiki:hover {
     display: none;
   }
 }
+/* A pane near its minimum width: slimmer view tabs so the last control is not cut. */
+@container (max-width: 300px) {
+  .os-head {
+    gap: 0;
+  }
+  .os-view {
+    width: 32px;
+  }
+}
 .os-files > :is(.agents, .scm) {
   flex: 1;
 }
@@ -4163,9 +4037,99 @@ button.md-wiki:hover {
   animation: pulse 0.7s ease-in-out infinite;
 }
 
-/* A phone: one column, the page in front fills it (the others wait, hidden), the top bar scrolls sideways if it must,
-   and no status bar. Moving and expanding sections mean nothing here. */
+/* A file artifact fills the center; View in AR opens as a column beside the AR Engine, the scene narrowing for it. */
+.art-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.art-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.ar-drawer {
+  position: relative;
+  display: flex;
+  flex: 0 0 min(380px, 50%);
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--outline-variant);
+  background: var(--surface);
+}
+.ar-drawer > .pane-head {
+  padding-right: 44px; /* room for the close button */
+}
+.ar-drawer-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.cloud-form {
+  margin-top: 14px;
+}
+.cloud-form .row {
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* ——————————————————————————————————————————————————————————————————————————————————————————————————————————————
+   Phone and touch, in one place, last, so what they override is already drawn.
+   (max-width: 767px) is the size: one page at a time under the top bar, the sheets rise from the bottom.
+   (hover: none) is the finger: the standard density, 40px controls with a 48px hit area, and rows, tabs and fields of 48px.
+   —————————————————————————————————————————————————————————————————————————————————————————————————————————————— */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* —— Phone: one page at a time under the top bar —— */
 @media (max-width: 767px) {
+  :root {
+    --gap: 8px;
+  }
+
+  .signin-pane .field,
+  .account-form .field {
+    font-size: 16px; /* stops iOS from zooming the page when the field is focused */
+  }
+  /* Tabs, fields and buttons a thumb can hit: see (hover: none) below. */
+
+  .panel-head {
+    flex-shrink: 0;
+    min-height: 48px;
+    padding-left: 10px;
+    overflow: visible;
+  }
+  /* One page at a time: the others stay open underneath, so closing the Operating System leaves the editor. */
+  .side-pane[data-at]:not([data-front]),
+  .panel[data-at]:not([data-front]) {
+    visibility: hidden;
+  }
+  .composer textarea {
+    font-size: 16px; /* stops iOS from zooming the page when the field is focused */
+  }
+  .msg[data-role="user"] {
+    max-width: 90%;
+  }
+
+  /* A dialog is a bottom sheet: it rises from the foot of the screen, --shape-xl on its top corners, and keeps clear of the home bar. */
+  .app-dialog[open] {
+    width: 100%;
+    max-width: 100%;
+    max-height: min(90dvh, 760px);
+    margin: auto 0 0;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    border-radius: var(--shape-xl) var(--shape-xl) 0 0;
+    animation: sheet-in var(--t-long) var(--ease);
+  }
+
+  /* A phone: one column, the page in front fills it (the others wait, hidden), the top bar scrolls sideways if it must,
+     and no status bar. Moving and expanding sections mean nothing here. */
   :root {
     --top-h: 44px;
   }
@@ -4218,6 +4182,9 @@ button.md-wiki:hover {
     border: 1px solid var(--outline-variant);
     background: var(--surface-container);
   }
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .panel-head {
+    border-radius: var(--shape-lg);
+  }
   .app-status,
   .app-topbar-title,
   .pane-move,
@@ -4237,47 +4204,15 @@ button.md-wiki:hover {
     width: 34px;
     height: 36px;
   }
-}
 
-/* A file artifact fills the center; View in AR opens as a column beside the AR Engine, the scene narrowing for it. */
-.art-split {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.art-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.ar-drawer {
-  position: relative;
-  display: flex;
-  flex: 0 0 min(380px, 50%);
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  border-left: 1px solid var(--outline);
-  background: var(--surface);
-}
-.ar-drawer > .pane-head {
-  padding-right: 44px; /* room for the close button */
-}
-.ar-drawer-close {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-}
-/* A phone: View in AR goes under the scene, not beside it, where there is no room. The scene keeps the top. */
-@media (max-width: 767px) {
+  /* A phone: View in AR goes under the scene, not beside it, where there is no room. The scene keeps the top. */
   .art-split {
     flex-direction: column;
   }
   .ar-drawer {
     flex: 0 1 auto;
     max-height: 58%;
-    border-top: 1px solid var(--outline);
+    border-top: 1px solid var(--outline-variant);
     border-left: 0;
   }
   .art-main:has(+ .ar-drawer) {
@@ -4285,11 +4220,109 @@ button.md-wiki:hover {
   }
 }
 
-.cloud-form {
-  margin-top: 14px;
-}
-.cloud-form .row {
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
+/* —— Touch: the standard density. Buttons and icon buttons are 40px with a 48px hit area, fields, rows and tabs 48px. —— */
+@media (hover: none) {
+  .btn,
+  .btn-primary {
+    height: 40px;
+    padding: 0 24px;
+  }
+  .btn-primary ~ .btn,
+  .btn:has(~ .btn-primary) {
+    padding: 0 16px;
+  }
+  .icon-btn,
+  .app-nav-btn {
+    position: relative;
+    width: 40px;
+    height: 40px;
+  }
+  .icon-btn::before,
+  .app-nav-btn::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+  .field {
+    height: 48px;
+  }
+  textarea.field {
+    height: auto;
+  }
+  .send {
+    position: relative;
+  }
+  .send::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+  .msg-actions .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .menu-item,
+  .commands button {
+    min-height: 48px;
+  }
+  .art-head,
+  .dock-head,
+  .os-head {
+    min-height: 48px;
+  }
+  .art-tab,
+  .dock-tab,
+  .os-view {
+    min-height: 48px;
+  }
+
+  /* Rows of the Operating System and the lists in it: 48px. */
+  .tree-row,
+  .scm-graph button {
+    height: 48px;
+  }
+  .entries li > button:first-child,
+  .agents-list li,
+  .agents-chat,
+  .term-list li,
+  .graph-search li {
+    min-height: 48px;
+  }
+  .os-menu > button {
+    min-height: 40px;
+  }
+  .tab {
+    min-height: 48px;
+  }
+  .tree-more,
+  .os-nav > .icon-btn,
+  .term-list .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .tab .icon-btn,
+  .os-status .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .graph-search input {
+    height: 48px;
+  }
+
+  /* Message actions are always shown, where there is no hover. */
+  .msg-actions {
+    opacity: 1;
+  }
+
+  /* A finger needs more than 4px to grab a bar; the line it draws stays 2px. */
+  .grip[aria-orientation="horizontal"],
+  .term-grip {
+    top: -12px;
+    height: 24px;
+  }
+
+  .pane-actions .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
 }

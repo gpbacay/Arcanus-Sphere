@@ -377,6 +377,25 @@ try {
     log(`shots: touch emulated: ${await page(`matchMedia("(hover: none)").matches + " · actions opacity " + getComputedStyle([...document.querySelectorAll(".msg-actions")].at(-1)).opacity + " · icon button " + (document.querySelector(".panel-head .icon-btn")?.getBoundingClientRect().width)`)}`);
     await shoot("phone.png");
     log(`shots: sideways scroll on the phone: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
+    // The phone's two other faces: a dialog as a bottom sheet, and the Operating System page (touch sizes).
+    await step("the Settings sheet on the phone", async () => {
+      await click('[aria-label="Settings"]');
+      await until("the Settings dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
+      await sleep(600);
+      await shoot("phone-settings.png");
+      await click('.app-dialog [aria-label="Close"]');
+      await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
+    });
+    await step("the Operating System on the phone", async () => {
+      await click('.app-nav-btn[aria-label="Operating System"]');
+      await sleep(900);
+      await shoot("phone-os.png");
+      log(`shots: sideways scroll on the phone's Operating System: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
+      for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
+        await click('.app-nav-btn[aria-label="Chat"]');
+        await sleep(800);
+      }
+    });
     // A seeded long step, on the phone: a 300-letter label and description, and 4,000 characters in a card, must stay one
     // line and six lines until opened. Only the page is changed (React isn't told), and nothing after this runs.
     await page(`(() => {
