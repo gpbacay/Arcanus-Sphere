@@ -300,9 +300,21 @@ export const SKILLS: Skill[] = [
   },
   {
     ...route("connection"),
-    run() {
-      const online = navigator.onLine;
-      return { step: { label: online ? "Online" : "Offline", description: "This device's connection, from the browser, right now" }, facts: [connectionNote(online)] };
+    // Not what the browser assumes (navigator.onLine is only "a network is plugged in"): it reaches the internet now,
+    // and says how it went, in words fixed here rather than the language model's.
+    async run() {
+      if (!navigator.onLine) return { step: { label: "Offline", description: "This device has no network" }, reply: connectionNote(false) };
+      const t0 = performance.now();
+      const why = await fetch("https://en.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*", { cache: "no-store", signal: AbortSignal.timeout(6000) }).then(
+        (res) => (res.ok ? "" : `it answered ${res.status}`),
+        (err) => (err instanceof DOMException && err.name === "TimeoutError" ? "it took over 6 seconds" : "it couldn't be reached"),
+      );
+      const ms = Math.round(performance.now() - t0);
+      if (why) return { step: { label: "No internet", description: `Tried wikipedia.org: ${why}` }, reply: `This device says it's on a network, but I couldn't reach the internet just now: ${why}. Until it answers, I can't search the web. Everything else, I still do here.` };
+      return {
+        step: { label: "Online", description: `Reached wikipedia.org in ${ms} ms, just now`, results: ["checked live"] },
+        reply: `Yes. I just checked: I reached the internet from this device in ${ms} ms. So I can search the web, read pages and check what sites say against each other. My thinking, voice and memory stay on this device.`,
+      };
     },
   },
   {

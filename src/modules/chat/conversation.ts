@@ -13,7 +13,7 @@ import { go, SEARCH } from "@/modules/web";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, shownAt } from "@/shared/pane";
-import { power, setPower } from "@/shared/power";
+import { markBooted, power, setPower } from "@/shared/power";
 import { stageShown, whenShown } from "@/shared/stage";
 import { Store, bootInTurn, engineSettled, errorText, useStore, type Engine } from "@/shared/store";
 import { timed } from "@/shared/thought";
@@ -451,8 +451,11 @@ function watchBoot(chatId: string, id: string) {
   };
   const update = () => {
     settleLoads();
-    if (settled()) save();
-    else booting.set({ id, steps: engineSteps() });
+    // Booted all the way: from now on this device resumes Arcanus when it is opened (shared/power).
+    if (settled()) {
+      save();
+      markBooted();
+    } else booting.set({ id, steps: engineSteps() });
   };
   const offs = engines.map((engine) => engine.state.subscribe(update));
   unwatch = save;

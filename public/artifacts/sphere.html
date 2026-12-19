@@ -3,8 +3,9 @@
   it in your space (AR). It is an artifact like the others, so this page is Arcanus's own to read, edit and run: change a
   colour, a speed or the grid, save, and the orb is the new one. It runs sealed, so it is told everything through the
   bridge (src/modules/artifacts/bridge.ts lists it all):
-    arcanus.on("orb", ({ state, on, boost, cap, level, hear }) => …)
+    arcanus.on("orb", ({ state, on, awake, boost, cap, level, hear }) => …)
         state  "idle" | "thinking" | "speaking"      on     Arcanus's power switch (it plays the boot-up and shutdown)
+        awake  opened again on a device it booted on: the orb starts lit, without the boot-up
         boost  0..1, how busy while it thinks         level  0..1, the voice's loudness while it speaks
         cap    the frames a second the models leave it while one works, 0 for no limit. Drawing more slows the reply.
     await arcanus.modules("three", [paths])   three.js (build/three.module.min.js) and its addons (examples/jsm/…)
@@ -70,7 +71,7 @@
 </div>
 <script type="module">
   // What Arcanus tells the sphere. Listened for first: the first message comes as the page loads.
-  let body = { state: "idle", on: true, boost: 0, cap: 0, level: 0, hear: 0 };
+  let body = { state: "idle", on: true, awake: false, boost: 0, cap: 0, level: 0, hear: 0 };
   const fallback = document.getElementById("fallback");
   const tools = document.getElementById("tools");
   const phone = matchMedia("(max-width: 767px)");
@@ -365,7 +366,7 @@
     }
   };
   /** The file stores the shells, rings, and core. These shaders and the mover loop are what make it Arcanus. */
-  async function loadOrb(bytes, { level: levelIn = () => 0, boost: boostIn = () => 0, listen: listenIn = () => 0, hear: hearIn = () => 0, think: thinkIn = () => 0, on = () => true } = {}) {
+  async function loadOrb(bytes, { level: levelIn = () => 0, boost: boostIn = () => 0, listen: listenIn = () => 0, hear: hearIn = () => 0, think: thinkIn = () => 0, on = () => true, awake = false } = {}) {
     const gltf = await new GLTFLoader().parseAsync(bytes, "");
     // Shared uniforms: every material reads the same objects, so one write per frame drives them all.
     const shared = {
@@ -411,7 +412,9 @@
     let think = 0;
     let flick = 1; // lightbulb: held for a few tens of ms, then re-rolled
     let nextFlick = 0;
-    let power = 0; // 0 is dark, 1 is fully on; it moves toward the switch at BOOT / SHUT speed
+    // 0 is dark, 1 is fully on; it moves toward the switch at BOOT / SHUT speed. Opened again on a device it booted on
+    // (`awake`), it is already on: no boot.
+    let power = awake && on() ? 1 : 0;
     const coreTwitch = twitch();
     const movers = [];
     const coreGlow = { value: 1 };
@@ -747,6 +750,7 @@
     hear: () => (body.state === "listening" ? body.hear ?? 0 : 0),
     think: () => (body.state === "thinking" ? 1 : 0),
     on: () => body.on,
+    awake: Boolean(body.awake),
   });
   rig.add(orb.root);
   fallback.hidden = true;

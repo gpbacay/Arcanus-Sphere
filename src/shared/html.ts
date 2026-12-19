@@ -26,26 +26,40 @@ export const strip = (html: string) => decode(html.replace(/<[^>]*>/g, " ")).rep
 const DROP = /<(script|style|noscript|svg|nav|footer|header|aside|form|iframe|template|button|select)\b[\s\S]*?<\/\1\s*>/gi;
 const BLOCK = /<\/?(p|div|section|article|main|br|tr|table|blockquote|pre|ul|ol|dl|dd|dt|figure|figcaption|hr)\b[^>]*>/gi;
 
-/** A page as readable text with its links inline, capped at `max` characters. */
+// A tag read whole, its quoted attributes included. `<[^>]*>` ended a tag at the first ">" inside an attribute, and
+// Wikipedia's infoboxes carry JSON with ">" in theirs (data-mw): the rest of it showed in the reader as code.
+const TAG = /<(\/?)([a-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+/** Every tag down to its name and its href, the only attribute read here. */
+const bare = (html: string) =>
+  html.replace(TAG, (_, close: string, name: string, attrs: string) => {
+    const href = attrs.match(/\bhref\s*=\s*("[^"]*"|'[^']*')/i)?.[1];
+    return `<${close}${name}${href ? ` href=${href}` : ""}>`;
+  });
+
+/** A page as readable text with its links inline, capped at `max` characters. Code (<pre>) comes back fenced with ```,
+ *  its lines as they were; a heading as "#" to "######" by its level. */
 export function readHtml(html: string, url: string, max = 60_000): Page {
   const title = strip(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "") || url;
   let body = html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html;
   // The article itself, when the page marks it, without the site's menus around it.
   body = body.match(/<(main|article)\b[\s\S]*<\/\1>/i)?.[0] ?? body;
-  body = body
-    .replace(/<!--[\s\S]*?-->/g, " ")
+  const code: string[] = [];
+  body = bare(body.replace(/<!--[\s\S]*?-->/g, " "))
     .replace(DROP, " ")
+    // Kept aside so the lines below don't lose its indentation, and put back fenced.
+    .replace(/<pre>([\s\S]*?)<\/pre>/gi, (_, inner: string) => `\n\u0000${code.push(decode(inner.replace(/<br>/gi, "\n").replace(/<[^>]*>/g, "")).replace(/^\n+|\s+$/g, "")) - 1}\u0000\n`)
     .replace(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, inner: string) => {
       const label = strip(inner).replace(/[[\]]/g, "");
       try {
         const target = new URL(decode(href), url);
+        if (/^#cite_note|[?&]action=edit\b/.test(target.hash + target.search)) return " "; // a footnote mark or an "edit" link
         if (label && /^https?:$/.test(target.protocol)) return ` [${label}](${target.href.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20")}) `;
       } catch {
         /* a broken href is just its words */
       }
       return ` ${label} `;
     })
-    .replace(/<h[1-6]\b[^>]*>/gi, "\n# ")
+    .replace(/<h([1-6])\b[^>]*>/gi, (_, n: string) => `\n${"#".repeat(Number(n))} `)
     .replace(/<\/h[1-6]>/gi, "\n")
     .replace(/<li\b[^>]*>/gi, "\n- ")
     .replace(BLOCK, "\n")
@@ -53,7 +67,8 @@ export function readHtml(html: string, url: string, max = 60_000): Page {
   const lines = decode(body)
     .split("\n")
     .map((line) => line.replace(/[ \t ]+/g, " ").trim())
-    .filter((line) => line && line !== "-" && line !== "#");
+    .filter((line) => line && !/^(?:-|#{1,6})$/.test(line))
+    .map((line) => line.replace(/^\u0000(\d+)\u0000$/, (_, i: string) => `\`\`\`\n${code[Number(i)]}\n\`\`\``));
   return { url, title, text: lines.join("\n").slice(0, max) };
 }
 

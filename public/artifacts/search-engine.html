@@ -514,12 +514,79 @@
     margin: 0 0 12px;
     font: var(--title-large);
   }
+  article h2 {
+    margin: 24px 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--outline-variant);
+    font: var(--title-large);
+  }
   article h3 {
     margin: 16px 0 4px;
     font: var(--title-medium);
   }
+  article h4 {
+    margin: 12px 0 4px;
+    font: var(--title-small);
+  }
   article p {
     margin: 0 0 8px;
+  }
+  article .numbered {
+    text-indent: 0;
+  }
+  article .numbered::before {
+    content: none;
+  }
+  article .numbered span {
+    color: var(--on-surface-variant);
+  }
+  article code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--surface-container-highest);
+    font: 0.9em var(--font-mono);
+  }
+  article pre {
+    margin: 0 0 12px;
+    padding: 12px;
+    overflow-x: auto;
+    border-radius: var(--shape-sm);
+    background: var(--surface-container-highest);
+  }
+  article pre code {
+    padding: 0;
+    background: none;
+    font: 12px/18px var(--font-mono);
+    white-space: pre;
+  }
+  article blockquote {
+    margin: 0 0 8px;
+    padding-left: 12px;
+    border-left: 2px solid var(--outline-variant);
+    color: var(--on-surface-variant);
+  }
+  article hr {
+    margin: 16px 0;
+    border: 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+  article .table {
+    margin: 0 0 12px;
+    overflow-x: auto;
+  }
+  article table {
+    border-collapse: collapse;
+    font: var(--body-small);
+  }
+  article th,
+  article td {
+    padding: 6px 10px;
+    border: 1px solid var(--outline-variant);
+    text-align: left;
+    vertical-align: top;
+  }
+  article th {
+    background: var(--surface-container-high);
   }
   article .item {
     margin-bottom: 4px;
@@ -806,19 +873,53 @@
     return `<section aria-label="Files"><h3 class="heading">${icon("file-text", 13)} Files <span class="count">${count}</span></h3><ul class="files">${groups.join("")}</ul></section>`;
   }
 
-  const LINK = /\[([^\]]*)\]\((https?:[^)\s]*)\)/;
-  /** One block of reader text, its [text](url) links opening in the reader. */
-  function line(text) {
-    const heading = text.startsWith("# ");
-    const item = text.startsWith("- ");
-    let rest = heading || item ? text.slice(2) : text;
+  // A page's text is markdown (the relay's reader, or a page fetched as markdown): shown as a page, not as its marks.
+  // ponytail: the marks pages use (headings, lists, quotes, code, tables, emphasis, links), not all of CommonMark.
+  const INLINE = /`([^`]+)`|\[([^\]]*)\]\((https?:[^)\s]*)\)|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)(.+?)\*(?!\w)/;
+  /** One line's words: links open in the reader; code, bold and italics as they look. */
+  function inline(text) {
+    let rest = text.replace(/!\[[^\]]*\]\([^)]*\)/g, ""); // images: the reader shows words
     let html = "";
-    for (let m = rest.match(LINK); m; m = rest.match(LINK)) {
-      html += `${esc(rest.slice(0, m.index))}<a href="${esc(m[2])}" data-go>${esc(m[1])}</a>`;
+    for (let m = rest.match(INLINE); m; m = rest.match(INLINE)) {
+      html += esc(rest.slice(0, m.index));
+      if (m[1] != null) html += `<code>${esc(m[1])}</code>`;
+      else if (m[3]) html += `<a href="${esc(m[3])}" data-go>${inline(m[2])}</a>`;
+      else if (m[4] ?? m[5]) html += `<strong>${inline(m[4] ?? m[5])}</strong>`;
+      else html += `<em>${inline(m[6])}</em>`;
       rest = rest.slice(m.index + m[0].length);
     }
-    html += esc(rest);
-    return heading ? `<h3>${html}</h3>` : `<p${item ? ' class="item"' : ""}>${html}</p>`;
+    return html + esc(rest);
+  }
+  const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  /** The page's text as blocks. */
+  function blocks(text) {
+    const lines = text.split("\n");
+    let html = "";
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (/^\s*```/.test(l)) {
+        const code = [];
+        while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+        html += `<pre><code>${esc(code.join("\n"))}</code></pre>`;
+        continue;
+      }
+      if (/^\s*\|.*\|\s*$/.test(l)) {
+        const rows = [];
+        for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) if (!/^[\s|:-]+$/.test(lines[i])) rows.push(cells(lines[i]));
+        i--;
+        const [head, ...body] = rows;
+        html += `<div class="table"><table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+        continue;
+      }
+      const h = l.match(/^(#{1,6})\s+(.*)$/);
+      if (h) html += `<h${Math.min(h[1].length + 1, 4)}>${inline(h[2])}</h${Math.min(h[1].length + 1, 4)}>`;
+      else if (/^\s*[-*+]\s+/.test(l)) html += `<p class="item">${inline(l.replace(/^\s*[-*+]\s+/, ""))}</p>`;
+      else if (/^\s*\d+[.)]\s+/.test(l)) html += `<p class="item numbered"><span>${esc(l.match(/\d+/)[0])}.</span> ${inline(l.replace(/^\s*\d+[.)]\s+/, ""))}</p>`;
+      else if (/^\s*>/.test(l)) html += `<blockquote>${inline(l.replace(/^\s*>\s?/, ""))}</blockquote>`;
+      else if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l)) html += "<hr>";
+      else if (inline(l).trim()) html += `<p>${inline(l)}</p>`; // a line that was only an image is no paragraph
+    }
+    return html;
   }
 
   function webView() {
@@ -836,7 +937,7 @@
     }
     if (view?.kind === "page" && !loading) {
       const page = view.page;
-      html += `<article><h1>${esc(page.title)}</h1>${page.text.split("\n").map(line).join("")}${page.text ? "" : `<p class="note">This page has no readable text. It may build itself with scripts: open it in a tab.</p>`}</article>`;
+      html += `<article><h1>${esc(page.title)}</h1>${blocks(page.text)}${page.text ? "" : `<p class="note">This page has no readable text. It may build itself with scripts: open it in a tab.</p>`}</article>`;
     }
     return html;
   }

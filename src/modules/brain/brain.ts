@@ -14,7 +14,7 @@ import { Hippocampus, type Example } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { syncShelf } from "./library";
 import { arc1 } from "./arc1";
-import { ASK_WEB, GO, LINK, decide, rememberTrip, routerMemory } from "./routes";
+import { ASK_WEB, GO, LINK, decide, rememberTrip, routerMemory, toMe } from "./routes";
 import { asksAgain, lastSubject, setSubject, withSubject } from "./context";
 
 /** The route the last message took, so a follow-up on a web search searches again. */
@@ -192,6 +192,12 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   if (opts?.local && skill.route === "web" && !ASK_WEB.test(text) && !GO.test(text) && !LINK.test(text)) {
     trace.push({ label: "Open files", description: "This is about a file or artifact already open, so the web was not searched" });
     skill = CHAT;
+  }
+  // Voted for the web by its words ("internet", "search"), but said to me: "do you have access to the internet" is
+  // asked of Arcanus, and searching it found pages about other things. Only "search the web …" or a link still search.
+  if (skill.route === "web" && !decided.claimed && toMe(text)) {
+    trace.push({ label: "Asked of me", description: "You asked me, not the web, so I didn't search it" });
+    skill = SKILLS.find((s) => s.route === "about") ?? CHAT;
   }
   // One turn guard for every action, as in Nod: a skill calls it just before it acts. If "stop", or a newer message,
   // ended this turn while the skill waited (on ARC 1, a dialog, the device), the click or call doesn't happen.

@@ -16,6 +16,16 @@ assert.equal(page.text, "# Tides\nThe moon pulls the sea. See [the Moon](https:/
 assert.ok(!page.text.includes("Menu") && !page.text.includes("alert"));
 assert.equal(plainText(page.text).split("\n")[1], "The moon pulls the sea. See the Moon .");
 
+// Wikipedia's infobox: JSON with ">" inside an attribute was read as the tag's end, and showed as code. Code keeps its lines.
+const infobox = readHtml(
+  `<main><h2 id="x">Early life</h2><table data-mw='{"parts":[{"template":{"wt":"a > b","term":"June 30, 2016"}}]}' class="infobox"><tr><th>Born</th><td>March 28, 1945</td></tr></table>
+   <pre class="js">if (a &lt; b) {
+  go();
+}</pre><p>After.</p></main>`,
+  "https://en.wikipedia.org/wiki/X"
+);
+assert.equal(infobox.text, "## Early life\nBorn March 28, 1945\n```\nif (a < b) {\n  go();\n}\n```\nAfter.");
+
 const ddg = readDuckDuckGo(
   `<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FMount_Everest&amp;rut=x">Mount <b>Everest</b></a>
    <a class="result__snippet" href="#">8,849 m tall.</a>

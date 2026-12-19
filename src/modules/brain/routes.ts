@@ -61,8 +61,16 @@ export const loreSection = (text: string): "my name" | "my origin" =>
 /** A question about whether Arcanus, or this device, is online right now. "Do you work offline" asks what it can do,
  *  and stays with about. */
 export const CONNECTED =
-  /\b(?:are|am) (?:you|we|i) (?:online|offline|connected|on the internet)\b|\b(?:do|does) (?:you|we|i|this device) have (?:an? )?(?:internet|connection|wi-?fi|network)\b|\b(?:is|are) (?:the |my |your |this )?(?:internet|connection|wi-?fi|network)(?: connection)? (?:on|off|down|up|working|connected)\b|\b(?:internet|network|connection) status\b/i;
-const MY_FILES = String.raw`(?:(?:your|my|the|arcanus'?s?)\s+)?(?:own\s+)?(?:files|file system|filesystem|notes|workspace|\.arcanus(?: folder)?)`;
+  /\b(?:are|am) (?:you|we|i) (?:online|offline|connected|on the internet)\b|\b(?:do|does) (?:you|we|i|this device) have (?:an? )?(?:internet|connection|wi-?fi|network)\b|\b(?:is|are) (?:the |my |your |this )?(?:internet|connection|wi-?fi|network)(?: connection)? (?:on|off|down|up|working|connected)\b|\b(?:internet|network|connection) status\b|\b(?:do|does|can|could) (?:you|we|i|this device) (?:have |get )?(?:any )?(?:access|connect|go|browse|search|use|reach|surf|get)\b[^?.!]{0,24}\b(?:internet|web|online)(?: access)?(?: (?:right )?now| at all| yet)?\s*[?.!]*$/i;
+/** A message about Arcanus itself ("do you access the internet", "what can you search"): asked of me, not of the web.
+ *  A request is not ("can you look up the news", "do you know who won"): its "you" is only the way it asks. */
+export const toMe = (text: string) =>
+  /\b(?:you|your|yours|yourself|arcanus)\b/i.test(
+    text
+      .trim()
+      .replace(/^(?:(?:hey|hi|ok|okay|so)[,\s]+)?(?:please\s+)?(?:(?:can|could|would|will) you\s+(?:please\s+)?(?:tell|show) me\s+|(?:can|could|would|will) you\s+(?:please\s+)?|do you (?:happen to )?know\s+)/i, ""),
+  );
+const MY_FILES =String.raw`(?:(?:your|my|the|arcanus'?s?)\s+)?(?:own\s+)?(?:files|file system|filesystem|notes|workspace|\.arcanus(?: folder)?)`;
 const FILES_FOR = new RegExp(String.raw`^(?:search|look|find|grep)(?:\s+(?:through|in))?\s+${MY_FILES}\s+for\s+(.+)$`, "i");
 const IN_FILES = new RegExp(String.raw`^(?:find|search(?:\s+for)?|look\s+for|grep|where\s+is|where's|where\s+are)\s+(.+?)\s+in\s+${MY_FILES}$`, "i");
 const NAMED = /^(?:find|where\s+is|where's|look\s+for|search\s+for)\s+(?:the\s+|a\s+)?files?\s+(?:named|called)\s+(.+)$/i;

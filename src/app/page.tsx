@@ -59,6 +59,9 @@ export default function Page() {
   );
 }
 
+/** This open was a resume, and it has been taken: the next power-on boots. */
+let resumeSpent = false;
+
 /** Arcanus for the signed-in account: its conversations and its files are read here, never before. */
 function Home() {
   const on = useStore(power, (s) => s.on);
@@ -85,7 +88,10 @@ function Home() {
     }
     // Engines start once the service worker controls the page, so everything they download is kept for offline use.
     // Off at load: nothing downloads yet. The boot message goes up first, so the chat shows each model waiting.
-    greet(ENGINES);
+    // Booted on this device before: opened again, it resumes. The models load quietly (the status bar shows them) and
+    // the chat stays as it was. The power switch still boots it (resume is spent on the first run).
+    if (power.state.resumed && !resumeSpent) resumeSpent = true;
+    else greet(ENGINES);
     let current = true;
     void offlineReady().then(() => bootInTurn(ENGINES, () => current));
     // Once the language model has loaded, the detectors the microphone needs load too, so the first tap is ready.
@@ -126,11 +132,12 @@ function Body() {
   const listening = useStore(listen.state, (s) => s.on); // the microphone is open: live voice
   const hear = useStore(listen.state, (s) => (s.hearing ? 1 : s.writing ? 0.5 : 0));
   const on = useStore(power, (s) => s.on);
+  const awake = useStore(power, (s) => s.resumed);
   // A model loading, or the boot greeting being written: the same work as a reply, before there is any reply.
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active" && t.operation !== "speak"));
   // Paradee's audio runs through this analyser, so the sphere moves with the voice. While a model works, the sphere
   // draws fewer frames: the models get the machine.
-  useBody({ analyser, state: !on ? "idle" : speaking ? "speaking" : busy ? "thinking" : listening ? "listening" : "idle", on, hear, working: on && (busy || heard || thinking) });
+  useBody({ analyser, state: !on ? "idle" : speaking ? "speaking" : busy ? "thinking" : listening ? "listening" : "idle", on, hear, awake, working: on && (busy || heard || thinking) });
 
   // The greeting waits for Arcanus's body to be on screen: the sphere's first frame (Artifacts.tsx hears it). While the
   // sphere isn't the tab shown there is no body to wait for. ponytail: 15 s, in case the sphere never draws.

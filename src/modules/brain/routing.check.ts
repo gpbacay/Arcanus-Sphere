@@ -2,7 +2,7 @@
 // Measures routing on held-out messages (none of them is a seed) and fails if it gets worse. Re-run it after changing
 // seeds, SURE or SELF_SHARE, or before putting a model back into the vote.
 import assert from "node:assert/strict";
-import { decide, fileSearch, loreSection, routerMemory, scriptAsk } from "./routes.ts";
+import { decide, fileSearch, loreSection, routerMemory, scriptAsk, toMe } from "./routes.ts";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
 import { parseScript, toolPhrasings } from "../harness/index.ts";
 
@@ -128,9 +128,16 @@ for (const text of ["why you are named arcanus?", "why are you called arcanus", 
   assert.equal((await decide(routerMemory(), text)).route, "about", text);
 }
 // Whether we are online is claimed; what Arcanus can do offline stays a question about it.
-for (const text of ["are you online?", "are we offline", "do I have internet", "is the wifi down", "what's the connection status"]) {
+for (const text of ["are you online?", "are we offline", "do I have internet", "is the wifi down", "what's the connection status", "do you access to the internet?", "do you have access to the internet?", "can you access the internet", "can you browse the web?", "do you have internet access", "can you go online right now"]) {
   assert.equal((await decide(routerMemory(), text)).route, "connection", text);
 }
+// Asking to search is not asking whether it can.
+for (const text of ["can you search the web for cheap headphones", "search the web for electric cars"]) {
+  assert.notEqual((await decide(routerMemory(), text)).route, "connection", text);
+}
+// Said to me, not a search: think() keeps these off the web unless the web is asked for outright.
+for (const text of ["do you have access to the internet?", "what can you search", "is your web search real", "what does arcanus know"]) assert.ok(toMe(text), text);
+for (const text of ["who is the president of the philippines in 2018?", "can you google who won the world cup", "can you look up flights to tokyo", "do you know who won the game", "check the internet for pizza places near me"]) assert.ok(!toMe(text), text);
 assert.equal((await decide(routerMemory(), "do you work offline")).route, "about");
 // Its lore: "# My name" for its own name, "# My origin" for who made it, even when the question says "name".
 for (const text of ["what is the name of your creator?", "what's your creator's name", "who made you", "where do you come from", "who is your maker"]) {
