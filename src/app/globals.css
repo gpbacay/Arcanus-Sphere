@@ -1118,15 +1118,15 @@ select.field option {
   color: var(--on-surface);
 }
 
-/* One row: the voice toggle, the message, the send button. A long message grows the field upward, the buttons stay
-   at its foot. */
+/* One row: the message, then the model, the voice toggle and send. A long message grows the field upward, the buttons
+   stay at its foot. The 16px corner is the file pill's (11px) plus the 4px between them, so the two curves run together. */
 .composer-box {
   position: relative;
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 4px;
   padding: 4px; /* 40px controls in 48px: as tall as the chat's header */
-  border-radius: var(--shape-xl);
+  border-radius: var(--shape-lg);
   background: var(--surface-container-high);
 }
 .composer-box:has(> .file-pills) {
@@ -1178,7 +1178,7 @@ select.field option {
   height: 40px;
   min-height: 40px;
   max-height: 160px;
-  padding: 10px 4px;
+  padding: 10px 4px 10px 12px;
   resize: none;
   border: 0;
   outline: none;
@@ -1193,15 +1193,11 @@ select.field option {
   white-space: nowrap; /* one line, cut with an ellipsis, in a narrow column; not a second line behind a scrollbar */
 }
 
-/* The bar's buttons join the box's row: the voice toggle before the field, the count and send after it. */
+/* The bar's buttons join the box's row, after the field. */
 .composer-bar {
   display: contents;
 }
-.composer-bar > * {
-  order: 1;
-}
 .composer-bar > .icon-btn {
-  order: -1;
   width: 40px;
   height: 40px;
   background: transparent;
@@ -1216,6 +1212,22 @@ select.field option {
   color: var(--on-surface);
 }
 
+/* The model picker: its name and a chevron, as wide as the name, a 40px-high pill like the buttons beside it. */
+.composer-bar > .icon-btn.model-pick {
+  gap: 4px;
+  width: auto;
+  max-width: 132px;
+  padding: 0 8px 0 12px;
+  font: var(--label-medium);
+  color: var(--on-surface-variant);
+}
+.composer-bar > .icon-btn.model-pick svg {
+  flex: none;
+}
+.pop-menu .menu-item:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
 .count {
   align-self: center;
   margin-right: 4px;
@@ -4448,8 +4460,13 @@ button.md-wiki:hover {
   }
 }
 
-/* A phone: a message's time and buttons stay on one row, smaller than the touch default. */
+/* A phone: a message's time and buttons stay on one row, smaller than the touch default; the model's name gives the
+   message field room, cut with an ellipsis. */
 @media (max-width: 767px) {
+  .composer-bar > .icon-btn.model-pick {
+    max-width: 104px;
+    padding: 0 4px 0 8px;
+  }
   .msg-actions {
     flex-wrap: nowrap;
     gap: 0;

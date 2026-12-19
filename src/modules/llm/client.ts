@@ -42,11 +42,11 @@ export function modelSize(): ModelSize {
   return hasGpu() ? "qwen" : "small";
 }
 
-/** Choose a size. The page loads again: the model in memory is the one the worker was started with. */
-export function setModelSize(size: ModelSize) {
-  localStorage.setItem(MODEL_KEY, size);
-  location.reload();
-}
+/** The model chosen, as a store, so the composer's picker and Settings show a change at once. */
+export const chosenModel = new Store<{ size: ModelSize }>({ size: modelSize() });
+
+/** Choose the model that writes replies, now, without reloading (Llm.use). ARC 1 is built in and is not one of them. */
+export const setModelSize = (size: ModelSize) => llm.use(size);
 
 class Llm {
   state = new Store<LoadState>(IDLE);
@@ -62,6 +62,10 @@ class Llm {
   private aborts = new Set<AbortController>();
   private upgraded = false;
   private upgrading = false;
+  /** The model in `worker`. */
+  private running: ModelSize | null = null;
+  /** Counts the choices made: a Qwen3 that finishes loading after another model was chosen is let go. */
+  private epoch = 0;
 
   /** The model writing replies now: the one chosen, except that SmolLM2-135M writes for Qwen3 until Qwen3 is ready. */
   size(): ModelSize {
@@ -83,9 +87,11 @@ class Llm {
   start() {
     // Its own worker, started with the sphere, not after it. The render loop never waits on this download.
     if (!this.worker) {
-      const worker = (this.worker = this.spawn(this.size(), this.state));
-      worker.catch(() => (this.worker = null));
-      if (this.size() !== modelSize()) worker.then(() => this.upgrade(), () => undefined);
+      const size = this.size();
+      const worker = (this.worker = this.spawn(size, this.state));
+      this.running = size;
+      worker.catch(() => this.worker === worker && (this.worker = null));
+      if (size !== modelSize()) worker.then(() => this.upgrade(), () => undefined);
     }
     return this.worker;
   }
@@ -94,14 +100,19 @@ class Llm {
   private upgrade() {
     if (this.upgrading) return;
     this.upgrading = true;
+    const epoch = this.epoch;
     // Behind Moonshine and Smart Turn (afterGpu): the voice is ready first, and two GPU compiles at once kill the tab.
     afterGpu(() => this.spawn("qwen", new Store<LoadState>(IDLE))).then(
       (qwen) => {
         // In the line of replies, so the one being written finishes on SmolLM2 and the next is Qwen3's.
+        // ponytail: a Qwen3 chosen away from mid-download still finishes loading before it is let go.
+        if (epoch !== this.epoch) return qwen.terminate();
         this.turn = this.turn.then(() => {
+          if (epoch !== this.epoch) return qwen.terminate();
           const old = this.worker;
           this.worker = Promise.resolve(qwen);
           this.upgraded = true;
+          this.running = "qwen";
           this.replies.clear(); // SmolLM2's words, not Qwen3's
           void old?.then((w) => w.terminate(), () => undefined); // its memory back
           this.state.set({ status: "ready", device: "webgpu" });
@@ -109,6 +120,29 @@ class Llm {
       },
       (err: unknown) => console.warn("Qwen3 didn't load; SmolLM2 keeps writing.", err),
     );
+  }
+
+  /**
+   * Write with another model from the next reply on, without reloading. The reply being written finishes on the old
+   * one (the switch waits its turn in the line). Qwen3 is handed over as at boot: SmolLM2-135M writes until it is ready.
+   */
+  use(size: ModelSize) {
+    if (size === modelSize()) return;
+    localStorage.setItem(MODEL_KEY, size);
+    chosenModel.set({ size });
+    this.epoch++;
+    this.upgraded = false;
+    this.upgrading = false;
+    if (!this.worker) return; // not started yet: start() loads the one chosen
+    this.turn = this.turn.then(() => {
+      this.replies.clear(); // another model's words
+      if (this.running !== this.size()) {
+        const old = this.worker;
+        this.worker = null;
+        void old?.then((w) => w.terminate(), () => undefined); // its memory back
+        void this.start().catch(() => undefined);
+      } else if (this.size() !== modelSize()) this.upgrade(); // SmolLM2-135M already writes: Qwen3 loads behind it
+    });
   }
 
   /** Write a reply, streaming each piece to `onToken`. Rejects when the model can't load: callers degrade from there. */

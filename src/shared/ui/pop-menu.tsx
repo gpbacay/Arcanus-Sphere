@@ -3,7 +3,7 @@
 import { Check, type LucideIcon } from "lucide-react";
 import { useId, useRef, type ReactNode } from "react";
 
-export type PopItem = { label: string; icon?: LucideIcon; kbd?: string; danger?: boolean; checked?: boolean; run: () => unknown };
+export type PopItem = { label: string; icon?: LucideIcon; kbd?: string; danger?: boolean; checked?: boolean; disabled?: boolean; run: () => unknown };
 
 /**
  * A small menu behind an icon button. The list is a popover: it opens in the top layer, so no pane's scrolling or
@@ -29,12 +29,13 @@ export function PopMenu({ label, title, trigger, className = "", disabled, items
         {trigger}
       </button>
       <div id={id} popover="auto" role="menu" aria-label={label} className="menu pop-menu" onToggle={place}>
-        {items.map(({ label: text, icon: Icon, kbd, danger, checked, run }) => (
+        {items.map(({ label: text, icon: Icon, kbd, danger, checked, disabled: off, run }) => (
           <button
             key={text}
             type="button"
             role={checked === undefined ? "menuitem" : "menuitemradio"}
             aria-checked={checked}
+            disabled={off}
             className={danger ? "menu-item danger" : "menu-item"}
             onClick={(e) => {
               e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();

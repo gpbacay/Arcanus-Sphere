@@ -2,11 +2,13 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { canListen, listen } from "@/modules/listen";
+import { chosenModel, cloudOn, cloudSettings, hasGpu, llm, llmEngine, MODELS, setModelSize, type ModelSize } from "@/modules/llm";
 import { voice } from "@/modules/voice";
 import { fileCatalog, fileNames, ide, shortPath, workspace } from "@/modules/workspace";
 import { pane, pin, shownAt } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
+import { PopMenu } from "@/shared/ui/pop-menu";
 import { COMMANDS, attach, detach, held, send, stop, talk, useBusy } from "./conversation";
 import { mentionQuery, rankFiles, withMention } from "./mention";
 import { heardLine, Icon } from "./parts";
@@ -26,6 +28,32 @@ function Reading({ label, title, onClose }: { label: string; title?: string; onC
         <Icon name="close" size={12} />
       </button>
     </span>
+  );
+}
+
+/** Which language model writes the replies, and the way to change it now. ARC 1 is built in: shown, not changeable. */
+function ModelPick() {
+  const chosen = useStore(chosenModel, (s) => s.size);
+  useStore(llm.state, (s) => s.status); // Qwen3 taking over from SmolLM2 changes the detail
+  const cloud = cloudOn() ? cloudSettings().model : "";
+  const sizes = (Object.keys(MODELS) as ModelSize[]).filter((size) => size !== "qwen" || hasGpu());
+  return (
+    <PopMenu
+      label="Language model"
+      title={cloud ? `${cloud} writes the replies (Settings)` : `Language model: ${llmEngine.detail}`}
+      className="model-pick"
+      trigger={
+        <>
+          <span className="truncate">{cloud || MODELS[chosen].label}</span>
+          <Icon name="chevron" size={12} />
+        </>
+      }
+      items={[
+        ...(cloud ? [{ label: `${cloud} · cloud`, checked: true, disabled: true, run: () => undefined }] : []),
+        ...sizes.map((size) => ({ label: MODELS[size].label, checked: !cloud && size === chosen, run: () => setModelSize(size) })),
+        { label: "ARC 1 · built in", disabled: true, run: () => undefined },
+      ]}
+    />
   );
 }
 
@@ -229,7 +257,12 @@ export function Composer() {
             } else if (e.key === "Escape" && replyTo) setReplyTo(null);
           }}
         />
+        {/* After the field: the count, the model, the voice toggle, then send. */}
         <div className="composer-bar">
+          <span className="count" data-warn={draft.length > MAX - 200}>
+            {draft.length > MAX * 0.8 ? `${draft.length}/${MAX}` : null}
+          </span>
+          <ModelPick />
           <button
             type="button"
             className="icon-btn"
@@ -240,9 +273,6 @@ export function Composer() {
           >
             <Icon name={voiceOn ? "voice" : "mute"} />
           </button>
-          <span className="count" data-warn={draft.length > MAX - 200}>
-            {draft.length > MAX * 0.8 ? `${draft.length}/${MAX}` : null}
-          </span>
           {/* One button, three jobs: stop a reply, send what is typed, or (nothing typed) start or end live voice chat. */}
           {draft.trim() ? (
             <button type="submit" className="send" aria-label="Send" title="Send (Enter)">

@@ -6,7 +6,7 @@ import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } fr
 import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
-import { CLAUDE_MODELS, cloudSettings, hasGpu, modelSize, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
+import { chosenModel, CLAUDE_MODELS, cloudSettings, hasGpu, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { mind } from "@/modules/mind";
 import { voice } from "@/modules/voice";
@@ -232,6 +232,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
 
 function SettingsDialog({ onClose }: { onClose: () => void }) {
   const speak = useStore(voice.state, (s) => !s.off);
+  const model = useStore(chosenModel, (s) => s.size);
   return (
     <AppDialog title="Settings" onClose={onClose}>
       <label className="voice-row">
@@ -243,8 +244,8 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </label>
       <label className="model-row">
         <span className="setting-label">Language model</span>
-        <span className="setting-note">Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip. It takes a minute or two to start, so SmolLM2-135M answers until it is ready. Changing it reloads Arcanus.</span>
-        <select className="field" value={modelSize()} onChange={(event) => setModelSize(event.target.value as ModelSize)}>
+        <span className="setting-note">Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip. It takes a minute or two to start, so SmolLM2-135M answers until it is ready. A change takes effect from the next reply. ARC 1, which decides what each message needs, is built in.</span>
+        <select className="field" value={model} onChange={(event) => setModelSize(event.target.value as ModelSize)}>
           {hasGpu() ? <option value="qwen">{MODELS.qwen.label} · best answers, on the GPU · 570 MB</option> : null}
           <option value="small">{MODELS.small.label} · starts fastest · 180 MB</option>
           <option value="large">{MODELS.large.label} · better answers, slow · 390 MB</option>
