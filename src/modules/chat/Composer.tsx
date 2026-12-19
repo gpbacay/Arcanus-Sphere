@@ -112,6 +112,22 @@ export function Composer() {
     if (el) el.style.height = "auto";
   }
 
+  /** "+": an "@" at the caret, which opens the file list, as typing it does. */
+  function mentionFile() {
+    const before = draft.slice(0, cursor);
+    const glue = before && !/\s$/.test(before) ? " " : "";
+    const at = cursor + glue.length + 1;
+    setDraft(`${before}${glue}@${draft.slice(cursor)}`);
+    setCursor(at);
+    setActive(0);
+    setMentionClosed(false);
+    requestAnimationFrame(() => {
+      const el = field();
+      el?.focus();
+      el?.setSelectionRange(at, at);
+    });
+  }
+
   function takeFile(path: string) {
     attach(path);
     const next = withMention(draft, path.split("/").pop() ?? path, cursor);
@@ -257,12 +273,15 @@ export function Composer() {
             } else if (e.key === "Escape" && replyTo) setReplyTo(null);
           }}
         />
-        {/* After the field: the count, the model, the voice toggle, then send. */}
+        {/* Under the field: a file and the model on the left; the count, the voice toggle and send on the right. */}
         <div className="composer-bar">
+          <button type="button" className="icon-btn" aria-label="Attach a file" title="Attach a file (@)" onClick={mentionFile}>
+            <Icon name="plus" />
+          </button>
+          <ModelPick />
           <span className="count" data-warn={draft.length > MAX - 200}>
             {draft.length > MAX * 0.8 ? `${draft.length}/${MAX}` : null}
           </span>
-          <ModelPick />
           <button
             type="button"
             className="icon-btn"

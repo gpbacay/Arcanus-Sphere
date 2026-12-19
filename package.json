@@ -12,6 +12,7 @@
     "postinstall": "node scripts/copy-8thwall-engine.mjs && node scripts/copy-ort.mjs && node scripts/copy-maplibre.mjs && node scripts/copy-three.mjs",
     "models": "node scripts/fetch-models.mjs",
     "almanac": "node scripts/fetch-almanac.mjs",
+    "searxng": "node scripts/searxng.mjs",
     "eval": "node src/modules/llm/reply.eval.ts",
     "e2e": "node scripts/e2e.mjs",
     "copy:8thwall": "node scripts/copy-8thwall-engine.mjs",

@@ -33,7 +33,8 @@ export const WEB_SEARCH = "search:";
 const SITES: { names: string[]; home: string; search: (q: string) => string }[] = [
   { names: ["youtube", "yt"], home: "https://www.youtube.com/", search: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` },
   // Google's own results page challenges an automated browser on sight (a CAPTCHA), so "google X" is a web search made by
-  // Arcanus's relay, which asks engines built for it. Its home page still opens, for you to use by hand.
+  // Arcanus's relay, which asks your SearXNG (Google and the rest) first, else Google and DuckDuckGo. Its home page still
+  // opens, for you to use by hand.
   { names: ["google"], home: "https://www.google.com/", search: (q) => `${WEB_SEARCH}${q}` },
   { names: ["github"], home: "https://github.com/", search: (q) => `https://github.com/search?q=${encodeURIComponent(q)}&type=repositories` },
   { names: ["wikipedia", "wiki"], home: "https://en.wikipedia.org/", search: (q) => `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(q)}` },

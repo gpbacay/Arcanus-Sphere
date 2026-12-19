@@ -406,13 +406,17 @@ body {
   color: var(--on-surface);
 }
 /* The conversations button and its menu, which opens under it, toward the title. */
+/* The conversations menu hangs from the whole header, not from its button: at its right edge, and never wider than the
+   header, so in a narrow column it stays inside the chat's borders instead of running past the left one. */
 .panel-menu {
-  position: relative;
   display: flex;
 }
 .panel-menu > .menu {
-  left: auto;
-  right: -6px;
+  left: 4px;
+  right: 4px;
+  width: auto;
+  max-width: 290px;
+  margin-left: auto;
 }
 
 /* Beside the title: green while Arcanus can answer, grey otherwise. What it is doing is the dot's label (hover it). */
@@ -1118,25 +1122,25 @@ select.field option {
   color: var(--on-surface);
 }
 
-/* One row: the message, then the model, the voice toggle and send. A long message grows the field upward, the buttons
-   stay at its foot. The 16px corner is the file pill's (11px) plus the 4px between them, so the two curves run together. */
+/* Three rows: what Arcanus is reading, the message across the whole width, then the tools (a file and the model on the
+   left, the voice and send on the right). A long message grows the field; the tools stay at its foot. The 16px corner
+   is the file pill's (11px) plus the 4px between them, so the two curves run together. */
 .composer-box {
   position: relative;
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  padding: 4px; /* 40px controls in 48px: as tall as the chat's header */
+  flex-direction: column;
+  padding: 4px;
   border-radius: var(--shape-lg);
   background: var(--surface-container-high);
+  transition: box-shadow var(--t-short) var(--ease);
 }
-.composer-box:has(> .file-pills) {
-  flex-wrap: wrap;
+/* Typing in it: a hairline ring, so the field you are in is plain without a bright border. */
+.composer-box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
 }
 /* What Arcanus is reading: pills on their own line at the top of the box, each as big as its name. */
 .file-pills {
-  order: -2;
   display: flex;
-  flex: 1 0 100%;
   flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
@@ -1173,12 +1177,12 @@ select.field option {
 
 .composer textarea {
   display: block;
-  flex: 1;
-  min-width: 0;
+  flex: none;
+  width: 100%;
   height: 40px;
   min-height: 40px;
   max-height: 160px;
-  padding: 10px 4px 10px 12px;
+  padding: 10px 12px 6px;
   resize: none;
   border: 0;
   outline: none;
@@ -1193,13 +1197,19 @@ select.field option {
   white-space: nowrap; /* one line, cut with an ellipsis, in a narrow column; not a second line behind a scrollbar */
 }
 
-/* The bar's buttons join the box's row, after the field. */
+/* The tools under the message: 32px, quieter than the words above them. */
 .composer-bar {
-  display: contents;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.composer-bar > .icon-btn,
+.composer-bar > .send {
+  width: 32px;
+  height: 32px;
 }
 .composer-bar > .icon-btn {
-  width: 40px;
-  height: 40px;
   background: transparent;
   color: var(--icon-quiet);
 }
@@ -1212,12 +1222,13 @@ select.field option {
   color: var(--on-surface);
 }
 
-/* The model picker: its name and a chevron, as wide as the name, a 40px-high pill like the buttons beside it. */
+/* The model picker: its name and a chevron, as wide as the name, a pill as high as the buttons beside it. */
 .composer-bar > .icon-btn.model-pick {
   gap: 4px;
   width: auto;
-  max-width: 132px;
-  padding: 0 8px 0 12px;
+  min-width: 0;
+  max-width: 180px;
+  padding: 0 8px 0 10px;
   font: var(--label-medium);
   color: var(--on-surface-variant);
 }
@@ -1229,8 +1240,7 @@ select.field option {
   cursor: default;
 }
 .count {
-  align-self: center;
-  margin-right: 4px;
+  margin: 0 4px 0 auto; /* pushes the voice and send to the right */
   font: var(--label-small);
   font-family: var(--font-mono);
   color: var(--on-surface-variant);
@@ -4293,13 +4303,10 @@ button.md-wiki:hover {
     margin-top: 56px;
   }
   /* The conversations menu spans the header, so it never runs off the screen's left edge. */
-  .panel-menu {
-    position: static;
-  }
   .panel-menu > .menu {
     left: 0;
     right: 0;
-    width: auto;
+    max-width: none;
   }
   .app-status,
   .app-topbar-title,
@@ -4370,6 +4377,12 @@ button.md-wiki:hover {
   }
   .send {
     position: relative;
+  }
+  /* The tools under the message, as big as a finger needs. */
+  .composer-bar > .icon-btn,
+  .composer-bar > .send {
+    width: 40px;
+    height: 40px;
   }
   .send::before {
     content: "";
@@ -4463,10 +4476,6 @@ button.md-wiki:hover {
 /* A phone: a message's time and buttons stay on one row, smaller than the touch default; the model's name gives the
    message field room, cut with an ellipsis. */
 @media (max-width: 767px) {
-  .composer-bar > .icon-btn.model-pick {
-    max-width: 104px;
-    padding: 0 4px 0 8px;
-  }
   .msg-actions {
     flex-wrap: nowrap;
     gap: 0;

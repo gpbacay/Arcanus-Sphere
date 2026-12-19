@@ -58,3 +58,6 @@ next-env.d.ts
 
 # Models fetched by `npm run models` (scripts/fetch-models.mjs)
 /public/models/
+
+# Arcanus's own SearXNG (npm run searxng)
+.searxng/

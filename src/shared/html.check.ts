@@ -1,6 +1,6 @@
 // Run: node src/shared/html.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { challenge, decode, plainText, readBrief, readDuckDuckGo, readHtml, readWikipedia } from "./html.ts";
+import { challenge, decode, plainText, readBrief, readDuckDuckGo, readHtml, readSearxng, readWikipedia } from "./html.ts";
 
 assert.equal(decode("a &amp; b &#39;c&#x27; &bogus; &#0;"), "a & b 'c' &bogus; &#0;");
 
@@ -76,4 +76,17 @@ for (const page of [
 
 const wiki = readWikipedia({ query: { search: [{ title: "Mount Everest", snippet: 'Earth&#039;s <span class="searchmatch">highest</span>' }] } });
 assert.deepEqual(wiki, [{ title: "Mount Everest", url: "https://en.wikipedia.org/wiki/Mount_Everest", snippet: "Earth's highest" }]);
+const searx = readSearxng({
+  answers: ["a bare string answer", { answer: "122.4 million", url: "https://stat.go.jp/a" }],
+  infoboxes: [{ infobox: "Japan", id: "https://en.wikipedia.org/wiki/Japan", content: "An island &amp; country" }],
+  results: [
+    { title: "Stats", url: "https://stat.go.jp/a", content: "dup", engines: ["google", "bing"] },
+    { title: "No link", engines: ["google"] },
+    { title: "Cloaked", url: "http:///go/v1/abc", engines: ["brave"] },
+    { title: "UN", url: "https://un.org/jp", content: "122 M", engines: ["bing", "google"] },
+  ],
+});
+assert.deepEqual(searx.results.map((r) => [r.url, r.snippet]), [["https://stat.go.jp/a", "122.4 million"], ["https://en.wikipedia.org/wiki/Japan", "An island & country"], ["https://un.org/jp", "122 M"]]);
+assert.deepEqual(searx.engines, ["google", "bing", "brave"]);
+assert.deepEqual(readSearxng(null), { results: [], engines: [] });
 console.log("html ok");

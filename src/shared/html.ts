@@ -133,6 +133,34 @@ export function readBrief(markdown: string): Result[] {
   return results;
 }
 
+type Searx = {
+  results?: { title?: string; url?: string; content?: string; engines?: string[] }[];
+  answers?: (string | { answer?: string; url?: string })[];
+  infoboxes?: { infobox?: string; id?: string; content?: string; urls?: { url?: string }[] }[];
+};
+
+/** Results from SearXNG's JSON output (/search?format=json): its direct answers and infoboxes that name a site first,
+ *  each under that site, then its results, best scored first (a page several engines found ranks higher). A site listed
+ *  twice keeps its first words. `engines`: the engines that answered, most results first. */
+export function readSearxng(json: unknown): { results: Result[]; engines: string[] } {
+  const j = (json ?? {}) as Searx;
+  const hits = [
+    ...(j.answers ?? []).map((a) => (typeof a === "string" ? undefined : { title: a.answer, url: a.url, snippet: a.answer })),
+    ...(j.infoboxes ?? []).map((b) => ({ title: b.infobox, url: /^https?:/.test(b.id ?? "") ? b.id : b.urls?.[0]?.url, snippet: b.content })),
+    ...(j.results ?? []).map((r) => ({ title: r.title, url: r.url, snippet: r.content })),
+  ];
+  const results: Result[] = [];
+  for (const h of hits) {
+    // A site is needed: an engine that cloaks its links gave "http:///go/v1/…".
+    if (!h?.title || !h.url || !/^https?:\/\/[^/\s]/.test(h.url) || results.some((r) => r.url === h.url)) continue;
+    results.push({ title: strip(h.title), url: h.url, snippet: strip(h.snippet ?? "") });
+    if (results.length >= 14) break;
+  }
+  const count = new Map<string, number>();
+  for (const r of j.results ?? []) for (const e of r.engines ?? []) count.set(e, (count.get(e) ?? 0) + 1);
+  return { results, engines: [...count].sort((a, b) => b[1] - a[1]).map(([e]) => e).slice(0, 4) };
+}
+
 /** Results from the Wikipedia search API (list=search, format=json). */
 export function readWikipedia(json: unknown, lang = "en"): Result[] {
   const hits = (json as { query?: { search?: { title?: string; snippet?: string }[] } })?.query?.search ?? [];

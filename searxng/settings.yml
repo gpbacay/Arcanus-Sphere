@@ -1,0 +1,12 @@
+# Arcanus's SearXNG (https://docs.searxng.org): Google (its "google cse" engine) and DuckDuckGo in one search, no key,
+# no Docker. Install once with `npm run searxng`; Arcanus starts it itself (searxng/run.py) on the first web search.
+# SearXNG's own engine choice is kept. Tried and left off (2026-12-20): "google" (Google answers it "access denied"),
+# "bing" (searched only the last word: "who won the 2026 world cup" gave the Korean won), "brave" (hides every link).
+use_default_settings: true
+server:
+  port: 8888
+  bind_address: "127.0.0.1" # this machine only
+  limiter: false # only Arcanus asks it
+  image_proxy: false
+search:
+  formats: [html, json] # Arcanus reads the JSON; SearXNG turns it off by default
