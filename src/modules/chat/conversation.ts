@@ -719,8 +719,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
         return;
       }
       if (navigator.onLine && worldly(query)) {
-        show([...trace, { label: "Not in my books", description: "Searching the web, then checking it", status: "active" }]);
-        const found = await research(query, decision);
+        // It searches, reads and searches again until the sites agree (brain research): each step shows here as it runs.
+        const searching = (doing: string) => show([...trace, { label: "Not in my books", description: doing, status: "active" }]);
+        searching("Searching the web, then checking it");
+        const found = await research(query, decision, searching, stale);
         if (stale()) return;
         if (found?.evidence.length && (cloudOn() || llm.state.state.status === "ready")) {
           web = found;

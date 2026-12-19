@@ -14,6 +14,8 @@ export type Candidate = {
   site: string;
   /** The claim the backers share. */
   anchor: string;
+  /** What kind of claim it is: a number or a name can be searched for to confirm it; a plain word can't. */
+  kind: "number" | "name" | "word";
   /** Other sites that say the same. */
   backers: string[];
   /** Other sites that answer differently, and what they say. */
@@ -87,19 +89,45 @@ function claims(sentence: string, asked: string[], askedNumbers: string[]): Clai
   return words(sentence).filter(fresh).map((w): Claim => ({ term: stem(w), kind: "word", said: w }));
 }
 
-/** The sentence of `text` most about the question: most of its words, and at least half of them. */
-function bestSentence(text: string, asked: string[]) {
+/** How many of the question's words `s` holds, how many of its numbers (a year asked about: "in 2016"), and whether it
+ *  holds a number of its own (the answer to "when" or "how tall"). */
+function hits(s: string, asked: string[], askedNumbers: string[]) {
+  const has = holder(s);
+  const nums = new Set(numbers(s));
+  return {
+    words: asked.filter((a) => has({ term: stem(a), kind: "word", said: a })).length,
+    numbers: askedNumbers.filter((n) => nums.has(n)).length,
+    fresh: [...nums].some((n) => !askedNumbers.includes(n)),
+  };
+}
+
+/** A question whose answer is a number or a date: "when did the Berlin Wall fall", "how tall is Everest". */
+export const wantsNumber = (question: string) =>
+  /^\W*(?:when|what (?:year|date|day|time)|how (?:many|much|tall|old|far|long|big|large|deep|high|fast|heavy|hot|cold|wide|often))\b/i.test(question.trim());
+
+/** A sentence's rank as an answer: the question's words, its year (twice), and a number when one is asked for. */
+const rank = (hit: ReturnType<typeof hits>, want: boolean) => hit.words + 2 * hit.numbers + (want && hit.fresh ? 2 : 0);
+
+/** Enough of the question's words: two of them when there are two, and at least half. */
+const about = (found: number, asked: string[]) => asked.length > 0 && found >= Math.min(2, asked.length) && found / asked.length >= 0.5;
+
+/**
+ * The sentence of `text` most about the question: most of its words, and at least half of them. A sentence holding
+ * the year or number asked about ranks first: for "the president of the Philippines in 2016", "Duterte … from 2016 to
+ * 2022" beats "Under the Constitution, the president of the Philippines is the head of state", which has more of the words.
+ */
+function bestSentence(text: string, asked: string[], askedNumbers: string[] = [], want = false) {
   let best = "";
-  let top = 0;
+  let top = -1;
   for (const raw of text.split(SENTENCE)) {
     if (raw.startsWith(TITLE)) continue;
     const s = raw.replace(/\s+/g, " ").trim();
     if (s.length < 12 || s.length > 400 || asks(s)) continue;
-    const has = holder(s);
-    const hit = asked.filter((a) => has({ term: stem(a), kind: "word", said: a })).length;
-    if (hit > top) [best, top] = [s, hit];
+    const hit = hits(s, asked, askedNumbers);
+    const score = rank(hit, want);
+    if (about(hit.words, asked) && score > top) [best, top] = [s, score];
   }
-  return asked.length && top >= Math.min(2, asked.length) && top / asked.length >= 0.5 ? best : "";
+  return best;
 }
 
 // Words of address a reply may hold that no source will: they claim nothing.
@@ -136,9 +164,10 @@ export const dates = (text: string) => [...text.matchAll(DATE)].map((m) => (m[1]
 export function verify(question: string, said: Map<string, string>): Verdict {
   const asked = words(question);
   const askedNumbers = numbers(question);
+  const want = wantsNumber(question);
   const sites = [...said.keys()];
   const offered = sites.flatMap((site) => {
-    const text = bestSentence(said.get(site)!, asked);
+    const text = bestSentence(said.get(site)!, asked, askedNumbers, want);
     const claimed = text ? claims(text, asked, askedNumbers) : [];
     return claimed.length ? [{ site, text, claimed }] : [];
   });
@@ -150,9 +179,12 @@ export function verify(question: string, said: Map<string, string>): Verdict {
   };
   const candidates: Candidate[] = offered.map(({ site, text, claimed }) => {
     const others = sites.filter((s) => s !== site);
-    let anchor = claimed[0];
+    // Asked "when" or "how tall": the claim is its number, so a site naming the same people in another year disagrees.
+    const counted = want ? claimed.filter((c) => c.kind === "number") : [];
+    const weighed = counted.length ? counted : claimed;
+    let anchor = weighed[0];
     let backers: string[] = [];
-    for (const c of claimed) {
+    for (const c of weighed) {
       const holding = others.filter((s) => backs(s, c));
       if (holding.length > backers.length) [anchor, backers] = [c, holding];
     }
@@ -161,12 +193,78 @@ export function verify(question: string, said: Map<string, string>): Verdict {
       .filter((o) => o.site !== site && !backers.includes(o.site))
       .filter((o) => anchor.kind !== "word" && o.claimed.some((c) => c.kind === anchor.kind) && !holder(o.text)(anchor))
       .map((o) => ({ site: o.site, text: o.text }));
-    return { text, site, anchor: anchor.said, backers, against };
+    return { text, site, anchor: anchor.said, kind: anchor.kind, backers, against };
   });
-  candidates.sort((a, b) => b.backers.length - b.against.length - (a.backers.length - a.against.length) || states(b.text) - states(a.text) || b.backers.length - a.backers.length);
+  // Among the answers the sites confirm, the one that answers the question best (its words, its year, a number when
+  // one is asked for): the sites all backing "The Berlin Wall was built in 1961" doesn't make it when the wall fell.
+  const confirmed = (c: Candidate) => (c.backers.length + 1 >= AGREE && c.backers.length + 1 > c.against.length ? 1 : 0);
+  const fit = (c: Candidate) => rank(hits(c.text, asked, askedNumbers), want);
+  candidates.sort(
+    (a, b) => confirmed(b) - confirmed(a) || fit(b) - fit(a) || b.backers.length - b.against.length - (a.backers.length - a.against.length) || states(b.text) - states(a.text) || b.backers.length - a.backers.length,
+  );
   const best = candidates[0];
   if (!best) return { answer: null, candidates, sites, why: sites.length ? "none of the results answered it" : "the search found nothing" };
   if (best.backers.length + 1 >= AGREE && best.backers.length + 1 > best.against.length) return { answer: best, candidates, sites, why: "" };
   if (best.against.length) return { answer: null, candidates, sites, why: `the sources disagree: ${best.site} says "${best.text}", but ${best.against[0].site} says "${best.against[0].text}"` };
   return { answer: null, candidates, sites, why: `only ${best.site} said "${best.text}", and no other source confirmed it` };
+}
+
+// ------------------------------------------------------------------ the research loop's plan (research.ts runs it)
+
+/** The question as a search engine reads it best: its telling words and numbers, no "who is the … of … in". */
+export const keywords = (question: string) => [...words(question), ...numbers(question)].join(" ");
+
+/**
+ * What to search next when the sites didn't confirm an answer, or null when nothing new is left to ask. One site
+ * named someone or a number and none other confirmed it: that claim is searched for with the question ("Duterte
+ * president philippines 2016"), so other sites can back it or say otherwise. Else the question as keywords, which
+ * search engines (and Wikipedia's, the last one asked) match far better than a whole sentence. `tried`: in lower case.
+ */
+export function nextQuery(question: string, verdict: Verdict, tried: Set<string>): string | null {
+  const core = keywords(question);
+  // A claim worth confirming answers what was asked: a name or a number, and the year asked about when there is one
+  // ("Under the Constitution …" named the Constitution, not who was president in 2016).
+  const askedNumbers = numbers(question);
+  const want = wantsNumber(question);
+  const lone = verdict.answer
+    ? null
+    : verdict.candidates.find((c) => {
+        const hit = hits(c.text, [], askedNumbers);
+        return c.kind !== "word" && !c.against.length && hit.numbers === askedNumbers.length && (!want || hit.fresh);
+      });
+  // Searched by who it names (its first two names: "rodrigo duterte"), else by its number. Not "16" from "16th
+  // president"; but the number first when a number is what was asked ("8,849 mount everest height").
+  const claimed = lone ? claims(lone.text, words(question), askedNumbers) : [];
+  const named = claimed.filter((c) => c.kind === "name").slice(0, 2);
+  const counted = claimed.filter((c) => c.kind === "number").slice(0, 1);
+  const claim = (want ? (counted.length ? counted : named) : named.length ? named : counted).map((c) => c.said).join(" ");
+  const options = [claim && `${claim} ${core}`, core];
+  return options.find((q) => q && !tried.has(q.toLowerCase())) ?? null;
+}
+
+/** What a page says about the question: its sentences that are about it (as bestSentence counts), best first, cut at
+ *  `max` characters. Not the whole page: a name anywhere in 60,000 characters would back every claim. */
+export function pageEvidence(text: string, question: string, max = 1500) {
+  const asked = words(question);
+  const askedNumbers = numbers(question);
+  const want = wantsNumber(question);
+  const scored = text
+    .split(SENTENCE)
+    .map((raw) => raw.replace(/\s+/g, " ").trim())
+    .filter((s) => s.length >= 12 && s.length <= 400 && !asks(s))
+    .map((s) => ({ s, hit: hits(s, asked, askedNumbers) }))
+    .filter(({ hit }) => about(hit.words, asked))
+    .sort((a, b) => rank(b.hit, want) - rank(a.hit, want));
+  let out = "";
+  for (const { s } of scored) {
+    if (out.length + s.length > max) break;
+    out += `${s}\n`;
+  }
+  return out.trim();
+}
+
+/** Two rounds' sources as one: what a site said in each, together. */
+export function merge(into: Map<string, string>, more: Map<string, string>) {
+  for (const [site, text] of more) into.set(site, into.has(site) ? `${into.get(site)}\n${text}` : text);
+  return into;
 }

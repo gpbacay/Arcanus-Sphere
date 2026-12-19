@@ -4,10 +4,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { llm } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
-import { usePlace } from "@/shared/pane";
+import { closePane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
-import { PaneControls } from "@/shared/ui/pane-controls";
 import { COMPOSER_ID, Composer } from "./Composer";
 import { discard, releaseHeld, useBusy } from "./conversation";
 import { Icon } from "./parts";
@@ -202,7 +201,10 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
       >
         <Icon name={collapsed ? "down" : "up"} />
       </button>
-      <PaneControls page="chat" title="the chat" />
+      {/* Only close: the chat isn't moved to another section or expanded. */}
+      <button type="button" className="icon-btn" aria-label="Close the chat" title="Close" onClick={() => closePane("chat")}>
+        <Icon name="close" />
+      </button>
     </header>
   );
 }

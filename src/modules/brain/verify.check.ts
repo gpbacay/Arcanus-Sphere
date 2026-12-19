@@ -1,6 +1,6 @@
 // Run: node src/modules/brain/verify.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { siteOf, sourcesOf, unbacked, verify } from "./verify.ts";
+import { keywords, merge, nextQuery, pageEvidence, siteOf, sourcesOf, unbacked, verify } from "./verify.ts";
 
 const r = (url: string, snippet: string, title = "") => ({ url, title, snippet });
 
@@ -84,5 +84,40 @@ const moon = sourcesOf([r("https://a.example.org", "The Moon is 384,400 km away 
 assert.deepEqual(unbacked("how far is the moon", "The Moon is about 384,000 km away.", moon), []);
 assert.deepEqual(unbacked("how far is the moon", "The Moon is about 300,000 km away.", moon), ["300000"]);
 assert.deepEqual(unbacked("when did world war 2 end", "It ended in 1944.", said), ["1944"]);
+
+// The research loop (research.ts). The year asked about picks the sentence: not the one with the most words.
+const in2016 = "who is the president of philippines in 2016?";
+const wikiOnly = sourcesOf([
+  r("https://en.wikipedia.org/wiki/List_of_presidents_of_the_Philippines", "Under the Constitution of the Philippines, the president of the Philippines (Filipino: Pangulo ng Pilipinas) is both the head of state and government."),
+  r("https://en.wikipedia.org/wiki/Rodrigo_Duterte", "Rodrigo Duterte is a Filipino politician who served as the 16th president of the Philippines from 2016 to 2022."),
+]);
+const lone = verify(in2016, wikiOnly);
+assert.equal(lone.answer, null); // one site, however many of its pages
+assert.match(lone.candidates[0].text, /Duterte/);
+assert.equal(keywords(in2016), "president philippines 2016");
+// One site named someone for that year: that name is searched with the question, so other sites can back it.
+assert.equal(nextQuery(in2016, lone, new Set([in2016])), "rodrigo duterte president philippines 2016");
+assert.equal(nextQuery(in2016, lone, new Set([in2016, "rodrigo duterte president philippines 2016"])), "president philippines 2016");
+assert.equal(nextQuery(in2016, lone, new Set([in2016, "rodrigo duterte president philippines 2016", "president philippines 2016"])), null);
+// A lone sentence that doesn't hold the year isn't worth confirming: the keywords are searched instead.
+const vague = verify(in2016, sourcesOf([r("https://en.wikipedia.org/wiki/List", "Under the Constitution of the Philippines, the president of the Philippines is the head of state.")]));
+assert.equal(nextQuery(in2016, vague, new Set([in2016])), "president philippines 2016");
+// A second search's sites join the first's, and together they confirm it.
+const merged = merge(new Map(wikiOnly), sourcesOf([r("https://www.britannica.com/topic/Rodrigo-Duterte", "Rodrigo Duterte is a Filipino politician who served as president of the Philippines (2016-22).")]));
+assert.match(verify(in2016, merged).answer?.text ?? "", /Duterte/);
+// A page read: only its sentences about the question, so a name somewhere in it doesn't back everything.
+const page = "The Philippines is an archipelago. Rodrigo Duterte served as president of the Philippines from 2016 to 2022. Manila is its capital. The president of the Philippines lives in Malacañang.";
+assert.equal(pageEvidence(page, in2016).split("\n")[0], "Rodrigo Duterte served as president of the Philippines from 2016 to 2022.");
+assert.ok(!pageEvidence(page, in2016).includes("Manila"));
+
+// "When" wants a date: the sentence with one is said, not the one with the most of the question's words.
+const wall = verify(
+  "when did the berlin wall fall?",
+  sourcesOf([
+    r("https://a.example.org/x", "The Berlin Wall was a guarded wall that divided Berlin, and its fall changed Berlin. The Berlin Wall fell on 9 November 1989."),
+    r("https://b.example.net/y", "The fall of the Berlin Wall came on 9 November 1989, when the border opened."),
+  ]),
+);
+assert.match(wall.answer?.text ?? "", /1989/);
 
 console.log("verify ok");
