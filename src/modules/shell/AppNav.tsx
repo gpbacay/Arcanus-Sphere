@@ -33,7 +33,7 @@ export function AppNav() {
         <span className="app-topbar-title">Arcanus</span>
       </div>
       <button type="button" className="app-nav-btn" aria-label="Chat" title="Chat" aria-expanded={isOpen("chat")} onClick={() => togglePane("chat")}>
-        <MessageSquare size={15} aria-hidden />
+        <MessageSquare size={18} aria-hidden />
       </button>
       <button
         type="button"
@@ -44,10 +44,10 @@ export function AppNav() {
         data-live={thinking || undefined}
         onClick={() => togglePane("artifacts")}
       >
-        <Shapes size={15} aria-hidden />
+        <Shapes size={18} aria-hidden />
       </button>
       <button type="button" className="app-nav-btn" aria-label="Operating System" title="Operating System: files, version control, git graph, agents and terminal" aria-expanded={isOpen("os")} onClick={() => togglePane("os")}>
-        <FolderOpen size={15} aria-hidden />
+        <FolderOpen size={18} aria-hidden />
       </button>
       <div className="app-nav-gap" />
       <button
@@ -59,16 +59,16 @@ export function AppNav() {
         title={on ? "Turn Arcanus off" : "Turn Arcanus on"}
         onClick={() => setPower(!on)}
       >
-        <Power size={15} aria-hidden />
+        <Power size={18} aria-hidden />
       </button>
       <button type="button" className="app-nav-btn" aria-label="Account" title="Account" aria-expanded={open === "account"} aria-haspopup="dialog" onClick={() => setOpen("account")}>
-        <User size={15} aria-hidden />
+        <User size={18} aria-hidden />
       </button>
       <button type="button" className="app-nav-btn" aria-label="About" title="About" aria-expanded={open === "about"} aria-haspopup="dialog" onClick={() => setOpen("about")}>
-        <Info size={15} aria-hidden />
+        <Info size={18} aria-hidden />
       </button>
       <button type="button" className="app-nav-btn" aria-label="Settings" title="Settings" aria-expanded={open === "settings"} aria-haspopup="dialog" onClick={() => setOpen("settings")}>
-        <Settings size={15} aria-hidden />
+        <Settings size={18} aria-hidden />
       </button>
       {open === "about" ? <AboutDialog onClose={() => setOpen(null)} /> : null}
       {open === "settings" ? <SettingsDialog onClose={() => setOpen(null)} /> : null}

@@ -1,33 +1,22 @@
 "use client";
 
 /**
- * Chain of Thought, copied from https://gpbacay-arcane.vercel.app/docs/chain-of-thought.
- * The steps an AI model took, as a collapsible graph of nodes.
- * A step can hold sub-steps, which branch off it with their own nodes, to any depth, one color per level.
- * It knows nothing about the model behind it. Needs React 18+ and Tailwind.
- * Set --cot-accent on a parent for the top-level color, and --cot-bg to the background when it isn't dark.
+ * Chain of Thought: what an AI model did, as a quiet activity log. This is Arcanus's own copy of the ARCANE library's
+ * component (gpbacay-arcane docs), redrawn: one thin rail, small dots, one line per step until you open it, and a card
+ * for what a tool or a search brought back. It knows nothing about the model behind it. Needs React 19 and Tailwind.
+ * The colours are `--cot-*` (set on `.cot` in globals.css), so one place re-tones it.
  * `open` / `onOpenChange` on the trace let the chat hold it open while a reply is streaming.
  */
-import { Children, createContext, isValidElement, useContext, useId, useState, type ReactNode } from "react";
+import { Children, createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { BookOpen, Brain, ChevronDown, PenLine, Search, Terminal, X, type LucideIcon } from "lucide-react";
+import { failed, heading, kindOf, span, type ThoughtKind, type ThoughtStatus, type ThoughtStep } from "@/shared/thought";
 
-export type ThoughtStatus = "complete" | "active" | "pending";
-
-/** One step as data, for a trace you stored or streamed. `steps` are its sub-steps. */
-export type ThoughtStep = {
-  label: string;
-  description?: string;
-  status?: ThoughtStatus;
-  results?: string[];
-  steps?: ThoughtStep[];
-};
+export type { ThoughtKind, ThoughtStatus, ThoughtStep } from "@/shared/thought";
 
 const ThoughtContext = createContext<{ open: boolean; toggle: () => void; id: string; bare: boolean } | null>(null);
 
-/** Where a step sits in its list, so it can draw its own connections. */
-const PlaceContext = createContext({ depth: 0, first: true, last: true });
-
-/** The depth of the list being rendered: 0 for the top-level steps, 1 for their sub-steps, and so on. */
-const DepthContext = createContext(0);
+/** Whether a step is the last of its list: the rail runs on from every step but that one. */
+const PlaceContext = createContext({ last: true });
 
 function useThought() {
   const context = useContext(ThoughtContext);
@@ -35,37 +24,40 @@ function useThought() {
   return context;
 }
 
-// One color per level, like branch lanes in a git graph, so a sub-step's color shows which process it belongs to.
-const LANES = ["var(--cot-accent, #1db954)", "#f5a524", "#4f9cff", "#34d399"];
-const lane = (depth: number) => LANES[depth % LANES.length];
-// Mixed into the background so it is opaque: lines that meet never look darker where they overlap.
-const rail = (depth: number) => `color-mix(in srgb, ${lane(depth)} 35%, var(--cot-bg, #09090b))`;
+const ICONS: Record<ThoughtKind, LucideIcon> = { think: Brain, search: Search, read: BookOpen, tool: Terminal, write: PenLine };
 
-function Line({ depth, className }: { depth: number; className: string }) {
-  return <span aria-hidden className={`absolute w-px ${className}`} style={{ backgroundColor: rail(depth) }} />;
-}
+// The one easing and the two durations of the log: opening is a touch slower than closing.
+const EASE = "ease-[cubic-bezier(0.2,0,0,1)]";
 
-function Node({ status, depth }: { status: ThoughtStatus; depth: number }) {
-  const color = lane(depth);
+function Dot({ status }: { status: ThoughtStatus }) {
+  const look = status === "pending" ? "border border-cot-rail" : status === "failed" ? "bg-cot-error" : status === "active" ? "bg-cot-primary" : "bg-cot-ok";
   return (
-    <span
-      aria-hidden
-      className={`relative flex size-[11px] shrink-0 items-center justify-center rounded-full border-2 ${status === "pending" ? "border-dashed" : ""}`}
-      style={{ borderColor: status === "pending" ? rail(depth) : color }}
-    >
-      {status === "active" && <span className="absolute inset-0 animate-ping rounded-full opacity-60" style={{ backgroundColor: color }} />}
-      {status !== "pending" && <span className="size-[3px] rounded-full" style={{ backgroundColor: color }} />}
+    <span aria-hidden className={`absolute left-0 top-[8.5px] size-[7px] rounded-full ${look}`}>
+      {status === "active" && <span className="absolute inset-0 animate-ping rounded-full bg-cot-primary opacity-60 motion-reduce:hidden" />}
     </span>
   );
 }
 
+/** Opens and closes by animating its height, and takes its contents out of the tab order while shut. */
+function Collapse({ open, id, children }: { open: boolean; id: string; children: ReactNode }) {
+  return (
+    <div
+      id={id}
+      inert={!open}
+      className={`grid transition-[grid-template-rows,opacity] ${EASE} ${open ? "grid-rows-[1fr] duration-[180ms]" : "grid-rows-[0fr] opacity-0 duration-150"}`}
+    >
+      {/* The side padding, pulled back by the negative margin, keeps a focus ring and the active dot's ping from being clipped. */}
+      <div className="-mx-1 min-h-0 overflow-hidden px-1">{children}</div>
+    </div>
+  );
+}
+
 function StepList({ className = "", children }: { className?: string; children: ReactNode }) {
-  const depth = useContext(DepthContext);
   const items = Children.toArray(children);
   return (
-    <ol className={className}>
+    <ol className={`flex flex-col gap-1 ${className}`}>
       {items.map((item, index) => (
-        <PlaceContext.Provider key={isValidElement(item) ? item.key : index} value={{ depth, first: index === 0, last: index === items.length - 1 }}>
+        <PlaceContext.Provider key={isValidElement(item) ? item.key : index} value={{ last: index === items.length - 1 }}>
           {item}
         </PlaceContext.Provider>
       ))}
@@ -99,12 +91,12 @@ export function ChainOfThought({
   const id = useId();
   return (
     <ThoughtContext.Provider value={{ open: isOpen, toggle, id, bare }}>
-      <div className={`w-full ${className}`}>{children}</div>
+      <div className={`cot w-full ${className}`}>{children}</div>
     </ThoughtContext.Provider>
   );
 }
 
-/** The row that opens the steps. While `thinking`, its node pulses and the label reads "Thinking". */
+/** The heading that opens the steps. While `thinking`, its words shimmer and, unless you give some, read "Thinking". */
 export function ChainOfThoughtHeader({ thinking = false, children }: { thinking?: boolean; children?: ReactNode }) {
   const { open, toggle, id } = useThought();
   return (
@@ -113,15 +105,10 @@ export function ChainOfThoughtHeader({ thinking = false, children }: { thinking?
       onClick={toggle}
       aria-expanded={open}
       aria-controls={id}
-      className={`group flex w-full items-center gap-[9px] text-[11px] tracking-wide transition-colors hover:text-foreground ${open ? "text-foreground" : "text-muted-foreground"}`}
+      className="flex h-7 max-w-full items-center gap-1 rounded-[6px] text-left text-[13px] leading-5 text-cot-quiet transition-colors hover:text-cot-text aria-expanded:text-cot-text"
     >
-      <Node status={thinking ? "active" : "complete"} depth={0} />
-      <span className={`min-w-0 flex-1 truncate text-left ${thinking ? "animate-pulse" : ""}`}>
-        {children ?? (thinking ? "Thinking" : "Thought")}
-      </span>
-      <svg aria-hidden viewBox="0 0 24 24" className={`size-3.5 shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`}>
-        <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <span className={`min-w-0 truncate ${thinking ? "animate-pulse motion-reduce:animate-none" : ""}`}>{children ?? (thinking ? "Thinking" : "Thought")}</span>
+      <ChevronDown aria-hidden size={14} strokeWidth={2} className={`shrink-0 transition-transform duration-200 ${EASE} ${open ? "rotate-180" : ""}`} />
     </button>
   );
 }
@@ -129,84 +116,147 @@ export function ChainOfThoughtHeader({ thinking = false, children }: { thinking?
 export function ChainOfThoughtContent({ children }: { children: ReactNode }) {
   const { open, id } = useThought();
   return (
-    <div id={id} inert={!open} className={`grid transition-[grid-template-rows,opacity] duration-200 ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"}`}>
-      {/* The side padding, pulled back by the negative margin, keeps an active node's ping from being clipped. */}
-      <div className="-mx-2 min-h-0 overflow-hidden px-2">
-        <StepList className="pb-1 pt-3">{children}</StepList>
+    <Collapse open={open} id={id}>
+      <StepList className="pb-1 pt-3">{children}</StepList>
+    </Collapse>
+  );
+}
+
+/** Sub-steps of a step: a nested list with its own rail and dots. Can nest. */
+export function ChainOfThoughtSubsteps({ children }: { children: ReactNode }) {
+  return <StepList className="mt-1">{children}</StepList>;
+}
+
+/** What a tool or a search brought back, verbatim, dimmed and cut off after a few lines; "Show all" lifts the cut. */
+function OutputCard({ kind, label, description, output, failure }: { kind: ThoughtKind; label: ReactNode; description?: ReactNode; output: string; failure: boolean }) {
+  const Icon = ICONS[kind];
+  const body = useRef<HTMLPreElement>(null);
+  const [all, setAll] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [output, all]);
+  return (
+    <div className="w-full min-w-0 overflow-hidden rounded-[12px] border border-cot-rail bg-cot-card">
+      <div className="flex h-8 items-center gap-2 px-3 text-[12px] leading-4">
+        <Icon aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-cot-quiet" />
+        <span className="min-w-0 shrink truncate text-cot-text">{label}</span>
+        {description && !failure ? <span className="min-w-0 flex-1 basis-0 truncate text-cot-faint">{description}</span> : null}
       </div>
+      <div className="px-3 pb-2">
+        <pre ref={body} className="cot-output" data-clipped={clipped && !all} data-all={all}>
+          {output}
+        </pre>
+      </div>
+      {clipped || all ? (
+        <button type="button" onClick={() => setAll(!all)} className="mx-3 mb-2 h-6 rounded-[6px] text-[12px] text-cot-primary hover:underline">
+          {all ? "Show less" : "Show all"}
+        </button>
+      ) : null}
+      {failure ? (
+        <div className="flex items-start gap-2 border-t border-cot-rail px-3 py-2 text-[12px] leading-4 text-cot-error">
+          <X aria-hidden size={14} strokeWidth={2} className="mt-px shrink-0" />
+          <span className="min-w-0 break-words">{description ?? "Failed"}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-/** Sub-steps of a step: each branches off the step's line with its own node. Can nest. */
-export function ChainOfThoughtSubsteps({ children }: { children: ReactNode }) {
-  return <StepList className="mt-2">{children}</StepList>;
-}
-
-/** One node. Lines join it to the header, its siblings and its sub-steps. Chips and sub-steps go in `children`. */
+/**
+ * One step: a dot on the rail and a line of words. When it has something to show (a description, chips, an output,
+ * sub-steps) the line is a button that opens it. Chips and sub-steps go in `children`.
+ */
 export function ChainOfThoughtStep({
   label,
   description,
   status = "complete",
+  kind = "tool",
+  ms,
+  output,
   children,
 }: {
   label: ReactNode;
   description?: ReactNode;
   status?: ThoughtStatus;
+  kind?: ThoughtKind;
+  ms?: number;
+  output?: string;
   children?: ReactNode;
 }) {
-  const { depth, first, last } = useContext(PlaceContext);
-  const { bare } = useThought();
-  const root = depth === 0;
+  const { last } = useContext(PlaceContext);
+  const id = useId();
   const parts = Children.toArray(children);
   const substeps = parts.filter((part) => isValidElement(part) && part.type === ChainOfThoughtSubsteps);
   const rest = parts.filter((part) => !substeps.includes(part));
-  // A top-level step's line runs on to the next one, through its own sub-steps. Otherwise it ends at its last sub-step.
-  const continues = root && !last;
+  const opens = Boolean(description || output || parts.length);
+  const failure = status === "failed";
+  // A failure starts open: it is the line you came to read.
+  const [open, setOpen] = useState(failure);
+  const card = Boolean(output);
+  const words = (
+    <>
+      <span className={`min-w-0 shrink truncate text-[13px] leading-5 group-hover:text-cot-text ${status === "pending" ? "text-cot-faint" : status === "active" ? "text-cot-text" : "text-cot-quiet"}`}>{label}</span>
+      {description && !open ? <span className="min-w-0 flex-1 basis-0 truncate text-[12px] leading-4 text-cot-faint">{description}</span> : <span className="flex-1" />}
+      {ms !== undefined && ms >= 1000 ? <span className="shrink-0 font-mono text-[11px] text-cot-faint">{span(ms)}</span> : null}
+      {opens ? <ChevronDown aria-hidden size={12} strokeWidth={2} className={`shrink-0 text-cot-faint transition-transform duration-200 ${EASE} ${open ? "rotate-180" : ""}`} /> : null}
+    </>
+  );
   return (
-    <li className={`relative pl-5 transition-[opacity,translate] duration-300 starting:-translate-y-1 starting:opacity-0 ${last ? "" : root ? "pb-3" : "pb-2"}`}>
-      {root && first && !bare && <Line depth={0} className="-top-[15px] left-[5px] h-[18px]" />}
-      {continues && <Line depth={depth} className="-bottom-[3px] left-[5px] top-[14px]" />}
-      {!root && (
-        <>
-          {!last && <Line depth={depth - 1} className="-left-[15px] bottom-0 top-0" />}
-          <span
-            aria-hidden
-            className="absolute -left-[15px] top-0 h-[9px] w-[15px] border-b border-l"
-            style={{ borderColor: rail(depth) }}
-          />
-        </>
+    <li className="relative pl-5 transition-[opacity,translate] duration-150 starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none">
+      {/* The rail, from under this dot to the top of the next. */}
+      {!last && <span aria-hidden className="absolute -bottom-[12.5px] left-[3px] top-[15.5px] w-px bg-cot-rail" />}
+      <Dot status={status} />
+      {opens ? (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-controls={id}
+          className="group flex min-h-6 w-full min-w-0 items-center gap-2 rounded-[6px] text-left"
+        >
+          {words}
+        </button>
+      ) : (
+        <div className="flex min-h-6 w-full min-w-0 items-center gap-2">{words}</div>
       )}
-      <span className="absolute left-0 top-[3px]">
-        <Node status={status} depth={depth} />
-      </span>
-      <div className="relative">
-        {substeps.length > 0 && !continues && <Line depth={depth} className="-bottom-2 -left-[15px] top-[14px]" />}
-        <p className={`text-[12px] leading-[17px] ${status === "pending" ? "text-muted-foreground" : "text-foreground"}`}>{label}</p>
-        {description && <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{description}</p>}
-        {rest}
-      </div>
-      <DepthContext.Provider value={depth + 1}>{substeps}</DepthContext.Provider>
+      {opens ? (
+        <Collapse open={open} id={id}>
+          <div className="flex min-w-0 flex-col gap-2 pb-1 pt-1">
+            {description && !card ? <p className={`break-words text-[12px] leading-4 ${failure ? "text-cot-error" : "text-cot-faint"}`}>{description}</p> : null}
+            {rest}
+            {card ? <OutputCard kind={kind} label={label} description={description} output={output!} failure={failure} /> : null}
+            {substeps}
+          </div>
+        </Collapse>
+      ) : null}
     </li>
   );
 }
 
 /** Chips under a step: what a search, a recall or a tool came back with. */
 export function ChainOfThoughtResults({ children }: { children: ReactNode }) {
-  return <div className="mt-1.5 flex flex-wrap gap-1.5">{children}</div>;
+  return <div className="flex flex-wrap gap-1.5">{children}</div>;
 }
 
 export function ChainOfThoughtResult({ children }: { children: ReactNode }) {
-  return <span className="max-w-full truncate rounded-md border border-border bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{children}</span>;
+  return <span className="inline-flex h-6 max-w-full items-center truncate rounded-[8px] border border-cot-rail px-2 text-[11px] leading-4 text-cot-quiet">{children}</span>;
 }
 
-function StepFromData({ step: { results, steps, ...step } }: { step: ThoughtStep }) {
+function StepFromData({ step }: { step: ThoughtStep }) {
+  const { results, steps, label, description, status, ms, output } = step;
   return (
-    <ChainOfThoughtStep {...step}>
+    <ChainOfThoughtStep label={label} description={description} status={failed(step) ? "failed" : status} kind={kindOf(step)} ms={ms} output={output}>
       {results?.length ? (
         <ChainOfThoughtResults>
-          {results.map((result) => (
-            <ChainOfThoughtResult key={result}>{result}</ChainOfThoughtResult>
+          {results.map((result, index) => (
+            <ChainOfThoughtResult key={`${index}:${result}`}>{result}</ChainOfThoughtResult>
           ))}
         </ChainOfThoughtResults>
       ) : null}
@@ -221,10 +271,17 @@ function StepFromData({ step: { results, steps, ...step } }: { step: ThoughtStep
   );
 }
 
-/** A whole trace from data. Closed by default. */
+/** What a live heading says: the newest step in progress, in its own words, else "Thinking". */
+const doing = (steps: ThoughtStep[]) => {
+  const now = steps.findLast((step) => step.status === "active");
+  return now ? now.description || now.label : "Thinking";
+};
+
+/** A whole trace from data. Closed by default. Without a `label` the heading says how long it took and what it did. */
 export function ChainOfThoughtTrace({
   label,
   steps,
+  ms,
   thinking = false,
   defaultOpen = false,
   open,
@@ -233,6 +290,8 @@ export function ChainOfThoughtTrace({
 }: {
   label?: ReactNode;
   steps: ThoughtStep[];
+  /** How long the reply took, for the heading. */
+  ms?: number;
   thinking?: boolean;
   defaultOpen?: boolean;
   open?: boolean;
@@ -240,9 +299,13 @@ export function ChainOfThoughtTrace({
   /** Skip the collapse header. Use when the trace already lives under its own heading. */
   bare?: boolean;
 }) {
+  const { verb, time, summary } = heading(steps, ms);
+  // The verb stays quiet-to-bright with hover and open; the time and the summary stay faint.
+  const quiet = [time, summary].filter(Boolean).join(" · ");
+  const words = label ?? (thinking ? doing(steps) : <>{time ? verb : "Worked"}{quiet ? <span className="text-cot-faint"> {time ? "" : "· "}{quiet}</span> : null}</>);
   return (
     <ChainOfThought bare={bare} defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange}>
-      {bare ? null : <ChainOfThoughtHeader thinking={thinking}>{label}</ChainOfThoughtHeader>}
+      {bare ? null : <ChainOfThoughtHeader thinking={thinking}>{label || thinking || quiet ? words : undefined}</ChainOfThoughtHeader>}
       <ChainOfThoughtContent>
         {steps.map((step, index) => (
           <StepFromData key={index} step={step} />

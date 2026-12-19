@@ -20,7 +20,7 @@ export function PaneControls({ page, title, close = true }: { page: Page; title:
         label={`Move ${title}`}
         title="Move to another section"
         className="pane-move"
-        trigger={<Columns3 size={15} />}
+        trigger={<Columns3 size={16} />}
         items={(["left", "center", "right"] as const).map((k) => ({ label: NAMES[k], checked: home === k, run: () => movePane(page, k) }))}
       />
       {side ? (
@@ -32,7 +32,7 @@ export function PaneControls({ page, title, close = true }: { page: Page; title:
           title={wide ? "Collapse" : `Expand over the center (the center moves to the ${side === "left" ? "right" : "left"})`}
           onClick={() => toggleExpand(side)}
         >
-          {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       ) : null}
       {close ? (

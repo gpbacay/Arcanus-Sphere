@@ -2,6 +2,7 @@
 export { brainEngine, recallNotes, routeNames, teach, think, type Plan } from "./brain";
 export { recallPassages } from "./library";
 export { asksForFact, lookupQuery } from "./shelf";
+export { almanac, fresh, type Known } from "./almanac";
 export { grounding } from "./ground";
 export { research, worldly, type Researched } from "./research";
 export { unbacked } from "./verify";

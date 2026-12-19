@@ -70,7 +70,10 @@ let made: Promise<string> | null = null;
 export const seal = () =>
   (made ??= fonts().then((faces) => {
     const root = getComputedStyle(document.documentElement);
-    const tokens = TOKENS.map((name) => `--${name}:${root.getPropertyValue(`--${name}`)}`).join(";");
+    // The sealed pages still mean "hover fill" by --surface, --surface-2 and --surface-3 (the app's own --surface is now
+    // the Material 3 pane colour): hand them the fills under their old names until they are re-toned (Task C6).
+    const FILL: Record<string, string> = { surface: "fill-1", "surface-2": "fill-2", "surface-3": "fill-3" };
+    const tokens = TOKENS.map((name) => `--${name}:${root.getPropertyValue(`--${FILL[name] ?? name}`)}`).join(";");
     return (
       `<!doctype html><meta charset="utf-8">` +
       `<meta http-equiv="Content-Security-Policy" content="${SEALED_CSP}">` +

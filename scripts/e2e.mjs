@@ -3,6 +3,7 @@
 // Run: npm run build && npm run e2e      (add `-- --offline` to prove a boot with every outside host blocked;
 //                                         run it online once first, so the models are in the profile's cache)
 //      npm run e2e -- --smollm            SmolLM2-135M writes the replies, not Qwen3 (with --voice too)
+//      npm run e2e -- --shots <dir>       pictures (desktop, trace, web-trace, settings, phone, long-phone) saved into <dir>, then stop
 //      npm run e2e -- --voice             live voice instead, through a fake microphone (Windows: System.Speech says
 //                                         the lines). Add --control to block Smart Turn and see the pause alone decide.
 // It starts `next start` on port 3111 itself and drives Chrome over the DevTools protocol (Node 22 has WebSocket).
@@ -19,7 +20,10 @@ const PORT = 3111, DEBUG = 9333, URL_ = `http://localhost:${PORT}/`;
 const offline = process.argv.includes("--offline");
 const voice = process.argv.includes("--voice"), control = process.argv.includes("--control");
 // --smollm: SmolLM2-135M writes the replies (Settings' choice), not the default Qwen3-0.6B on WebGPU.
-const smollm = process.argv.includes("--smollm");
+// --shots <dir>: save pictures of the app into <dir> and stop (it implies --smollm: Qwen3 costs 1.3 GB and 90 s to load).
+const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
+if (process.argv.includes("--shots") && !shots) throw new Error("--shots needs a folder: npm run e2e -- --shots <dir>");
+const smollm = process.argv.includes("--smollm") || !!shots;
 const chromePath =
   process.env.CHROME ??
   ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
@@ -167,11 +171,11 @@ try {
     await send("Input.insertText", { text: value });
   };
   const enter = () => send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: String.fromCharCode(13) });
-  const ask = async (message) => {
+  const ask = async (message, seconds = 180) => {
     const before = await page(`document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length`);
     await type(".composer textarea", message);
     await enter();
-    await until(`a reply to "${message}"`, () => page(`!document.querySelector('.msg[aria-busy]') && document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length > ${before}`), 180);
+    await until(`a reply to "${message}"`, () => page(`!document.querySelector('.msg[aria-busy]') && document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length > ${before}`), seconds);
     return { reply: await text(".msg[data-role=assistant]:not([data-kind]) .msg-bubble"), trace: await text(".msg[data-role=assistant]:not([data-kind]) .msg-trace") };
   };
 
@@ -191,6 +195,14 @@ try {
     await sleep(1000);
     await until("the sign-in form, SmolLM2 chosen", () => page(`!!document.querySelector('.signin-pane')`));
   }
+  if (shots) {
+    // The sign-in pane is only there before the first sign-in, so its picture is taken here, not with the others.
+    mkdirSync(shots, { recursive: true });
+    await sleep(800);
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(shots, "signin.png"), Buffer.from(data, "base64"));
+    log(`shot ${join(shots, "signin.png")}`);
+  }
   await type(".signin-pane input", "e2e-tester");
   await type(".signin-pane input[type=password]", "not-my-password");
   await click(".signin-pane .btn-primary");
@@ -209,9 +221,102 @@ try {
   log(`greeting ${since()}: ${greeting}`);
 
   // The models: a first run downloads them unless `npm run models` put them on this server.
-  const boot = await until("the models to load", async () => ((await text(".msg[data-kind=boot] .msg-trace button")).startsWith("Boot log") ? text(".msg[data-kind=boot] .msg-trace button") : ""), offline && smollm ? 60 : offline ? 300 : 900);
+  // The heading is the first button of the trace; its rows are buttons too.
+  const heading = () => page(`document.querySelector(".msg[data-kind=boot] .msg-trace button")?.textContent ?? ""`);
+  const boot = await until("the models to load", async () => ((await heading()).startsWith("Boot log") ? heading() : ""), offline && smollm ? 60 : offline ? 300 : 900);
   if (!/3\/4 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
   log(`models ready ${since()}: ${boot}`);
+
+  if (shots) {
+    // Pictures for judging the look by eye, then out: nothing after this block runs.
+    mkdirSync(shots, { recursive: true });
+    const shoot = async (name) => {
+      const { data } = await send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(shots, name), Buffer.from(data, "base64"));
+      log(`shot ${join(shots, name)}`);
+    };
+    const sumShot = await ask("What's (12 + 8) * 3?");
+    log("shots: math:", sumShot.reply);
+    // Before the almanac this one may take a web search (and a check or two), so give it a minute and go on either way.
+    const capital = await ask("what is the capital of the Philippines?", 60).catch((err) => ({ reply: `(no reply: ${err.message})`, trace: "" }));
+    log(`shots: capital: ${capital.reply} · trace: ${capital.trace.replace(/\s+/g, " ").slice(0, 300)}`);
+    await sleep(500);
+    await shoot("desktop.png");
+    // The composer with a draft in it and the focus ring, then a pop-up menu (a section's "Move to another section"). Both are put back.
+    await type(".composer textarea", "Tell me a little about the sphere");
+    await sleep(300);
+    await shoot("composer.png");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await click(".art-head .pane-move");
+    await sleep(400);
+    await shoot("menu.png");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await sleep(300);
+    // The last reply's trace, opened: its heading is the first button of the last trace (the rows after it are buttons too).
+    const openTrace = async () => {
+      await page(`(() => { document.querySelector("[data-shot]")?.removeAttribute("data-shot"); const b = [...document.querySelectorAll('.msg[data-role=assistant]:not([data-kind]) .msg-trace')].at(-1).querySelector("button"); b.scrollIntoView({ block: "center" }); b.setAttribute("data-shot", ""); })()`);
+      await click("[data-shot]");
+      await sleep(500);
+      // The opened steps grow downward: bring the end of the reply into view, so the last step is in the picture.
+      await page(`document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').item(document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length - 1).scrollIntoView({ block: "end" })`);
+      await sleep(300);
+    };
+    await openTrace();
+    await shoot("trace.png");
+    // A web answer has the search row, its seconds and the card of what the sites said. Needs the internet.
+    if (!offline) {
+      const everest = await ask("how tall is mount everest?", 90).catch((err) => ({ reply: `(no reply: ${err.message})`, trace: "" }));
+      log(`shots: everest: ${everest.reply} · trace: ${everest.trace.replace(/\s+/g, " ").slice(0, 300)}`);
+      await openTrace();
+      // Open its search row, the one that holds the sites' lines.
+      await page(`(() => { const b = [...document.querySelectorAll('.msg[data-role=assistant]:not([data-kind]) .msg-trace')].at(-1).querySelectorAll("button"); [...b].find((x) => /Checked the web|Searched/.test(x.textContent))?.click(); })()`);
+      await sleep(500);
+      await page(`document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').item(document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length - 1).scrollIntoView({ block: "end" })`);
+      await sleep(300);
+      await shoot("web-trace.png");
+    }
+    await click('[aria-label="Settings"]');
+    await until("the Settings dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
+    await sleep(500);
+    await shoot("settings.png");
+    await click('.app-dialog [aria-label="Close"]');
+    await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
+    // The Account dialog: text fields, a text button beside a filled one.
+    await click('[aria-label="Account"]');
+    await until("the Account dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
+    await sleep(500);
+    await shoot("account.png");
+    await click('.app-dialog [aria-label="Close"]');
+    await until("the Account dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    // A phone has a finger, not a mouse: the touch sizes are under (hover: none), which an emulated phone doesn't match by itself.
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] });
+    await sleep(800);
+    // A phone shows one pane at a time, and the one that was open last is not always the chat.
+    // A web answer opens the search engine, which can stay in front of the chat: press Chat (on a phone that brings an open pane to the front) until the thread is what shows.
+    for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
+      await click('.app-nav-btn[aria-label="Chat"]');
+      await sleep(800);
+    }
+    await shoot("phone.png");
+    log(`shots: sideways scroll on the phone: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
+    // A seeded long step, on the phone: a 300-letter label and description, and 4,000 characters in a card, must stay one
+    // line and six lines until opened. Only the page is changed (React isn't told), and nothing after this runs.
+    await page(`(() => {
+      const trace = [...document.querySelectorAll('.msg[data-role=assistant]:not([data-kind]) .msg-trace')].at(-1);
+      const rows = trace.querySelectorAll("li > button, li > div.flex");
+      rows[1].children[0].textContent = "A very long label ".repeat(17);
+      rows[1].children[1].textContent = "and a very long description ".repeat(11);
+      const pre = trace.querySelector(".cot-output");
+      if (pre) pre.textContent = Array.from({ length: 80 }, (_, i) => "line " + i + " of a tool result that is a good deal longer than the column is wide, so it wraps").join("\\n");
+    })()`);
+    await sleep(500);
+    await shoot("long-phone.png");
+    log(`shots: sideways scroll with the long step: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
+    console.log(`e2e shots ok${offline ? " (offline)" : ""}`);
+    stop(0);
+  }
 
   if (voice) {
     // Smart Turn (listen/turn.worker.ts) hears whether a pause ends what was being said. "I want to know, um, if" and

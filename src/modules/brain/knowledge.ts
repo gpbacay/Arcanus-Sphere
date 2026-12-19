@@ -9,7 +9,7 @@ import { identityBrief, personality } from "@/modules/harness";
 export const connectionNote = (online: boolean) =>
   online
     ? "Right now I am online: this device is connected to the internet, so I can search the web and read pages too."
-    : "Right now I am offline: this device has no internet connection. I still think, talk, tell the time, do math and remember, all on this device. Only searching the web and reading pages need a connection.";
+    : "Right now I am offline: this device has no internet connection. I still think, talk, tell the time, do math, remember, and I know the world's countries: their capitals, leaders, currencies and sizes, all on this device. Only searching the web and reading pages need a connection.";
 
 export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
   {

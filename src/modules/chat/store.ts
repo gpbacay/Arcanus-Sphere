@@ -60,6 +60,8 @@ const blankChat = (): Chat => ({ id: crypto.randomUUID(), title: "Untitled", mes
 
 // ------------------------------------------------------------------ saving
 
+const KINDS: unknown[] = ["think", "search", "read", "tool", "write"];
+
 function asTrace(value: unknown): ThoughtStep[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const steps = value.flatMap((step): ThoughtStep[] => {
@@ -70,6 +72,9 @@ function asTrace(value: unknown): ThoughtStep[] | undefined {
         description: typeof step.description === "string" ? step.description : undefined,
         results: Array.isArray(step.results) ? step.results.filter((r: unknown) => typeof r === "string") : undefined,
         steps: asTrace(step.steps),
+        kind: KINDS.includes(step.kind) ? step.kind : undefined,
+        ms: typeof step.ms === "number" && Number.isFinite(step.ms) ? step.ms : undefined,
+        output: typeof step.output === "string" ? step.output.slice(0, 4000) : undefined,
       },
     ];
   });

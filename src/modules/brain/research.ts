@@ -54,7 +54,7 @@ export async function research(question: string, parent: string | null): Promise
   if (found.check && (await showCheck(found.check, question))) {
     settle(looking, { content: "The search engine asked for a person", detail: found.check });
     const kept = thought("keep_best", "Waiting for you to clear the check", { parents: [looking] });
-    return { line: checkLine(found.check), known: false, kept, said: new Map(), evidence: [], keep: () => undefined, step: { label: "Waiting for you", description: `${found.engine} answered alone: the search engine asked for a person`, results: [found.check] } };
+    return { line: checkLine(found.check), known: false, kept, said: new Map(), evidence: [], keep: () => undefined, step: { label: "Waiting for you", description: `${found.engine} answered alone: the search engine asked for a person`, results: [found.check], kind: "search" } };
   }
   const said = sourcesOf(found.results, found.brief);
   const keep = (answer: string, sites: string[] = []) =>
@@ -83,7 +83,7 @@ export async function research(question: string, parent: string | null): Promise
       said,
       evidence,
       keep,
-      step: { label: "Checked the web: not confirmed", description: verdict.why, results: verdict.sites.slice(0, 4) },
+      step: { label: "Checked the web: not confirmed", description: verdict.why, results: verdict.sites.slice(0, 4), kind: "search", output: evidence.join("\n") },
     };
   }
   const sites = [best.site, ...best.backers];
@@ -96,7 +96,7 @@ export async function research(question: string, parent: string | null): Promise
     evidence,
     answer: best.text.replace(/\s+([.,;:!?])/g, "$1"),
     keep: (answer, backers = sites) => keep(answer, backers),
-    step: { label: `Checked the web: ${sites.length} sites agree`, description: `on "${best.anchor}"${best.against.length ? ` · ${best.against.length} disagreed` : ""}`, results: sites.slice(0, 4) },
+    step: { label: `Checked the web: ${sites.length} sites agree`, description: `on "${best.anchor}"${best.against.length ? ` · ${best.against.length} disagreed` : ""}`, results: sites.slice(0, 4), kind: "search", output: evidence.join("\n") },
   };
 }
 

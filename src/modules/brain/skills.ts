@@ -544,13 +544,14 @@ export const SKILLS: Skill[] = [
       const call = `${tool.name} ${JSON.stringify(args)}`;
       if (tool.mcp && !allowedTools.has(call)) {
         const asked = `Run the ${tool.name} tool on ${new URL(tool.mcp).host}${read.length ? ` with ${read.join(", ")}` : ""}? I'll ask again if it needs different arguments.`;
-        if (!window.confirm(asked)) return { step: { label: `Tool · ${tool.name}`, description: "You said no, so it did not run" }, reply: `I didn't run ${tool.name}.` };
+        if (!window.confirm(asked)) return { step: { label: `Tool · ${tool.name}`, description: "You said no, so it did not run", kind: "tool" }, reply: `I didn't run ${tool.name}.` };
         allowedTools.add(call);
       }
       guard(); // the dialog may have stood open while you said stop
+      const result = await callTool(tool.name, text, args);
       return {
-        step: { label: `Tool · ${tool.name}`, description: arc?.name === tool.name ? "ARC 1 chose this tool" : tool.mcp ? `MCP ${tool.mcp}` : "Harness", results: read.length ? [`ARC 1 read: ${read.join(", ")}`] : undefined },
-        reply: await callTool(tool.name, text, args),
+        step: { label: `Tool · ${tool.name}`, description: arc?.name === tool.name ? "ARC 1 chose this tool" : tool.mcp ? `MCP ${tool.mcp}` : "Harness", results: read.length ? [`ARC 1 read: ${read.join(", ")}`] : undefined, kind: "tool", output: result.slice(0, 4000) },
+        reply: result,
       };
     },
   },

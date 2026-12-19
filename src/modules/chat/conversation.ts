@@ -1,7 +1,7 @@
 // Answering a message: brain decides, the language model writes, the voice speaks, each sentence as it is written.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { archive, asksForFact, coreOf, exchanges, factsIn, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Plan, type Researched } from "@/modules/brain";
+import { almanac, archive, asksForFact, coreOf, exchanges, factsIn, fresh, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
@@ -16,10 +16,16 @@ import { chatLine, openArtifact, openPane, pane, pin, shownAt } from "@/shared/p
 import { power, setPower } from "@/shared/power";
 import { stageShown, whenShown } from "@/shared/stage";
 import { Store, bootInTurn, engineSettled, errorText, useStore, type Engine } from "@/shared/store";
+import { timed } from "@/shared/thought";
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { MAX, chatStore, currentChat, newChat, push, remove, select, write, type Msg, type Removal } from "./store";
 
-export type Live = { chatId: string; trace: ThoughtStep[]; text: string; /** When the reply began: "Thought 17s" is counted from here. */ begun?: number };
+export type Live = { chatId: string; trace: ThoughtStep[]; text: string; /** When the reply began: "Thought 17s" is counted from here. */ begun?: number; /** When each step first showed, by its place in `trace`: a step's time runs to the next one's. */ times?: number[] };
+
+/** Note now as the moment every step of `trace` not yet seen first showed. */
+const stamp = (times: number[], trace: ThoughtStep[]) => {
+  for (let i = times.length; i < trace.length; i++) times[i] = Date.now();
+};
 
 /** The reply being written right now, if any. */
 export const live = new Store<{ reply: Live | null }>({ reply: null });
@@ -597,7 +603,12 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
   const mine = ++gen;
   const stale = () => mine !== gen;
   const begun = Date.now();
-  const show = (trace: ThoughtStep[], text = "") => !stale() && live.set({ reply: { chatId, trace, text, begun } });
+  const times: number[] = [];
+  const show = (trace: ThoughtStep[], text = "") => {
+    if (stale()) return;
+    stamp(times, trace);
+    live.set({ reply: { chatId, trace, text, begun, times } });
+  };
   // Manners: "Sir" or "Ma'am" from the account, once, where a person would say it (harness courteous). Not in an
   // agent's work, which is read as a document. Said and shown alike, since both pass through polite().
   const title = skill ? "" : titleFor(account.state.user?.gender);
@@ -605,7 +616,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
   const say = (text: string) => sayAll(polite(text));
   const finish = (text: string, trace: ThoughtStep[]) => {
     if (stale()) return;
-    push(chatId, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace, ms: Date.now() - begun });
+    push(chatId, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun });
     live.set({ reply: null });
   };
   voice.cancel();
@@ -673,9 +684,26 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // never confirmed. What it writes is then held to the same rule (unbacked): its names and numbers must be on two
     // sites, or the sites' own agreed sentence (or "I don't know") is said instead.
     let web: Researched | null = null;
-    if (!skill && plan.route === "chat" && !plan.facts?.length && asksForFact(user.text) && !local) {
-      const earlier = prior.findLast((m) => m.role === "user" && m.text && !m.kind)?.text ?? "";
-      const query = lookupQuery(user.text, earlier);
+    // The almanac comes before the books and the web: the world's countries (capitals, leaders, currencies, sizes) are
+    // on this device, so asking for one needs no search and no internet. Its match is exact, so it is asked whether or
+    // not the words look like a question ("capital of Japan"). A leader can change: online and with an almanac older
+    // than 180 days, the web is asked as well, and the almanac's line is what's said when the web can't confirm anything.
+    const factual = !skill && plan.route === "chat" && !plan.facts?.length && !local;
+    const earlier = factual ? (prior.findLast((m) => m.role === "user" && m.text && !m.kind)?.text ?? "") : "";
+    const query = factual ? lookupQuery(user.text, earlier) : "";
+    const known = factual ? almanac(query) : null;
+    const fromAlmanac = (k: Known): ThoughtStep => ({ label: "From my almanac", description: `${k.country} · Wikidata, ${k.asOf}`, kind: "read" });
+    const sayKnown = (k: Known, steps: ThoughtStep[] = []) => {
+      const said = thought("generate", "Answered from my almanac", { parents: [decision], detail: k.country });
+      say(k.line);
+      voiced(said)();
+      finish(k.line, [...trace, ...steps, fromAlmanac(k)]);
+    };
+    if (known && !(known.volatile && navigator.onLine && !fresh(known.asOf))) {
+      sayKnown(known);
+      return;
+    }
+    if (factual && asksForFact(user.text)) {
       const passages = await recallPassages(query).catch(() => []);
       if (stale()) return;
       if (passages[0]) {
@@ -696,14 +724,26 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
           plan = { ...plan, facts: found.evidence, source: WEB_SOURCE };
           trace = [...trace, { label: "Not in my books", description: query }, found.step];
         } else if (found) {
+          const searched = [{ label: "Not in my books", description: query }, found.step];
+          // The sites couldn't confirm it: the almanac's line, however old, is better than "I don't know".
+          if (known && !found.known) return sayKnown(known, searched);
           if (found.answer) found.keep(found.answer);
           const said = thought("generate", found.known ? "Said what the sources agree on" : "Said I don't know", { parents: [found.kept], detail: "no language model" });
           say(found.line);
           voiced(said)();
-          finish(found.line, [...trace, { label: "Not in my books", description: query }, found.step]);
+          finish(found.line, [...trace, ...searched]);
           return;
+        } else if (known) {
+          // The web couldn't be reached (research returned null).
+          return sayKnown(known, [{ label: "Not in my books", description: query }]);
         }
       }
+    }
+    // An old leader's name that the web wasn't asked about (it isn't a question the web takes): still the almanac's
+    // line, not the language model's guess.
+    if (known && !web) {
+      sayKnown(known);
+      return;
     }
     // A tool or a web result is spoken as it is. SmolLM2 rewrites those into something else, so it is not called.
     // A note about Arcanus, including who made it, is written by SmolLM2.
@@ -820,8 +860,8 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const named = strict ? missedName(asked, text, built.evidence) : null;
     const weak = web ? unbacked(asked, text, web.said) : [];
     if (web && (weak.length || (grounded && grounded.score < 0.5))) {
-      // Not what the sites say: their own agreed sentence, or that I don't know.
-      text = web.line;
+      // Not what the sites say: their own agreed sentence, or (when they agreed on none) the almanac's, or that I don't know.
+      text = !web.answer && known ? known.line : web.line;
       if (web.answer) web.keep(web.answer);
       voice.cancel();
       say(text);
@@ -845,6 +885,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       ? {
           label: `Checked against its sources: ${Math.round(grounded.score * 100)}% grounded`,
           description: `${grounded.supported} of ${grounded.sentences} sentences backed by the evidence`,
+          kind: "think" as const,
           results: grounded.unsupported.slice(0, 3).map((u) => `not in the sources: ${u.slice(0, 70)}`),
         }
       : null;
@@ -853,9 +894,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       ...trace,
       wrote,
       ...(checked ? [checked] : []),
-      ...(named ? [{ label: "Corrected: it missed the name you asked for", description: "Said from my notes instead" }] : []),
-      ...(web ? [weak.length ? { label: "Not backed by the sites, so not said", description: `${weak.slice(0, 3).join(", ")} on fewer than two sites` } : { label: "Backed by the sites", description: "Every name and number it wrote is on two or more of them" }] : []),
-      ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said" }] : []),
+      ...(named ? [{ label: "Corrected: it missed the name you asked for", description: "Said from my notes instead", kind: "think" as const }] : []),
+      ...(web ? [weak.length ? { label: "Not backed by the sites, so not said", description: `${weak.slice(0, 3).join(", ")} on fewer than two sites`, kind: "think" as const } : { label: "Backed by the sites", description: "Every name and number it wrote is on two or more of them", kind: "think" as const }] : []),
+      ...(known && text === known.line ? [fromAlmanac(known)] : []),
+      ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said", kind: "think" as const }] : []),
       ...(voice.state.state.off ? [] : [{ label: "Paradee-8M spoke it", description: "Sentence by sentence, as it was written" }]),
     ]);
   } catch (err) {
@@ -877,7 +919,10 @@ async function answerCall(chatId: string, user: Msg, decision: string, stale: ()
     { label: "Read the message", description: user.text },
     { label: "Called by name", description: 'A call for attention, read as "Are you there? Are you listening?"' },
   ];
-  live.set({ reply: { ...live.state.reply, chatId, trace: [...trace, { label: "SmolLM2", description: "Writing on this device", status: "active" }], text: "" } });
+  const writing: ThoughtStep[] = [...trace, { label: "SmolLM2", description: "Writing on this device", status: "active" }];
+  const reply = live.state.reply;
+  if (reply?.times) stamp(reply.times, writing); // the same array `show` keeps, so these steps are timed too
+  live.set({ reply: { ...reply, chatId, trace: writing, text: "" } });
   const said = thought("generate", "Answering my name", { parents: [decision], active: true, detail: "SmolLM2, sampled" });
   const drafts: string[] = [];
   try {
@@ -980,7 +1025,7 @@ export function stop() {
     text: partial ? `${partial} …` : "Stopped.",
     at: Date.now(),
     ms: reply.begun ? Date.now() - reply.begun : undefined,
-    trace: [...reply.trace.map((s) => ({ ...s, status: undefined })), { label: "Stopped", description: "You stopped Arcanus before it finished." }],
+    trace: timed([...reply.trace.map((s) => ({ ...s, status: undefined })), { label: "Stopped", description: "You stopped Arcanus before it finished." }], reply.times ?? [], Date.now()),
   });
 }
 

@@ -34,7 +34,7 @@ const look = EditorView.theme(
     "&": { height: "100%", fontSize: "12px", backgroundColor: "transparent" },
     ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55", scrollbarWidth: "thin" },
     ".cm-gutters": { backgroundColor: "transparent", border: "none", color: "var(--text-faint)" },
-    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--surface)" },
+    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--fill-1)" },
     "&.cm-focused": { outline: "none" },
     ".cm-minimap-gutter": { borderLeft: "1px solid var(--line)" },
   },
