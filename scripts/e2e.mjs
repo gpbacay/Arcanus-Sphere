@@ -3,7 +3,8 @@
 // Run: npm run build && npm run e2e      (add `-- --offline` to prove a boot with every outside host blocked;
 //                                         run it online once first, so the models are in the profile's cache)
 //      npm run e2e -- --smollm            SmolLM2-135M writes the replies, not Qwen3 (with --voice too)
-//      npm run e2e -- --shots <dir>       pictures (desktop, trace, web-trace, settings, phone, long-phone) saved into <dir>, then stop
+//      npm run e2e -- --shots <dir>       pictures (desktop, trace, web-trace, settings, os, editor, terminal, scm, agents, the center's tabs,
+//                                         docked chats, phone, long-phone, ar) saved into <dir>, then stop
 //      npm run e2e -- --voice             live voice instead, through a fake microphone (Windows: System.Speech says
 //                                         the lines). Add --control to block Smart Turn and see the pause alone decide.
 // It starts `next start` on port 3111 itself and drives Chrome over the DevTools protocol (Node 22 has WebSocket).
@@ -88,6 +89,8 @@ const chrome = spawn(
     "--headless=new", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist", "--no-first-run", "--window-size=1400,900",
     `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmpdir(), "arcanus-e2e-profile")}`,
     ...(offline || control ? ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost"] : []),
+    // The /ar page's picture needs a camera: Chrome's fake one (a test pattern) answers, with no prompt.
+    ...(shots ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
     ...(microphone ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${microphone}%noloop`, "--autoplay-policy=no-user-gesture-required"] : []),
     "about:blank",
   ],
@@ -291,6 +294,63 @@ try {
       await sleep(300);
       await shoot("web-trace.png");
     }
+    // The Operating System and the artifacts, one picture each: files, an open file, the terminal, version control, the git
+    // graph, the agents, and the tabs of the center. Each step is allowed to fail: the picture is taken either way.
+    const clickWhere = async (selector, re) => {
+      const found = await page(`(() => { document.querySelector("[data-shot]")?.removeAttribute("data-shot"); const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => ${re}.test(x.textContent + " " + (x.getAttribute("aria-label") ?? ""))); b?.scrollIntoView({ block: "center" }); b?.setAttribute("data-shot", ""); return !!b; })()`);
+      if (found) await click("[data-shot]");
+      return found;
+    };
+    const step = (what, run) => run().catch((err) => log(`shots: ${what}: ${err.message}`));
+    await step("the file tree", async () => {
+      await clickWhere(".tree-row", /\.arcanus/);
+      await sleep(600);
+      await shoot("os.png");
+    });
+    await step("a file open in the editor", async () => {
+      // Under .arcanus: ARCANUS.md, then self.md.
+      if (!(await clickWhere(".tree-row", /ARCANUS\.md/)) && !(await clickWhere(".tree-row", /self\.md/))) throw new Error("no file to open");
+      await sleep(1200);
+      await shoot("editor.png");
+    });
+    await step("the terminal", async () => {
+      // Opening a file may already have opened the panel.
+      if (!(await page(`!!document.querySelector(".term-prompt input")`))) await click('[aria-label="Show the terminal"]');
+      await until("the terminal prompt", () => page(`!!document.querySelector(".term-prompt input")`), 10);
+      await type(".term-prompt input", "help");
+      await enter();
+      await sleep(1500);
+      await shoot("terminal.png");
+      await click('[aria-label="Hide the terminal"]');
+    });
+    await step("version control", async () => {
+      await click('.os-view[aria-label="Source control"]');
+      await sleep(2000);
+      await shoot("scm.png");
+      await click('.os-view[aria-label="Git graph"]');
+      await sleep(1500);
+      await shoot("scm-graph.png");
+    });
+    await step("the agents", async () => {
+      await click('.os-view[aria-label="Agents"]');
+      await sleep(800);
+      await shoot("agents.png");
+      await click('.os-view[aria-label="Files"]');
+    });
+    for (const [name, file] of [["Search engine", "search.png"], ["Graph of Thought", "graph.png"], ["World map", "map.png"], ["Graph Engine", "graph-engine.png"]]) {
+      await step(name, async () => {
+        await tab(name);
+        await sleep(name === "World map" ? 6000 : 1500);
+        await shoot(file);
+      });
+    }
+    // The docked chat at its narrowest: 280px is the column's minimum, so a 1100px window shows it (330px is docked.png).
+    await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 804, deviceScaleFactor: 1, mobile: false });
+    await sleep(800);
+    await shoot("docked-280.png");
+    await send("Emulation.clearDeviceMetricsOverride");
+    await tab("AR Engine");
+    await sleep(800);
     await click('[aria-label="Settings"]');
     await until("the Settings dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
     await sleep(500);
@@ -330,6 +390,11 @@ try {
     await sleep(500);
     await shoot("long-phone.png");
     log(`shots: sideways scroll with the long step: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
+    // The AR page, on the phone: its camera is the fake one. Its own page, so nothing after this is shot.
+    await send("Page.navigate", { url: `${URL_}ar` });
+    await sleep(7000);
+    await shoot("ar.png");
+    log(`shots: sideways scroll on /ar: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
     console.log(`e2e shots ok${offline ? " (offline)" : ""}`);
     stop(0);
   }

@@ -23,6 +23,11 @@
 <title>World map</title>
 <meta name="description" content="This device on the map, places anywhere in the world, and the way between them turn by turn, on streets or satellite." />
 <style>
+  /* Material 3 tokens, handed in by Arcanus (src/modules/artifacts/seal.ts). The sea (#04121c, the map's own background in
+     the style below) and the way's colour (--route, the line drawn on the map) are the map's, not the interface's. */
+  :root {
+    --route: #e8c56a;
+  }
   * {
     box-sizing: border-box;
   }
@@ -54,28 +59,30 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    font-size: 12.5px;
+    font: var(--body-small);
     text-align: center;
-    color: var(--text-muted);
+    color: var(--on-surface-variant);
   }
+  /* The two tools on the map float over it: a 40px circle on --surface-container-high, with --elevation-2. */
   .icon-btn {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-sm);
-    color: var(--text-muted);
-    transition: background 0.15s, color 0.15s;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   .icon-btn:hover {
-    background: var(--surface-2);
-    color: var(--text);
+    background: color-mix(in srgb, var(--on-surface) var(--state-hover), var(--surface-container-high));
+    color: var(--on-surface);
   }
   .icon-btn[aria-pressed="true"],
   .icon-btn[aria-expanded="true"] {
-    color: var(--accent);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
   .icon-btn[aria-busy="true"] svg {
     animation: pulse 1.2s ease-in-out infinite;
@@ -92,29 +99,30 @@
   }
   .map-read {
     left: 12px;
-    right: 96px;
-    font-size: 13px;
-    text-shadow: 0 1px 2px #000, 0 0 8px #000;
+    right: 108px;
+    font: var(--body-medium);
+    color: var(--on-surface);
+    text-shadow: 0 1px 2px #000, 0 0 8px #000; /* over a map of any colour */
     pointer-events: none;
   }
   #offline {
-    bottom: 32px;
-    font-size: 11.5px;
+    bottom: 36px;
+    font: var(--body-small);
     color: var(--think);
   }
   .way {
-    color: #e8c56a;
+    color: var(--route);
   }
   #locate,
   #layers {
-    background: rgba(2, 6, 12, 0.72);
-    border: 1px solid var(--line-strong);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
   }
   #layers {
     right: 12px;
   }
   #locate {
-    right: 46px;
+    right: 60px;
   }
   /* The place at the end of a way. MapLibre sets transform on this element, so the dot itself is not rotated. */
   .dest {
@@ -122,14 +130,14 @@
     height: 14px;
     border: 2px solid #fff;
     border-radius: 50%;
-    background: #e8c56a;
-    box-shadow: 0 0 12px #e8c56a;
+    background: var(--route);
+    box-shadow: var(--elevation-2);
   }
   /* The start of a way that doesn't start at you. */
   .origin {
     width: 12px;
     height: 12px;
-    border: 2px solid #e8c56a;
+    border: 2px solid var(--route);
     border-radius: 50%;
     background: #fff;
   }
@@ -141,33 +149,35 @@
     top: 10px;
     left: 10px;
     width: min(340px, calc(100% - 70px));
-    border: 1px solid var(--line-strong);
-    background: rgba(2, 6, 12, 0.84);
-    font-size: 12.5px;
-    color: var(--text);
+    border-radius: var(--shape-md);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
+    font: var(--body-small);
+    color: var(--on-surface);
   }
   .steps summary {
-    padding: 7px 10px;
-    color: #e8c56a;
+    min-height: 40px;
+    padding: 10px 16px;
+    color: var(--route);
+    font: var(--label-large);
     cursor: pointer;
   }
   .steps ol {
     max-height: 42vh;
     margin: 0;
-    padding: 2px 10px 8px 32px;
+    padding: 0 16px 12px 40px;
     overflow: auto;
   }
   .steps li {
-    padding: 3px 0;
-    line-height: 1.35;
+    padding: 4px 0;
   }
   .steps li::marker {
-    color: var(--text-faint);
+    color: var(--on-surface-variant);
   }
   .steps .km {
     display: block;
-    font-size: 11.5px;
-    color: var(--text-faint);
+    font: var(--label-small);
+    color: var(--on-surface-variant);
   }
 
   /* —— The layers menu: a popover over the map, above its button —— */
@@ -176,26 +186,28 @@
     inset: auto;
     margin: 0;
     padding: 4px;
-    min-width: 200px;
-    border: 1px solid var(--line-strong);
-    background: var(--glass-sheen), #0a0f16;
-    box-shadow: var(--glass-shadow);
-    color: var(--text);
+    min-width: 220px;
+    border: 0;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
+    color: var(--on-surface);
   }
   .menu-item {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     width: 100%;
-    height: 30px;
-    padding: 0 8px;
-    font-size: 12.5px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--shape-sm);
+    font: var(--body-small);
   }
   .menu-item:hover {
-    background: var(--surface-2);
+    background: var(--fill-1);
   }
   .menu-item svg:first-child {
-    color: var(--accent);
+    color: var(--on-surface-variant);
   }
   .menu-item span {
     flex: 1;
@@ -204,7 +216,7 @@
     visibility: hidden;
   }
 
-  /* This device on the map: a glowing dot that breathes. MapLibre places the marker with this element's own
+  /* This device on the map: a dot that breathes. MapLibre places the marker with this element's own
      transform, so nothing may animate transform on it: the pulse is a ring drawn by ::after instead. */
   .me {
     position: relative;
@@ -212,15 +224,15 @@
     height: 16px;
     border: 2px solid #fff;
     border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 18px var(--accent);
+    background: var(--primary);
+    box-shadow: var(--elevation-2);
   }
   .me::after {
     content: "";
     position: absolute;
     inset: -8px;
     border-radius: 50%;
-    background: rgba(111, 224, 255, 0.25);
+    background: color-mix(in srgb, var(--primary) 25%, transparent);
     animation: me-pulse 2.4s ease-in-out infinite;
     pointer-events: none;
   }

@@ -28,6 +28,7 @@
 <title>Search engine</title>
 <meta name="description" content="My files first, by name and by line, and the web when it is needed." />
 <style>
+  /* Material 3 tokens, handed in by Arcanus (src/modules/artifacts/seal.ts). Flat: tone and a 1px line, no glow. */
   * {
     box-sizing: border-box;
   }
@@ -35,6 +36,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    background: var(--surface);
   }
   button {
     margin: 0;
@@ -58,88 +60,104 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A text field: 40px, the 8px corner, a 1px outline and no fill; focus is a 2px primary line. */
   .field {
     width: 100%;
-    height: 28px;
-    padding: 0 9px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    background: rgba(2, 5, 9, 0.6);
-    font: inherit;
-    color: var(--text);
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-sm);
+    background: transparent;
+    font: var(--body-medium);
+    color: var(--on-surface);
     outline: none;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    transition: border-color var(--t-short) var(--ease);
   }
   .field::placeholder {
-    color: var(--text-faint);
+    color: var(--on-surface-variant);
+  }
+  .field:hover:not(:focus) {
+    border-color: var(--on-surface);
   }
   .field:focus {
-    border-color: var(--accent);
-    box-shadow: var(--accent-glow);
+    border-color: var(--primary);
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
+  /* An icon button: a 32px circle with an icon of 16px. */
   .icon-btn {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-sm);
-    color: var(--text-muted);
-    transition: background 0.15s, color 0.15s;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   .icon-btn:hover:not(:disabled) {
-    background: var(--surface-2);
-    color: var(--text);
+    background: var(--fill-1);
+    color: var(--on-surface);
   }
   .icon-btn:disabled {
-    opacity: 0.35;
+    opacity: var(--disabled);
     cursor: default;
   }
   .icon-btn[aria-pressed="true"] {
-    color: var(--accent);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
+  /* A button: outlined (32px, 16px sides, the 12px corner, primary words); filled for the main action; tonal when pressed. */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    background: var(--surface-2);
-    font-size: 12px;
-    font-weight: 600;
-    transition: background 0.15s, border-color 0.15s;
+    gap: 8px;
+    height: 32px;
+    padding: 0 16px;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-md);
+    color: var(--primary);
+    font: var(--label-large);
+    white-space: nowrap;
+    transition: background var(--t-short) var(--ease);
   }
-  .btn:hover {
-    background: var(--surface-3);
+  .btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary) var(--state-hover), transparent);
   }
   .btn:disabled {
-    opacity: 0.4;
+    opacity: var(--disabled);
     pointer-events: none;
   }
   .btn[aria-pressed="true"] {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: transparent;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
-  .btn-primary {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--accent-ink);
+  .btn-primary,
+  .btn-primary:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--primary);
+    color: var(--on-primary);
   }
-  .btn-primary:hover {
-    border-color: var(--accent-hot);
-    background: var(--accent-hot);
+  .btn-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--on-primary) var(--state-hover), var(--primary));
   }
 
-  /* —— The tab strip, as a browser has it: a tab for each place, a + for a new one, and the way to learn how this works —— */
+  /* —— The tab strip, as a browser has it: a tab for each place, a + for a new one, and the way to learn how this works.
+     The tabs are M3 primary tabs: 40px, label-medium, the open one marked by a 3px primary bar with a rounded top. —— */
   .strip {
     display: flex;
-    align-items: flex-end;
+    align-items: stretch;
     gap: 2px;
-    padding: 6px 6px 0 8px;
+    min-height: 40px;
+    padding: 0 8px 0 0;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface-container);
+  }
+  .strip > .icon-btn {
+    align-self: center;
   }
   .tabs {
     display: flex;
@@ -154,64 +172,53 @@
   .tab {
     position: relative;
     display: flex;
-    flex: 0 1 164px;
+    flex: 0 1 176px;
     align-items: center;
-    min-width: 46px;
-    height: 30px;
-    padding-left: 10px;
-    color: var(--text-muted);
-    transition: background 0.12s, color 0.12s;
+    min-width: 56px;
+    padding-left: 12px;
+    color: var(--on-surface-variant);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   .tab:hover {
-    background: var(--surface);
-    color: var(--text);
+    background: var(--fill-1);
+    color: var(--on-surface);
   }
   .tab[data-active] {
-    flex-basis: 190px;
-    min-width: 92px;
-    background: var(--surface-2);
-    color: var(--text);
-    box-shadow: inset 0 2px 0 var(--accent);
+    flex-basis: 200px;
+    min-width: 104px;
+    color: var(--on-surface);
   }
-  /* A hairline between tabs, not beside the one shown. */
-  .tab + .tab:not([data-active], :hover)::before {
+  .tab[data-active]::after {
     content: "";
     position: absolute;
-    left: 0;
-    top: 9px;
-    bottom: 9px;
-    width: 1px;
-    background: var(--line-strong);
-  }
-  .tab[data-active] + .tab::before {
-    display: none;
+    right: 12px;
+    bottom: 0;
+    left: 12px;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--primary);
   }
   .tab-main {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
     height: 100%;
-    font-size: 12px;
-  }
-  .tab-main:focus-visible,
-  .tab-x:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -2px;
+    font: var(--label-medium);
   }
   .tab-x {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
-    margin: 0 5px 0 2px;
-    border-radius: var(--r-sm);
-    color: var(--text-faint);
+    width: 24px;
+    height: 24px;
+    margin: 0 6px 0 2px;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
     opacity: 0;
-    transition: opacity 0.12s, background 0.12s;
+    transition: opacity var(--t-short) var(--ease), background var(--t-short) var(--ease);
   }
   .tab:hover .tab-x,
   .tab[data-active] .tab-x,
@@ -219,15 +226,15 @@
     opacity: 1;
   }
   .tab-x:hover {
-    background: var(--surface-3);
-    color: var(--text);
+    background: var(--fill-2);
+    color: var(--on-surface);
   }
   .spin {
     flex: none;
     width: 12px;
     height: 12px;
-    border: 2px solid var(--line-strong);
-    border-top-color: var(--accent);
+    border: 2px solid var(--outline-variant);
+    border-top-color: var(--primary);
     border-radius: 50%;
     animation: spin 0.7s linear infinite;
   }
@@ -236,34 +243,35 @@
       transform: rotate(360deg);
     }
   }
-  .strip .icon-btn {
-    margin-bottom: 1px;
-  }
+  /* How search works: a small dialog, the 28px corner, 24px of padding, --elevation-3, over the scrim. */
   .info {
     position: fixed;
     inset: 0;
     width: min(360px, calc(100vw - 32px));
     height: fit-content;
     margin: auto;
-    padding: 12px 14px;
-    border: 1px solid var(--line-strong);
-    background: #0a0f16;
-    font-size: 12.5px;
-    line-height: 1.55;
-    color: var(--text-muted);
+    padding: 24px;
+    border: 0;
+    border-radius: var(--shape-xl);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-3);
+    font: var(--body-medium);
+    color: var(--on-surface-variant);
+  }
+  .info::backdrop {
+    background: var(--scrim);
   }
   .info p {
     margin: 0;
   }
-  /* The toolbar, joined to the tab shown: one row, with Back, Forward and Reload, the box, the filters and Search. */
+  /* The toolbar, under the tab shown: one row, with Back, Forward and Reload, the search bar, the filters and Search. */
   form {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 6px 8px 7px;
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface);
   }
   .row {
     display: flex;
@@ -275,64 +283,65 @@
     display: flex;
     flex: none;
   }
-  .navs .icon-btn {
-    width: 26px;
-    height: 30px;
-  }
-  /* The query field with its three toggles inside it, at its right end. */
+  /* The search bar: a 40px pill on --surface-container-high, its three toggles inside it at the right. */
   .box {
     position: relative;
     flex: 1;
     min-width: 0;
   }
   .box .field {
-    height: 32px;
-    padding-right: 84px;
+    border: 0;
+    border-radius: var(--shape-full);
+    background: var(--surface-container-high);
+    padding: 0 104px 0 16px;
+  }
+  .box .field:focus {
+    outline-offset: 0;
   }
   .toggle {
     position: absolute;
-    top: 4px;
+    top: 6px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 1px solid transparent;
-    border-radius: var(--r-sm);
-    color: var(--text-muted);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   .toggle:nth-of-type(1) {
-    right: 56px;
+    right: 68px;
   }
   .toggle:nth-of-type(2) {
-    right: 30px;
+    right: 38px;
   }
   .toggle:nth-of-type(3) {
-    right: 4px;
+    right: 8px;
   }
   .toggle:hover {
-    background: var(--surface-2);
-    color: var(--text);
+    background: var(--fill-1);
+    color: var(--on-surface);
   }
   .toggle[aria-pressed="true"] {
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
   label {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    font-size: 11.5px;
-    color: var(--text-muted);
+    gap: 4px;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
   }
-  label .field {
-    height: 30px;
+  #filters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
   .go {
     flex: none;
-    height: 32px;
-    margin-left: 2px;
+    margin-left: 4px;
   }
   /* A narrow pane: Search keeps its place on the row as its icon alone. */
   @media (max-width: 460px) {
@@ -349,7 +358,7 @@
     border: 0;
     background: none;
     font: inherit;
-    color: var(--accent);
+    color: var(--primary);
     text-decoration: underline;
     cursor: pointer;
   }
@@ -359,48 +368,41 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 6px 12px 10px;
-    font-size: 13px;
-    line-height: 1.6;
+    padding: 8px 12px 16px;
+    font: var(--body-medium);
   }
   section + section {
-    margin-top: 10px;
+    margin-top: 16px;
   }
   h3.heading {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 4px 0 6px;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--text-muted);
+    gap: 8px;
+    margin: 8px 0 4px;
+    font: var(--title-small);
+    color: var(--on-surface);
   }
   .count {
-    font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--text-faint);
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
   }
   .nav {
     display: flex;
     margin-left: auto;
   }
   .nav .icon-btn {
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
   }
   .why {
-    margin: 6px 0;
-    font-size: 12px;
-    color: var(--text-faint);
+    margin: 8px 0;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
   }
   .note {
     margin: 8px 0;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-muted);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
   }
   ul.files,
   ul.lines {
@@ -412,19 +414,19 @@
   .line {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     width: 100%;
-    min-height: 26px;
-    padding: 2px 4px;
-    border-radius: var(--r-sm);
+    min-height: 32px;
+    padding: 4px 8px;
+    border-radius: var(--shape-sm);
   }
   .file:hover,
   .line:hover {
-    background: var(--surface-2);
+    background: var(--fill-1);
   }
   .chevron {
-    color: var(--text-faint);
-    transition: transform 0.15s;
+    color: var(--on-surface-variant);
+    transition: transform var(--t-short) var(--ease);
   }
   .file[aria-expanded="true"] .chevron {
     transform: rotate(90deg);
@@ -434,57 +436,56 @@
   }
   .name {
     flex: none;
-    font-size: 12.5px;
-    font-weight: 600;
+    font: var(--label-large);
   }
   .name[data-named] {
-    color: var(--accent);
+    color: var(--on-primary-container);
   }
   .dir {
     flex: 1;
-    font-size: 11.5px;
-    color: var(--text-faint);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
   }
   .badge {
     flex: none;
-    min-width: 18px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    font-size: 10.5px;
-    line-height: 17px;
+    min-width: 20px;
+    padding: 0 8px;
+    border-radius: var(--shape-full);
+    background: var(--secondary-container);
+    font: 500 11px/20px var(--font-mono);
     text-align: center;
-    color: var(--text-muted);
+    color: var(--on-secondary-container);
   }
   .line {
     align-items: baseline;
-    padding-left: 22px;
+    padding-left: 28px;
   }
   .ln {
     flex: none;
-    min-width: 26px;
-    font: 10.5px var(--font-mono);
+    min-width: 28px;
+    font: 11px var(--font-mono);
     text-align: right;
-    color: var(--text-faint);
+    color: var(--on-surface-variant);
   }
   .text {
-    font: 11.5px/1.5 var(--font-mono);
-    color: var(--text-muted);
+    font: 12px/18px var(--font-mono);
+    color: var(--on-surface-variant);
   }
   mark {
     border-radius: 2px;
-    background: rgba(255, 196, 92, 0.28);
-    color: var(--text);
+    background: color-mix(in srgb, var(--primary) 30%, transparent);
+    color: var(--on-surface);
   }
   a {
-    color: var(--accent);
+    color: var(--primary);
     text-decoration: underline;
-    text-decoration-color: rgba(111, 224, 255, 0.35);
+    text-decoration-color: color-mix(in srgb, var(--primary) 45%, transparent);
     text-underline-offset: 2px;
   }
   a:hover {
-    text-decoration-color: var(--accent);
+    text-decoration-color: var(--primary);
   }
+  /* A web result: two lines at least (the title and its address), 48px at the least. */
   ol.results {
     margin: 0;
     padding: 0;
@@ -493,29 +494,29 @@
   .results li {
     display: flex;
     flex-direction: column;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
+    min-height: 48px;
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--outline-variant);
   }
   .results li a {
-    font-weight: 600;
+    font: var(--label-large);
   }
   .url {
-    font: 11px var(--font-mono);
-    color: var(--text-faint);
+    font: 12px/16px var(--font-mono);
+    color: var(--on-surface-variant);
   }
   .results p {
     margin: 4px 0 0;
-    font-size: 12.5px;
-    color: var(--text-muted);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
   }
   article h1 {
-    margin: 0 0 10px;
-    font-size: 17px;
-    line-height: 1.3;
+    margin: 0 0 12px;
+    font: var(--title-large);
   }
   article h3 {
-    margin: 14px 0 4px;
-    font-size: 14px;
+    margin: 16px 0 4px;
+    font: var(--title-medium);
   }
   article p {
     margin: 0 0 8px;
@@ -527,7 +528,7 @@
   }
   article .item::before {
     content: "· ";
-    color: var(--accent);
+    color: var(--on-surface-variant);
   }
 
   /* —— The live browser: its bar, and the page itself, frame by frame —— */
@@ -541,38 +542,38 @@
   .live-bar {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px 6px 2px 12px;
-    border-bottom: 1px solid var(--line);
+    gap: 4px;
+    padding: 2px 8px 2px 16px;
+    border-bottom: 1px solid var(--outline-variant);
   }
   .live-bar .address {
     flex: 1;
-    font: 11.5px var(--font-mono);
-    color: var(--text-muted);
+    font: 12px var(--font-mono);
+    color: var(--on-surface-variant);
   }
   .live-bar[data-loading] .address {
     animation: pulse 1.2s ease-in-out infinite;
   }
   .empty {
     display: grid;
-    gap: 6px;
-    padding: 28px 18px;
+    gap: 8px;
+    padding: 32px 24px;
     text-align: center;
-    color: var(--text-faint);
-    font-size: 12.5px;
+    color: var(--on-surface-variant);
+    font: var(--body-medium);
   }
   .empty p {
     margin: 0;
   }
   .empty .tip {
-    font-size: 11.5px;
+    font: var(--body-small);
   }
   .screen {
     position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    background: #fff;
+    background: #fff; /* a web page's own white, until its first frame */
   }
   .screen img {
     position: absolute;
@@ -594,14 +595,70 @@
   .actions {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 8px 10px;
-    border-top: 1px solid var(--line);
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--outline-variant);
+    background: var(--surface-container);
   }
   .actions .status {
     min-width: 0;
-    font-size: 11.5px;
-    color: var(--text-faint);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+
+  /* A finger: the standard density. Fields are 48px, buttons 40px, icon buttons 40px (a 48px hit area), tabs 48px. */
+  @media (pointer: coarse) {
+    .field,
+    .box .field {
+      height: 48px;
+    }
+    .box .field {
+      padding-right: 112px;
+    }
+    .toggle {
+      top: 8px;
+      width: 32px;
+      height: 32px;
+    }
+    .toggle:nth-of-type(1) {
+      right: 76px;
+    }
+    .toggle:nth-of-type(2) {
+      right: 42px;
+    }
+    .toggle:nth-of-type(3) {
+      right: 8px;
+    }
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+    .btn {
+      height: 40px;
+      padding: 0 24px;
+    }
+    .strip {
+      min-height: 48px;
+    }
+    .tab-x {
+      opacity: 1;
+    }
+    .file,
+    .line {
+      min-height: 48px;
+    }
+  }
+  @media (pointer: coarse) and (max-width: 460px) {
+    .go {
+      width: 40px;
+      padding: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 </style>
 

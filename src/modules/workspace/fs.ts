@@ -699,8 +699,8 @@ const starter = (title: string) => `<!--
 <meta name="description" content="An artifact Arcanus made. Edit its code to make it yours.">
 <style>
   main { display: grid; place-items: center; min-height: 100%; padding: 24px; box-sizing: border-box; text-align: center; }
-  h1 { margin: 0 0 8px; font-size: 18px; color: var(--accent); }
-  p { margin: 0; color: var(--text-muted); }
+  h1 { margin: 0 0 8px; font: var(--title-large); }
+  p { margin: 0; color: var(--on-surface-variant); font: var(--body-medium); }
 </style>
 <main><div><h1>${title}</h1><p>A new artifact. Say "edit the ${title} artifact" to open its code.</p></div></main>
 `;

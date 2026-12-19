@@ -28,15 +28,22 @@ function language(path: string) {
   return [];
 }
 
-// Arcanus's own glass and type under One Dark's syntax colours.
+// Arcanus's own surface and type under One Dark's syntax colours: One Dark's background, gutter, selection and cursor
+// are replaced by the Material 3 tokens (the pane's tone, the primary colour).
+const SELECTION = "color-mix(in srgb, var(--primary) 25%, transparent)";
 const look = EditorView.theme(
   {
-    "&": { height: "100%", fontSize: "12px", backgroundColor: "transparent" },
-    ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55", scrollbarWidth: "thin" },
-    ".cm-gutters": { backgroundColor: "transparent", border: "none", color: "var(--text-faint)" },
+    "&": { height: "100%", fontSize: "12px", backgroundColor: "var(--surface)", color: "var(--on-surface)" },
+    ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "18px", scrollbarWidth: "thin" },
+    ".cm-content": { caretColor: "var(--primary)" },
+    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--primary)" },
+    ".cm-gutters": { backgroundColor: "var(--surface)", border: "none", color: "var(--on-surface-variant)" },
     ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--fill-1)" },
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: SELECTION },
+    ".cm-panels": { backgroundColor: "var(--surface-container-high)", color: "var(--on-surface)" },
+    ".cm-tooltip": { border: "1px solid var(--outline-variant)", borderRadius: "var(--shape-sm)", backgroundColor: "var(--surface-container-high)", color: "var(--on-surface)" },
     "&.cm-focused": { outline: "none" },
-    ".cm-minimap-gutter": { borderLeft: "1px solid var(--line)" },
+    ".cm-minimap-gutter": { borderLeft: "1px solid var(--outline-variant)" },
   },
   { dark: true },
 );

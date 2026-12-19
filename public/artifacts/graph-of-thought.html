@@ -4,9 +4,10 @@
   An artifact is one .html file in .arcanus/artifacts/. Each is a tab of the Artifacts pane, named by its <title>, and
   saving the file redraws it. It runs sealed: its own frame, no network, none of Arcanus's files. Arcanus gives it:
 
-    Style   the design tokens as CSS variables (--text, --text-muted, --text-faint, --accent, --think, --danger, --ok,
-            --line, --line-strong, --surface, --surface-2, --surface-3, --accent-soft, --font-ui, --font-mono, --ease)
-            and the "pulse" keyframes. The page is transparent over the pane's plate unless it paints a background.
+    Style   the Material 3 design tokens as CSS variables (--surface, --surface-container-*, --on-surface,
+            --on-surface-variant, --outline, --outline-variant, --primary, --secondary-container, --error, --think, --ok,
+            --shape-*, --fill-1/2/3, --label-medium and the other type roles, --font-ui, --font-mono, --ease, --t-short)
+            and the "pulse" keyframes. The page is transparent over the pane's tone unless it paints a background.
     Mind    told whenever a thought changes:
               arcanus.on("mind", (data) => draw(data.thoughts, data.processes))
             thoughts:  [{ id, operation, content, parents, status: "active" | "complete" | "failed", at, ms?, detail?, results? }]
@@ -22,16 +23,19 @@
 <title>Graph of Thought</title>
 <meta name="description" content="Arcanus's mind, live: what it hears, recalls, decides, writes, checks and says, as it happens." />
 <style>
+  /* Material 3 tokens (Arcanus hands them in as CSS variables: --surface, --on-surface, --primary, --secondary-container,
+     --outline-variant, --shape-*, --label-medium and the rest; src/modules/artifacts/seal.ts). Flat: tone and a 1px line,
+     no glow. The page paints its own tone, so the rail's nodes can match it. */
   * {
     box-sizing: border-box;
   }
-  /* Transparent: the pane's glass shows through. --plate fills what must hide the rail behind it (the nodes). */
   body {
-    --plate: #070c14;
-    --rail: rgba(150, 215, 245, 0.26);
+    --plate: var(--surface);
+    --rail: var(--outline-variant);
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    background: var(--surface);
   }
   button {
     margin: 0;
@@ -56,45 +60,52 @@
     white-space: nowrap;
   }
 
-  /* —— The bar: what to show (each filter carries its count, so the bar is also the status), then the graph's tools —— */
+  /* —— The bar: what to show (each filter is a chip carrying its count, so the bar is also the status), then the graph's tools —— */
   .bar {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 7px 8px 7px 10px;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px 8px 8px 12px;
     overflow: hidden;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface-container);
   }
   .filter {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    font-size: 12px;
-    color: var(--text-muted);
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-sm);
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
     white-space: nowrap;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   .filter:hover {
-    color: var(--text);
+    background: var(--fill-1);
+    color: var(--on-surface);
   }
   .filter b {
-    font: 500 10.5px var(--font-mono);
-    color: var(--text-faint);
+    font: 500 11px var(--font-mono);
+    color: var(--on-surface-variant);
   }
   .filter[aria-pressed="true"] {
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    background: var(--accent-soft);
-    color: var(--text);
+    border-color: transparent;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .filter[aria-pressed="true"] b {
+    color: inherit;
   }
   .filter[data-live] b {
     color: var(--think);
   }
   .filter[data-bad] b {
-    color: var(--danger);
+    color: var(--error);
   }
   .tool {
     display: inline-flex;
@@ -104,10 +115,10 @@
     gap: 6px;
     min-width: 28px;
     height: 28px;
-    color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 600;
-    transition: background 0.15s, color 0.15s;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
+    font: var(--label-medium);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   #fold {
     margin-left: auto;
@@ -120,40 +131,46 @@
     margin-left: auto;
   }
   .tool:hover:not(:disabled) {
-    background: var(--surface-2);
-    color: var(--text);
+    background: var(--fill-1);
+    color: var(--on-surface);
   }
   .tool:disabled {
-    opacity: 0.35;
+    opacity: var(--disabled);
     cursor: default;
   }
   .tool[data-armed] {
-    padding: 0 8px;
-    background: color-mix(in srgb, var(--danger) 14%, transparent);
-    color: var(--danger);
+    padding: 0 12px;
+    background: color-mix(in srgb, var(--error) 14%, transparent);
+    color: var(--error);
+  }
+  :focus-visible {
+    outline-offset: -2px;
   }
 
   /* —— Now: the thought that is running, always in view while Arcanus works. Pressing it goes to its place in the graph. —— */
   .now {
     display: flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 7px 10px;
-    border-bottom: 1px solid color-mix(in srgb, var(--think) 30%, transparent);
-    background: color-mix(in srgb, var(--think) 8%, transparent);
-    font-size: 12.5px;
+    gap: 12px;
+    width: calc(100% - 16px);
+    min-height: 36px;
+    margin: 8px 8px 0;
+    padding: 0 12px;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-high);
+    font: var(--body-small);
+    transition: background var(--t-short) var(--ease);
   }
   .now:hover {
-    background: color-mix(in srgb, var(--think) 13%, transparent);
+    background: var(--surface-container-highest);
   }
   .now .truncate {
     flex: 1;
   }
   .dot {
     flex: none;
-    width: 7px;
-    height: 7px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--think);
     animation: pulse 1.2s ease-in-out infinite;
@@ -168,7 +185,7 @@
     flex-direction: column;
     min-height: 0;
     overflow: auto;
-    padding: 2px 0 20px;
+    padding: 4px 0 24px;
   }
   #graph > * {
     flex: none;
@@ -177,66 +194,64 @@
     margin: auto;
     padding: 32px 28px;
     text-align: center;
-    font-size: 12.5px;
-    line-height: 1.55;
-    color: var(--text-muted);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
   }
   .empty strong {
     display: block;
     margin-bottom: 4px;
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--text);
+    font: var(--title-small);
+    color: var(--on-surface);
   }
   .group > h3 {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     margin: 0;
-    padding: 14px 12px 6px 14px;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
+    padding: 16px 16px 8px;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
   }
   .group > h3::after {
     content: "";
     order: 1;
     flex: 1;
     height: 1px;
-    background: var(--line);
+    background: var(--outline-variant);
   }
   .group > h3 b {
     order: 2;
-    font: 500 10.5px var(--font-mono);
-    letter-spacing: 0;
-    color: var(--text-faint);
+    font: 500 11px var(--font-mono);
+    color: var(--on-surface-variant);
   }
   .op {
-    padding: 0 5px;
-    border: 1px solid var(--line-strong);
+    padding: 0 6px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-xs);
     font-family: var(--font-mono);
-    font-size: 10px;
-    line-height: 16px;
-    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--on-surface-variant);
     white-space: nowrap;
   }
-  /* ARCANE's own operations, in the interface colour; Arcanus's (wake, load, perceive, execute, speak, learn) stay quiet. */
+  /* ARCANE's own operations, in the tonal colour; Arcanus's (wake, load, perceive, execute, speak, learn) stay quiet. */
   .op[data-op="retrieve"],
   .op[data-op="keep_best"],
   .op[data-op="aggregate"],
   .op[data-op="generate"],
   .op[data-op="refine"],
   .op[data-op="score"] {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    border-color: transparent;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
   .facts,
   .id,
   .ms {
     font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--on-surface-variant);
   }
   .facts {
     overflow-wrap: anywhere;
@@ -244,7 +259,7 @@
 
   /* A process: its root thought is the accordion's heading. */
   .proc + .proc {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--outline-variant);
   }
   .proc-head {
     display: grid;
@@ -252,26 +267,17 @@
     align-items: start;
     gap: 4px 8px;
     width: 100%;
-    padding: 9px 12px 9px 14px;
-    transition: background 0.15s;
+    padding: 12px 16px;
+    transition: background var(--t-short) var(--ease);
   }
   .proc-head:hover {
-    background: var(--surface);
-  }
-  .proc-head:focus-visible,
-  .row:focus-visible,
-  .now:focus-visible {
-    outline: 1px solid var(--accent-hot);
-    outline-offset: -1px;
-    box-shadow: none;
+    background: var(--fill-1);
   }
   .proc-head .op {
     margin-top: 1px;
   }
   .proc-title {
-    font-size: 12.5px;
-    font-weight: 600;
-    line-height: 1.4;
+    font: var(--title-small);
     overflow-wrap: anywhere;
   }
   /* Closed, a heading is two lines at most, so a screen of them can be scanned; open, it is whole. */
@@ -289,22 +295,24 @@
   }
   .chevron {
     margin-top: 2px;
-    color: var(--text-faint);
-    transition: transform 0.2s var(--ease);
+    color: var(--on-surface-variant);
+    transition: transform var(--t-medium) var(--ease);
   }
   .proc-head[aria-expanded="true"] .chevron {
     transform: rotate(180deg);
   }
   .proc[data-status="active"] .proc-head .op {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--think) 18%, transparent);
     color: var(--think);
-    border-color: color-mix(in srgb, var(--think) 55%, transparent);
   }
   .proc[data-status="failed"] .proc-head .op {
-    color: var(--danger);
-    border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+    border-color: transparent;
+    background: color-mix(in srgb, var(--error) 18%, transparent);
+    color: var(--error);
   }
   .proc-body {
-    padding: 0 10px 10px 20px;
+    padding: 0 12px 12px 24px;
   }
 
   /* Every thought sits on a rail under the thought it came from. A rail runs straight down and its ticks run straight
@@ -339,7 +347,7 @@
     left: -16px;
     width: 7px;
     height: 7px;
-    border: 1px solid var(--accent);
+    border: 1px solid var(--ok);
     border-radius: 50%;
     background: var(--plate);
   }
@@ -349,8 +357,8 @@
     animation: pulse 1.2s ease-in-out infinite;
   }
   .step[data-status="failed"]::after {
-    border-color: var(--danger);
-    background: var(--danger);
+    border-color: var(--error);
+    background: var(--error);
   }
   /* A fork: the branch's rail leaves the main rail just under the thought it grew from. */
   .step > .rail::before {
@@ -365,39 +373,41 @@
   .row {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     width: 100%;
-    padding: 7px 8px;
-    border: 1px solid transparent;
-    transition: background 0.15s, border-color 0.15s;
+    padding: 8px;
+    border-radius: var(--shape-sm);
+    transition: background var(--t-short) var(--ease);
   }
   .row:hover {
-    background: var(--surface);
+    background: var(--fill-1);
   }
   .row[aria-pressed="true"] {
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    background: var(--accent-soft);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
-  /* A thought the picked one came from: the edge, read as light instead of a line. */
+  .row[aria-pressed="true"] :is(.facts, .id, .ms, .results > span) {
+    color: inherit;
+  }
+  /* A thought the picked one came from: one tone up. */
   .row[data-source],
   .proc-head[data-source] {
-    background: var(--surface-2);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: var(--surface-container-high);
   }
   .row-head {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
   .ms {
     margin-left: auto;
-    color: var(--text);
+    color: var(--on-surface);
   }
   .row[data-status="active"] .ms {
     color: var(--think);
   }
   .row[data-status="failed"] .facts {
-    color: var(--danger);
+    color: var(--error);
   }
   /* What the thought cost, against the slowest thought of its process, under its time: where the time went, at a glance. */
   .cost {
@@ -405,11 +415,11 @@
     width: calc(var(--w) * min(100%, 120px));
     min-width: 3px;
     height: 2px;
-    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    border-radius: var(--shape-full);
+    background: color-mix(in srgb, var(--primary) 60%, transparent);
   }
   .text {
-    font-size: 12.5px;
-    line-height: 1.45;
+    font: var(--body-small);
     overflow-wrap: anywhere;
   }
   /* Three lines until it is picked (or while it is being written): pick a thought to read all of it. */
@@ -423,74 +433,74 @@
   }
   .results > span {
     max-width: 100%;
-    padding: 1px 6px;
-    border: 1px solid var(--line);
-    background: var(--surface);
+    padding: 1px 8px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-sm);
     font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--on-surface-variant);
     overflow-wrap: anywhere;
   }
 
-  /* Back to the newest thought, offered once you scroll up to read. */
+  /* Back to the newest thought, offered once you scroll up to read: a floating pill, the only shadow on the page. */
   .latest {
     position: absolute;
-    right: 12px;
-    bottom: 12px;
+    right: 16px;
+    bottom: 16px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 10px 0 8px;
-    border: 1px solid var(--line-strong);
-    background: #0c1622;
-    box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.8);
-    font-size: 12px;
-    font-weight: 600;
+    gap: 8px;
+    height: 32px;
+    padding: 0 16px 0 12px;
+    border-radius: var(--shape-full);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
+    font: var(--label-medium);
+    transition: background var(--t-short) var(--ease);
   }
   .latest:hover {
-    border-color: var(--accent);
+    background: var(--surface-container-highest);
   }
 
-  /* A finger: larger words, and headings a thumb can hit. */
+  /* A finger: the standard density, and headings a thumb can hit (a 48px hit area on the small controls). */
   @media (pointer: coarse) {
     .filter,
     .tool {
-      height: 34px;
-      min-width: 34px;
+      height: 40px;
+      min-width: 40px;
+    }
+    .filter {
+      height: 32px;
+    }
+    .filter::before {
+      content: "";
+      position: absolute;
+      inset: -8px 0;
     }
     .proc-head {
       min-height: 48px;
-      padding: 12px 12px 12px 14px;
+      padding: 12px 16px;
     }
     .proc-title,
     .text {
       font-size: 14px;
-    }
-    .facts,
-    .id,
-    .ms,
-    .results > span {
-      font-size: 11.5px;
-    }
-    .op {
-      font-size: 11px;
-      line-height: 18px;
+      line-height: 20px;
     }
     .row {
-      padding: 9px 8px;
+      padding: 12px 8px;
     }
     .step::after {
-      top: 16px;
+      top: 17px;
     }
     .step:last-child::before {
-      height: 19px;
+      height: 20px;
     }
     .proc-body {
       padding-left: 16px;
     }
     .latest {
-      height: 36px;
+      height: 40px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

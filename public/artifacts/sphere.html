@@ -19,17 +19,20 @@
 <title>AR Engine</title>
 <meta name="description" content="Arcanus's body, the orb that moves with its voice, in a 3D space grid, and the way to see it in AR.">
 <style>
-  html, body { overflow: hidden; background: var(--bg-root); }
+  /* Material 3 for the controls (tokens handed in by Arcanus, src/modules/artifacts/seal.ts); the orb's own colours are its own.
+     The toolbar floats over the scene: --surface-container-high with the 28px corner and --elevation-2; its buttons are 28px circles. */
+  html, body { overflow: hidden; background: var(--surface-container-lowest); }
   #stage { position: fixed; inset: 0; }
   #stage canvas { display: block; width: 100%; height: 100%; }
-  .tools { position: fixed; top: 10px; left: 10px; display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); background: rgba(4, 6, 10, 0.72); }
-  .tools button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; background: none; color: var(--text-muted); cursor: pointer; }
-  .tools button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
-  .tools button:disabled { opacity: 0.35; cursor: default; }
-  .tools button[aria-pressed="true"]:not([data-act="power"]) { background: var(--accent-soft); color: var(--accent); }
-  .tools button[data-act="power"][aria-pressed="false"] { color: var(--danger); }
-  .tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .tools .sep { width: 1px; height: 18px; margin: 0 3px; background: var(--line-strong); }
+  .tools { position: fixed; top: 12px; left: 12px; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--shape-xl); background: var(--surface-container-high); box-shadow: var(--elevation-2); }
+  .tools button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--shape-full); background: none; color: var(--on-surface-variant); cursor: pointer; transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease); }
+  .tools button:hover:not(:disabled) { background: var(--fill-1); color: var(--on-surface); }
+  .tools button:disabled { opacity: var(--disabled); cursor: default; }
+  .tools button[aria-pressed="true"]:not([data-act="power"]) { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .tools button[data-act="power"][aria-pressed="false"] { color: var(--error); }
+  .tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tools .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--outline-variant); }
+  @media (pointer: coarse) { .tools button { width: 40px; height: 40px; } }
   /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
   .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;
     background: radial-gradient(circle, #fff1c9 0 3%, rgba(255, 154, 46, 0.55) 10%, rgba(255, 154, 46, 0.12) 42%, transparent 70%);

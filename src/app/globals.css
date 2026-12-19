@@ -371,13 +371,21 @@ body {
   border-radius: var(--shape-lg);
   background: var(--surface-container);
 }
-/* A narrow column (the chat docked at its smallest): the mark gives its room to the title. */
+/* A narrow column (the chat docked at 330px or its 280px minimum): the mark goes, and the title takes a row of its own so
+   it is never cut to a few letters; the buttons, all still there, wrap onto the row under it, at its right. */
 .panel-head {
+  flex-wrap: wrap;
   container-type: inline-size;
 }
 @container (max-width: 360px) {
   .panel-head .brand-logo {
     display: none;
+  }
+  .panel-head .panel-title {
+    flex: 1 0 100%;
+  }
+  .panel-head .panel-title + .icon-btn {
+    margin-left: auto;
   }
 }
 .panel-head .title-btn .truncate {
@@ -841,9 +849,15 @@ select.field option {
   align-items: center;
   gap: 2px;
   min-height: 28px;
+  padding: var(--msg-actions-pad, 0);
+  border-radius: var(--shape-full);
+  background: var(--msg-backing, transparent);
   color: var(--on-surface-variant);
   opacity: 0;
   transition: opacity var(--t-short) var(--ease);
+}
+.msg[data-role="assistant"] .msg-actions {
+  align-self: flex-start;
 }
 .msg-actions time {
   margin-right: 4px;
@@ -1324,6 +1338,12 @@ select.field option {
     display: inline;
   }
 }
+/* With an open file's tab in the strip there are too many words for a 600 to 900px strip: the open tab keeps its name. */
+@container (max-width: 899px) {
+  .art-tabs:has(.art-file) .art-tab:not([aria-selected="true"]) span {
+    display: none;
+  }
+}
 .art-controls {
   display: flex;
   flex: none;
@@ -1335,7 +1355,7 @@ select.field option {
 .art-panel {
   display: contents;
 }
-/* A file artifact (.arcanus/artifacts/*.html) runs in a frame that fills the pane, on the pane's glass. One that sends
+/* A file artifact (.arcanus/artifacts/*.html) runs in a frame that fills the pane, on the pane's own tone. One that sends
    its height (data-fit) gets a pane as tall as it is, up to the window's foot, and scrolls inside past that. */
 .art-frame {
   flex: 1;
@@ -1352,37 +1372,35 @@ select.field option {
   flex: none;
   align-items: center;
   gap: 8px;
-  margin: 6px 8px 0;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid var(--danger);
-  border-radius: var(--r-sm);
-  background: var(--danger-soft);
-  color: var(--danger);
+  margin: 8px 8px 0;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--shape-md);
+  background: var(--error-container);
+  color: var(--on-error-container);
 }
 .art-error p {
   flex: 1;
   min-width: 0;
   margin: 0;
-  color: var(--text);
-  font: 12px/1.4 var(--font-mono);
+  font: 12px/18px var(--font-mono);
   overflow-wrap: anywhere;
 }
 .art-error-at {
-  color: var(--text-muted);
+  opacity: 0.8;
 }
 .art-error-edit {
   flex: none;
-  padding: 3px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--fill-2);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid currentColor;
+  border-radius: var(--shape-md);
+  color: inherit;
+  font: var(--label-large);
   cursor: pointer;
+  transition: background var(--t-short) var(--ease);
 }
 .art-error-edit:hover {
-  border-color: var(--danger);
+  background: color-mix(in srgb, var(--on-error-container) var(--state-hover), transparent);
 }
 
 /* —— Top bar: the mark, the three pages, power and the dialogs (placed by the workbench, at the end of this file) —— */
@@ -1454,14 +1472,10 @@ select.field option {
 }
 .pane-bar {
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-}
-.pane-bar .btn[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-bottom: 1px solid var(--outline-variant);
 }
 .pane-actions {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--outline-variant);
 }
 .pane-actions .pane-sub {
   min-width: 0;
@@ -1479,9 +1493,8 @@ select.field option {
 }
 .pane-note {
   margin: 8px 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
+  font: var(--body-small);
+  color: var(--on-surface-variant);
 }
 .pane-body .pane-note {
   margin: 8px 0;
@@ -1489,8 +1502,8 @@ select.field option {
 .pane-note code,
 .pane-path {
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--accent);
+  font-size: 12px;
+  color: var(--on-surface);
 }
 .pane-path {
   margin: 0 0 6px;
@@ -1502,10 +1515,10 @@ select.field option {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--text-faint);
+  font-size: 12px;
+  color: var(--on-surface-variant);
 }
 .crumbs span {
   display: inline-flex;
@@ -1513,17 +1526,17 @@ select.field option {
   gap: 2px;
 }
 .crumbs button:not(.icon-btn) {
-  padding: 2px 4px;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
+  padding: 2px 6px;
+  border-radius: var(--shape-sm);
+  color: var(--on-surface-variant);
 }
 .crumbs button:not(.icon-btn):hover {
-  background: var(--fill-2);
-  color: var(--text);
+  background: var(--fill-1);
+  color: var(--on-surface);
 }
 .crumbs [aria-current="page"] {
-  padding: 2px 4px;
-  color: var(--text);
+  padding: 2px 6px;
+  color: var(--on-surface);
 }
 .crumbs .icon-btn {
   margin-left: auto;
@@ -1541,9 +1554,8 @@ select.field option {
   align-items: center;
 }
 .entries li > .icon-btn {
-  width: 24px;
-  height: 24px;
-  color: var(--text-faint);
+  width: 28px;
+  height: 28px;
 }
 .entries li > button:first-child {
   flex: 1;
@@ -1552,17 +1564,19 @@ select.field option {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  font-size: 12.5px;
-  color: var(--text);
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--shape-sm);
+  font: var(--body-medium);
+  color: var(--on-surface);
   text-align: left;
 }
 .entries li > button:first-child:hover {
-  background: var(--fill-2);
+  background: var(--fill-1);
 }
 .entries li > button:first-child:is([aria-current="true"], [aria-pressed="true"]) {
-  background: var(--accent-soft);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .entries .pane-sub {
   margin-left: auto;
@@ -1570,7 +1584,7 @@ select.field option {
 }
 .entries svg {
   flex: none;
-  color: var(--accent);
+  color: var(--on-surface-variant);
 }
 .editor {
   display: flex;
@@ -1580,50 +1594,54 @@ select.field option {
 .os-menubar {
   display: flex;
   flex-wrap: wrap;
-  gap: 1px;
-  padding: 3px 6px;
-  border-bottom: 1px solid var(--line);
+  gap: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--outline-variant);
 }
 .os-menu {
   position: relative;
 }
 .os-menu > button {
-  padding: 3px 8px;
-  border-radius: var(--r-sm);
-  font-size: 12.5px;
-  color: var(--text-muted);
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--shape-sm);
+  font: var(--label-medium);
+  color: var(--on-surface-variant);
+  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
 }
-.os-menu > button:hover,
+.os-menu > button:hover {
+  background: var(--fill-1);
+  color: var(--on-surface);
+}
 .os-menu > button[aria-expanded="true"] {
-  background: var(--fill-2);
-  color: var(--text);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .os-menu .menu {
-  top: calc(100% + 2px);
+  top: calc(100% + 4px);
   left: 0;
   width: 230px;
-  font-size: 12.5px;
 }
 .os-menu .menu-item:disabled {
-  opacity: 0.4;
+  opacity: var(--disabled);
   pointer-events: none;
 }
 .os-menu .menu-item svg {
-  color: var(--accent);
+  color: var(--on-surface-variant);
 }
 /* A row's ⋮ list: a popover, so it is placed in the top layer from the button (RowMenu). */
 .pop-menu {
   position: fixed;
   inset: auto;
   margin: 0;
-  width: 168px;
+  width: 176px;
   overflow: visible;
-  font-size: 12.5px;
 }
 .pop-menu .menu-item {
   justify-content: flex-start;
 }
-/* An ⓘ button's text (Info): instructions kept out of the pane, in the middle of the window. */
+/* An ⓘ button's text (Info): instructions kept out of the pane, in the middle of the window. A small dialog: the 28px
+   corner, 24px of padding, --elevation-3. */
 .info-pop {
   position: fixed;
   inset: 0;
@@ -1631,10 +1649,16 @@ select.field option {
   height: fit-content;
   max-height: calc(100dvh - 32px);
   margin: auto;
-  padding: 16px;
+  padding: 24px;
   overflow-y: auto;
+  border: 0;
+  border-radius: var(--shape-xl);
+  box-shadow: var(--elevation-3);
   font: var(--body-medium);
   color: var(--on-surface-variant);
+}
+.info-pop::backdrop {
+  background: var(--scrim);
 }
 .info-pop p {
   margin: 0;
@@ -1657,14 +1681,15 @@ select.field option {
 }
 .info-pop code {
   font-family: var(--font-mono);
-  color: var(--text);
+  font-size: 13px;
+  color: var(--on-surface);
 }
 .pop-menu .menu-item svg {
   flex: none;
-  color: var(--accent);
+  color: var(--on-surface-variant);
 }
 .pop-menu .menu-item.danger svg {
-  color: var(--danger);
+  color: var(--error);
 }
 .pop-menu .menu-item span {
   flex: 1;
@@ -1676,7 +1701,7 @@ select.field option {
 .pop-menu kbd {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--on-surface-variant);
 }
 /* Back, Forward, Up and Refresh, then the folder's path as the address. */
 .os-nav {
@@ -1684,7 +1709,7 @@ select.field option {
   align-items: center;
   gap: 2px;
   padding: 4px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--outline-variant);
 }
 .os-nav > .icon-btn {
   flex: none;
@@ -1717,23 +1742,24 @@ select.field option {
     flex-basis: 100%;
     margin: 2px 0 0;
     padding: 2px 4px;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--outline-variant);
   }
   .os-nav > .crumbs + .icon-btn {
     margin-left: auto; /* New file onward to the right, Back/Forward/Home on the left */
   }
 }
+/* The foot of the pane, as a status bar: label-small, with states and paths in Plex Mono. */
 .os-status {
   display: flex;
-  gap: 12px;
-  padding: 4px 12px;
-  border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-faint);
-}
-.os-status {
   align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  padding: 0 12px;
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-container);
+  font: var(--label-small);
+  font-family: var(--font-mono);
+  color: var(--on-surface-variant);
 }
 .os-status span:first-child {
   flex: 1;
@@ -1741,13 +1767,14 @@ select.field option {
 }
 .os-status .icon-btn {
   width: auto;
-  height: 18px;
-  padding: 0 4px;
+  height: 24px;
+  padding: 0 6px;
   font: inherit;
   color: inherit;
 }
 .os-status .icon-btn[aria-pressed="true"] {
-  color: var(--accent);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 /* The terminal: a panel along the foot of the pane, half its height to start and dragged by its top edge. A bar with
    the buttons, the screen where the prompt sits right after the last answer (each answer closed by a tick and how long
@@ -1781,7 +1808,7 @@ select.field option {
   width: max-content;
   min-width: 200px;
   max-width: 40%;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--outline-variant);
 }
 .os-files > .explorer {
   flex: 1;
@@ -1798,11 +1825,11 @@ select.field option {
   min-height: 0;
 }
 .os-group + .os-group {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--outline-variant);
 }
-/* Split, only the group in use marks its tab with the accent: that is where the next file opens. */
-.os-group:not([data-focused]):not(:only-child) .tab[data-active] {
-  box-shadow: none;
+/* Split, only the group in use marks its tab with the primary bar: that is where the next file opens. */
+.os-group:not([data-focused]):not(:only-child) .tab[data-active]::after {
+  background: var(--outline);
 }
 .os-group > .editor {
   flex: 1;
@@ -1821,7 +1848,7 @@ select.field option {
     max-width: none;
     max-height: 35%;
     border-right: 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--outline-variant);
   }
 }
 /* The bottom panel: the terminal and the Graph of Thought as tabs, at the foot of the center (artifacts/Dock.tsx). */
@@ -1918,22 +1945,22 @@ select.field option {
   flex: 1;
   min-height: 0;
 }
-/* Split terminals side by side, each as wide as the others; the one in use keeps a hairline of the accent on top. */
+/* Split terminals side by side, each as wide as the others; the one in use keeps a 2px primary bar on top. */
 .term-split {
   display: flex;
   flex: 1;
   min-width: 0;
 }
 .term-split > .term-screen + .term-screen {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--outline-variant);
 }
 .term-split > .term-screen:not(:only-child)[data-focused] {
-  box-shadow: inset 0 1px 0 var(--accent);
+  box-shadow: inset 0 2px 0 var(--primary);
 }
 .term-mark {
   width: 8px;
   flex: none;
-  color: var(--text-faint);
+  color: var(--on-surface-variant);
   font-family: var(--font-mono);
 }
 .term-body > .pane-note {
@@ -1942,13 +1969,13 @@ select.field option {
 .term-screen {
   flex: 1;
   min-width: 0;
-  padding: 6px 12px 10px;
+  padding: 8px 12px 12px;
   overflow: auto;
-  background: rgba(2, 5, 9, 0.6);
+  background: var(--surface-container-lowest);
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-muted);
+  line-height: 18px;
+  color: var(--on-surface-variant);
   cursor: text;
   scrollbar-width: thin;
 }
@@ -1956,7 +1983,7 @@ select.field option {
 .term-prompt {
   display: flex;
   gap: 8px;
-  color: var(--text);
+  color: var(--on-surface);
   overflow-wrap: anywhere;
 }
 .term-in {
@@ -1973,23 +2000,23 @@ select.field option {
 .term-prompt span {
   flex: 0 1 auto;
   min-width: 0;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
 }
 .term-out {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .term-out[data-err] {
-  color: var(--danger);
+  color: var(--error);
 }
 .term-out [data-tone="add"] {
   color: var(--ok);
 }
 .term-out [data-tone="del"] {
-  color: var(--danger);
+  color: var(--error);
 }
 .term-out [data-tone="hunk"] {
-  color: var(--accent);
+  color: var(--secondary);
 }
 .term-prompt {
   margin: 6px 0 0;
@@ -2001,45 +2028,46 @@ select.field option {
   border: 0;
   background: none;
   font: inherit;
-  color: var(--text);
-  caret-color: var(--accent);
+  color: var(--on-surface);
+  caret-color: var(--primary);
   caret-shape: block;
   outline: none;
   box-shadow: none;
 }
 .term-prompt input::placeholder {
-  color: var(--text-faint);
-  opacity: 0.6;
+  color: var(--on-surface-variant);
+  opacity: 0.7;
 }
 .term-prompt[data-busy] {
-  opacity: 0.45;
+  opacity: 0.6;
 }
-/* The terminals open at once, as in an editor's panel: a row each, the one shown marked on its left edge. */
+/* The terminals open at once, as in an editor's panel: a 32px row each, the one shown in the tonal selected colour. */
 .term-list {
   flex: none;
-  width: 124px;
+  width: 132px;
   margin: 0;
-  padding: 4px 0;
+  padding: 4px;
   overflow-y: auto;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--outline-variant);
+  background: var(--surface);
   list-style: none;
 }
 .term-list li {
   display: flex;
   align-items: center;
-  border-left: 2px solid transparent;
-  color: var(--text-muted);
+  min-height: 32px;
+  border-radius: var(--shape-sm);
+  color: var(--on-surface-variant);
 }
 .term-list li:hover {
-  background: var(--fill-2);
+  background: var(--fill-1);
 }
 .term-list li[data-active] {
-  border-left-color: var(--accent);
-  background: var(--fill-3);
-  color: var(--text);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .term-list li[data-shown] {
-  color: var(--text);
+  color: var(--on-surface);
 }
 .term-list li[data-busy] svg {
   color: var(--think);
@@ -2056,14 +2084,15 @@ select.field option {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 4px 4px 4px 8px;
-  font-size: 12px;
+  align-self: stretch;
+  padding: 0 4px 0 8px;
+  font: var(--label-medium);
   text-align: left;
 }
 .term-list .icon-btn {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   opacity: 0;
 }
 .term-list li:hover .icon-btn,
@@ -2072,59 +2101,71 @@ select.field option {
   opacity: 1;
 }
 
+/* An editor's tabs are M3 primary tabs: 40px, label-medium, the open one marked by a 3px primary bar with a rounded top. */
 .tabs {
   display: flex;
   overflow-x: auto;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container);
   scrollbar-width: none;
   user-select: none;
 }
 .tab {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  max-width: 180px;
-  border-right: 1px solid var(--line);
-  color: var(--text-muted);
+  min-height: 40px;
+  max-width: 200px;
+  padding-right: 4px;
+  color: var(--on-surface-variant);
+  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+}
+.tab:hover {
+  background: var(--fill-1);
+  color: var(--on-surface);
 }
 .tab[data-active] {
-  background: var(--fill-2);
-  box-shadow: inset 0 1px 0 var(--accent);
-  color: var(--text);
+  color: var(--on-surface);
+}
+.tab[data-active]::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--primary);
+  pointer-events: none;
 }
 .tab [role="tab"] {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  align-self: stretch;
   min-width: 0;
-  padding: 6px 2px 6px 10px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  padding: 0 4px 0 16px;
+  font: var(--label-medium);
 }
 .tab .icon-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 .tab [draggable="true"] {
   cursor: grab;
 }
 .tab[data-dragging] {
-  opacity: 0.45;
+  opacity: var(--disabled);
 }
 .tab[data-dragging] [draggable="true"] {
   cursor: grabbing;
 }
 .tab[data-drop="before"] {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.tab[data-active][data-drop="before"] {
-  box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 var(--accent);
+  box-shadow: inset 2px 0 0 var(--primary);
 }
 .tab[data-drop="after"] {
-  box-shadow: inset -2px 0 0 var(--accent);
-}
-.tab[data-active][data-drop="after"] {
-  box-shadow: inset -2px 0 0 var(--accent), inset 0 1px 0 var(--accent);
+  box-shadow: inset -2px 0 0 var(--primary);
 }
 .tab-dirty {
   flex: none;
@@ -2133,15 +2174,16 @@ select.field option {
   border-radius: 50%;
   background: var(--think);
 }
+/* The editor is the pane's own tone, edge to edge; CodeMirror's theme (Editor.tsx) uses the same tokens. */
 .editor .code {
   flex: 1;
   min-height: 200px;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  background: rgba(2, 5, 9, 0.6);
+  background: var(--surface);
 }
 .editor .code:focus-within {
-  border-color: var(--accent);
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 /* Version control beside the terminal: the branch and its sync, then sections that fold (Changes, Git Graph, GitHub). */
@@ -2211,7 +2253,7 @@ select.field option {
   gap: 6px;
   margin: 0;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
 }
 .scm-sync {
   padding: 2px 0 6px;
@@ -2219,24 +2261,21 @@ select.field option {
 }
 .scm-sync > svg {
   flex: none;
-  color: var(--accent);
+  color: var(--on-surface-variant);
 }
 .scm-gap {
   flex: 1;
 }
 .scm-section {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--outline-variant);
 }
 .scm-section > summary {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text);
+  gap: 8px;
+  min-height: 36px;
+  font: var(--title-small);
+  color: var(--on-surface);
   cursor: pointer;
   list-style: none;
 }
@@ -2247,10 +2286,10 @@ select.field option {
   content: "";
   width: 6px;
   height: 6px;
-  border-right: 1.5px solid var(--text-faint);
-  border-bottom: 1.5px solid var(--text-faint);
+  border-right: 1.5px solid var(--on-surface-variant);
+  border-bottom: 1.5px solid var(--on-surface-variant);
   transform: rotate(-45deg);
-  transition: transform 0.15s;
+  transition: transform var(--t-short) var(--ease);
 }
 .scm-section[open] > summary::before {
   transform: rotate(45deg);
@@ -2286,21 +2325,20 @@ select.field option {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 10px 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
+  margin: 12px 0 4px;
+  font: var(--label-medium);
+  color: var(--on-surface-variant);
 }
 .scm-count {
-  min-width: 18px;
+  min-width: 20px;
   padding: 0 6px;
-  border-radius: 9px;
-  background: var(--accent-soft);
+  border-radius: var(--shape-full);
+  background: var(--secondary-container);
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 17px;
+  font-size: 11px;
+  line-height: 20px;
   text-align: center;
-  color: var(--accent);
+  color: var(--on-secondary-container);
 }
 .scm-changes li > button:first-child {
   gap: 6px;
@@ -2308,8 +2346,8 @@ select.field option {
 }
 .scm-dir {
   flex: 1 1 0;
-  font-size: 11px;
-  color: var(--text-faint);
+  font: var(--label-small);
+  color: var(--on-surface-variant);
 }
 .scm-hover {
   opacity: 0;
@@ -2332,11 +2370,11 @@ select.field option {
   color: var(--ok);
 }
 .scm-changes li:is([data-code="D"], [data-code="U"]) .scm-letter {
-  color: var(--danger);
+  color: var(--error);
 }
 .scm-changes li[data-code="D"] > button:first-child > .truncate:first-child {
   text-decoration: line-through;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
 }
 /* The graph: a row per commit, the lanes drawn in SVG at its left edge, its branches as badges at its right. */
 .scm-graph {
@@ -2349,17 +2387,19 @@ select.field option {
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: 26px;
+  height: 28px;
   padding: 0 6px 0 0;
-  font-size: 12px;
+  border-radius: var(--shape-sm);
+  font: var(--body-small);
   text-align: left;
-  color: var(--text);
+  color: var(--on-surface);
 }
 .scm-graph button:hover {
-  background: var(--fill-2);
+  background: var(--fill-1);
 }
 .scm-graph button[aria-pressed="true"] {
-  background: var(--accent-soft);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .scm-graph .truncate {
   flex: 1 1 auto;
@@ -2381,24 +2421,25 @@ select.field option {
   align-items: center;
   gap: 3px;
   max-width: 110px;
-  padding: 0 6px;
-  border-radius: 9px;
+  padding: 0 8px;
+  border-radius: var(--shape-full);
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 17px;
+  font-size: 11px;
+  line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--on-primary-container);
+  background: var(--primary-container);
 }
 .scm-ref[data-kind="remote"] {
-  background: #c58bff;
+  color: var(--on-tertiary-container);
+  background: var(--tertiary-container);
 }
 .scm-ref[data-kind="branch"],
 .scm-ref[data-kind="tag"] {
-  color: var(--text);
-  background: var(--fill-3);
+  color: var(--on-secondary-container);
+  background: var(--secondary-container);
 }
 /* GitHub: who is signed in, the origin, and the chooser for a repository. */
 .scm-github,
@@ -2412,19 +2453,19 @@ select.field option {
 }
 .scm-account a {
   font-weight: 600;
-  color: var(--text);
+  color: var(--on-surface);
 }
 .scm-remote .truncate {
   flex: 1;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .scm-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--primary);
 }
 .scm-choose .row {
   display: flex;
@@ -2439,19 +2480,20 @@ select.field option {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
 }
 .git-note,
 .diff {
   margin: 8px 0;
-  padding: 8px;
+  padding: 12px;
   overflow: auto;
-  border: 1px solid var(--line);
-  background: rgba(2, 5, 9, 0.6);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-md);
+  background: var(--surface-container-lowest);
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--on-surface-variant);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2464,10 +2506,10 @@ select.field option {
   color: var(--ok);
 }
 .diff [data-line="del"] {
-  color: var(--danger);
+  color: var(--error);
 }
 .diff [data-line="hunk"] {
-  color: var(--accent);
+  color: var(--secondary);
 }
 .editor .pane-actions {
   margin: 8px -12px -10px;
@@ -2486,10 +2528,6 @@ select.field option {
     width: 34px;
     height: 34px; /* a finger-sized target on touch screens */
   }
-}
-.pane-actions .btn:disabled {
-  opacity: 0.4;
-  pointer-events: none;
 }
 .btn-primary {
   margin-left: auto;
@@ -2639,23 +2677,22 @@ select.field option {
 .voice-row input::after {
   content: "";
   position: absolute;
-  top: 6px;
-  left: 6px;
-  width: 16px;
-  height: 16px;
+  /* The thumb is drawn at its large size (24px) and scaled down to 16px when off, so it moves with transform only. */
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--shape-full);
   background: var(--outline);
-  transition: top var(--t-short) var(--ease), left var(--t-short) var(--ease), width var(--t-short) var(--ease), height var(--t-short) var(--ease), background var(--t-short) var(--ease);
+  transform: scale(0.6667);
+  transition: transform var(--t-short) var(--ease), background var(--t-short) var(--ease);
 }
 .voice-row input:checked {
   border-color: var(--primary);
   background: var(--primary);
 }
 .voice-row input:checked::after {
-  top: 2px;
-  left: 22px;
-  width: 24px;
-  height: 24px;
+  transform: translateX(20px);
   background: var(--on-primary);
 }
 .voice-row input:disabled {
@@ -2844,7 +2881,7 @@ select.field option {
 .ar-experiences .icon-btn[data-danger] {
   width: auto;
   padding: 0 8px;
-  color: var(--danger);
+  color: var(--error);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2873,7 +2910,7 @@ select.field option {
   align-items: center;
   gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--outline-variant);
   text-align: center;
 }
 .ar-share .field,
@@ -2884,7 +2921,7 @@ select.field option {
 }
 .ar-share p {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
   font-size: 12.5px;
 }
 .ar-link .ar-warn {
@@ -2894,9 +2931,9 @@ select.field option {
 .ar-qr,
 .ar-marker {
   padding: 6px;
-  border-radius: var(--r-sm);
+  border-radius: var(--shape-sm);
   background: #fff;
-  box-shadow: 0 0 0 1px var(--line-strong), 0 0 30px -8px rgba(111, 224, 255, 0.45);
+  box-shadow: 0 0 0 1px var(--outline), 0 0 30px -8px rgba(111, 224, 255, 0.45);
 }
 .ar-marker {
   width: 160px;
@@ -2911,14 +2948,14 @@ select.field option {
 }
 .ar-create p {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
   font-size: 12.5px;
 }
 .ar-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
   font-size: 11.5px;
 }
 .ar-field .field {
@@ -2934,15 +2971,15 @@ select.field option {
   align-items: flex-start;
   gap: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--outline-variant);
   background: var(--fill-1);
-  color: var(--text);
+  color: var(--on-surface);
   text-align: left;
 }
 .ar-type svg {
   flex: none;
   margin-top: 2px;
-  color: var(--accent);
+  color: var(--primary);
 }
 .ar-type strong {
   display: block;
@@ -2951,13 +2988,13 @@ select.field option {
 }
 .ar-type small {
   display: block;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
   font-size: 11.5px;
   line-height: 1.4;
 }
 .ar-type[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
 }
 .ar-type:hover {
   background: var(--fill-2);
@@ -3085,9 +3122,9 @@ select.field option {
 .arc-status,
 .arc-btn,
 .arc-input {
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--outline);
   background: var(--glass);
-  color: var(--text);
+  color: var(--on-surface);
 }
 
 .ar-back {
@@ -3099,7 +3136,7 @@ select.field option {
   align-items: center;
   height: 36px;
   padding: 0 12px;
-  border-radius: var(--r-sm);
+  border-radius: var(--shape-sm);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -3129,7 +3166,7 @@ select.field option {
 .ar-card p {
   max-width: 300px;
   margin: 0;
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
   font-size: 13px;
 }
 .ar-card .btn {
@@ -3147,7 +3184,7 @@ select.field option {
   max-width: calc(100% - 24px);
   margin: 0;
   padding: 6px 12px;
-  border-radius: var(--r-sm);
+  border-radius: var(--shape-sm);
   font-size: 12px;
   text-align: center;
   transform: translateX(-50%);
@@ -3175,6 +3212,7 @@ select.field option {
   --msg-backing: var(--surface-container-low);
   --msg-pad: 10px 14px;
   --msg-trace-pad: 4px 12px;
+  --msg-actions-pad: 0 8px;
   --msg-trace-w: 100%;
   display: flex;
   flex-direction: column;
@@ -3212,7 +3250,7 @@ select.field option {
   overflow: hidden;
   border: 1px solid rgba(255, 191, 94, 0.3);
   background: rgba(2, 6, 12, 0.66);
-  color: var(--text-muted);
+  color: var(--on-surface-variant);
   font-size: 12.5px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -3234,21 +3272,21 @@ select.field option {
   max-width: min(520px, 100%);
   margin: 0;
   padding: 5px 10px;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
+  border-radius: var(--shape-sm);
+  color: var(--on-surface-variant);
   font-size: 12.5px;
   line-height: 1.35;
   animation: arc-in 0.3s var(--ease);
 }
 .arc-status i {
-  background: var(--text-faint);
+  background: var(--outline);
   animation: none;
 }
 .arc-status[data-mood="listening"] {
-  color: var(--text);
+  color: var(--on-surface);
 }
 .arc-status[data-mood="listening"] i {
-  background: var(--danger);
+  background: var(--error);
   animation: pulse 1s ease-in-out infinite;
 }
 .arc-status[data-mood="thinking"] i {
@@ -3300,16 +3338,16 @@ select.field option {
 .arc-btn {
   width: 46px;
   height: 46px;
-  border-radius: var(--r);
+  border-radius: var(--shape-md);
 }
 .arc-btn[aria-pressed="true"] {
   border-color: rgba(111, 224, 255, 0.6);
-  color: var(--accent-hot);
+  color: var(--on-primary-container);
 }
 .arc-btn[data-primary]:not(:disabled) {
   border-color: rgba(111, 224, 255, 0.7);
   background: rgba(111, 224, 255, 0.18);
-  color: var(--accent-hot);
+  color: var(--on-primary-container);
 }
 .arc-btn:disabled,
 .arc-mic:disabled {
@@ -3323,14 +3361,14 @@ select.field option {
   border: 1px solid rgba(111, 224, 255, 0.7);
   border-radius: 50%;
   background: radial-gradient(circle, rgba(111, 224, 255, 0.28), rgba(111, 224, 255, 0.1) 70%);
-  color: var(--accent-hot);
+  color: var(--on-primary-container);
   box-shadow: 0 0 0 4px rgba(111, 224, 255, 0.08), 0 0 26px rgba(111, 224, 255, 0.35);
 }
 .arc-mic[data-recording] {
-  border-color: var(--danger);
-  background: var(--danger-soft);
-  color: var(--danger);
-  box-shadow: 0 0 0 0 var(--danger);
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error);
+  box-shadow: 0 0 0 0 var(--error);
   animation: arc-ring 1.4s ease-out infinite;
 }
 @keyframes arc-ring {
@@ -3343,7 +3381,7 @@ select.field option {
   min-width: 0;
   height: 46px;
   padding: 0 14px;
-  border-radius: var(--r);
+  border-radius: var(--shape-md);
   font: inherit;
   font-size: 16px; /* 16px or iOS zooms the page when the field is focused */
   outline: none;
@@ -3363,7 +3401,7 @@ select.field option {
 
 /* A [[link]] to a note: in a previewed file it opens the note; in the chat it is only its name. */
 .md-wiki {
-  color: var(--accent);
+  color: var(--primary);
   font: inherit;
   text-decoration: underline dotted;
   text-underline-offset: 2px;
@@ -3375,7 +3413,7 @@ button.md-wiki {
   cursor: pointer;
 }
 button.md-wiki:hover {
-  color: var(--accent-hot);
+  color: var(--on-primary-container);
 }
 
 /* The Graph Engine: a sphere of files around the root and the rings of thought round it (NoteGraph.tsx draws both in
@@ -3415,55 +3453,62 @@ button.md-wiki:hover {
   gap: 6px;
   max-width: calc(100% - 16px);
 }
+/* Over the 3D scene the search is a floating surface: --surface-container-high, a pill field, a menu's list under it. */
 .graph-search-btn {
-  border: 1px solid var(--line-strong);
-  background: rgba(10, 6, 2, 0.78);
+  background: var(--surface-container-high);
 }
 .graph-search-box {
   width: 260px;
   min-width: 0;
-  max-width: calc(100% - 34px);
+  max-width: calc(100% - 44px);
 }
 .graph-search input {
   width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  background: rgba(10, 6, 2, 0.92);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  font: var(--body-medium);
   outline: none;
 }
+.graph-search input::placeholder {
+  color: var(--on-surface-variant);
+}
 .graph-search input:focus-visible {
-  border-color: #ff9a2e;
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
 }
 .graph-search ul {
   margin: 4px 0 0;
-  padding: 3px;
+  padding: 4px;
   max-height: 280px;
   overflow: auto;
   list-style: none;
-  border: 1px solid var(--line-strong);
-  background: rgba(10, 6, 2, 0.95);
+  border-radius: var(--shape-md);
+  background: var(--surface-container-high);
+  box-shadow: var(--elevation-2);
 }
 .graph-search li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding: 5px 7px;
-  font-size: 12.5px;
-  color: var(--text-muted);
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--shape-sm);
+  font: var(--body-small);
+  color: var(--on-surface-variant);
   cursor: pointer;
 }
 .graph-search li svg {
   flex: none;
-  color: #ff9a2e;
+  color: var(--on-surface-variant);
 }
 .graph-search li[aria-selected="true"] {
-  background: rgba(255, 154, 46, 0.14);
-  color: var(--text);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .graph-hit-name {
   flex: none;
@@ -3477,16 +3522,17 @@ button.md-wiki:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-faint);
+  font: var(--label-small);
+  color: var(--on-surface-variant);
 }
 .graph-search-none {
   margin: 4px 0 0;
-  padding: 6px 8px;
-  border: 1px solid var(--line-strong);
-  background: rgba(10, 6, 2, 0.95);
-  font-size: 12px;
-  color: var(--text-faint);
+  padding: 8px 16px;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-high);
+  box-shadow: var(--elevation-2);
+  font: var(--body-small);
+  color: var(--on-surface-variant);
 }
 /* The connection clicked, in a word, under the search. */
 .graph-note {
@@ -3496,13 +3542,13 @@ button.md-wiki:hover {
   left: 10px;
   right: 10px;
   margin: 0;
-  font-size: 11.5px;
-  color: #ffe2bd;
+  font: var(--body-small);
+  color: var(--on-surface);
   text-shadow: 0 0 1px #000, 0 1px 1px #000;
   pointer-events: none;
 }
-/* Every node's name, just under it: placed by the 3D view as it turns, fainter round the back. A tight dark outline
-   keeps it readable over lines; no glow. */
+/* Every node's name, just under it: placed by the 3D view as it turns, fainter round the back. Neutral text, so it
+   reads over the scene's own colours; a tight dark outline keeps it readable over lines; no glow. */
 .note-graph-labels {
   position: absolute;
   inset: 0;
@@ -3514,22 +3560,22 @@ button.md-wiki:hover {
   top: 0;
   left: 0;
   opacity: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1;
-  color: #e6b88a;
+  color: var(--on-surface-variant);
   white-space: nowrap;
   text-shadow: 0 0 1px #000, 0 1px 1px #000, 0 -1px 1px #000, 1px 0 1px #000, -1px 0 1px #000;
 }
 .note-graph-labels span[data-dir] {
-  color: #ff9a4a;
+  color: var(--on-surface);
 }
 .note-graph-labels span[data-near] {
-  color: #ffe2bd;
+  color: var(--on-surface);
   font-weight: 600;
 }
 .note-graph-labels span[data-current],
 .note-graph-labels span[data-root] {
-  color: #fff1c9;
+  color: var(--on-surface);
 }
 /* A thought on its ring: what Arcanus is doing, while it runs, or the one pointed at. */
 .note-graph-labels span[data-thought] {
@@ -3537,13 +3583,13 @@ button.md-wiki:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   font-style: italic;
-  color: #ffd9a8;
+  color: var(--on-surface-variant);
 }
 .note-graph-labels span[data-thought="active"] {
-  color: #fff1c9;
+  color: var(--on-surface);
 }
 .note-graph-labels span[data-thought="failed"] {
-  color: #ff8a7a;
+  color: var(--error);
 }
 /* The keyboard's way into the sphere: out of sight, but focusable and read aloud. */
 .note-graph-keys {
@@ -3563,40 +3609,41 @@ button.md-wiki:hover {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 4px 6px 8px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text);
+  padding: 8px 12px 16px;
+  font: var(--body-medium);
+  line-height: 22px;
+  color: var(--on-surface);
   overflow-wrap: anywhere;
 }
 .md-preview > * + * {
-  margin-top: 0.7em;
+  margin-top: 0.75em;
 }
 .md-preview h1 {
-  font-size: 18px;
+  font: var(--title-large);
 }
 .md-preview h2 {
-  font-size: 15.5px;
+  font: var(--title-medium);
 }
 .md-preview h3 {
-  font-size: 14px;
+  font: var(--title-small);
 }
 /* An HTML comment in a previewed file: shown as a quiet note, in markdown like the rest. */
 .md-note {
-  padding: 6px 10px;
-  border-left: 1px solid var(--line-strong);
-  background: var(--fill-1);
-  font-size: 12px;
-  color: var(--text-muted);
+  padding: 8px 12px;
+  border-radius: var(--shape-sm);
+  background: var(--surface-container-low);
+  font: var(--body-small);
+  color: var(--on-surface-variant);
 }
 /* A skill's front matter: its properties, key beside value. */
 .md-props {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  font-size: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-md);
+  font: var(--body-small);
 }
 .md-props > div {
   display: flex;
@@ -3605,63 +3652,65 @@ button.md-wiki:hover {
 .md-props dt {
   flex: none;
   width: 88px;
-  color: var(--text-faint);
+  color: var(--on-surface-variant);
 }
 .md-props dd {
   margin: 0;
-  color: var(--text);
+  color: var(--on-surface);
 }
 
-/* The explorer's tree, as an editor's: rows 24px tall, a chevron on each folder, a guide line per level, the picked row
-   marked on its left edge, and git's marks in state colour (amber changed, mint new, red deleted). */
+/* The explorer's tree, as an editor's: rows 28px tall with the 8px corner, a chevron on each folder, a guide line per
+   level, the picked row in the tonal selected colour, and git's marks in state colour (amber changed, mint new, red
+   deleted). */
 .tree {
-  margin: 0 -8px;
+  margin: 0 -4px;
   padding: 0;
   list-style: none;
-  font-size: 12.5px;
+  font: var(--body-medium);
 }
 .tree li {
   display: flex;
   align-items: center;
+  border-radius: var(--shape-sm);
 }
 .tree li:hover {
-  background: var(--fill-2);
+  background: var(--fill-1);
 }
 .tree li:has(> .tree-row[data-selected]) {
-  background: var(--fill-3);
-  box-shadow: inset 1px 0 var(--accent);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .tree-row {
   display: flex;
   flex: 1;
   align-items: center;
   min-width: 0;
-  height: 24px;
+  height: 28px;
   padding: 0 4px 0 8px;
   text-align: left;
-  color: var(--text);
+  color: inherit;
 }
 .tree-row[aria-current="true"] .truncate {
-  color: var(--accent-hot);
+  font-weight: 600;
 }
 .tree-guide {
   flex: none;
   align-self: stretch;
   width: 12px;
-  background: linear-gradient(var(--line-strong), var(--line-strong)) 6px 0 / 1px 100% no-repeat;
+  background: linear-gradient(var(--outline-variant), var(--outline-variant)) 6px 0 / 1px 100% no-repeat;
 }
 .tree-chev {
   flex: none;
-  color: var(--text-faint);
-  transition: transform 0.12s;
+  color: var(--on-surface-variant);
+  transition: transform var(--t-short) var(--ease);
 }
 .tree-chev[data-open] {
   transform: rotate(90deg);
 }
 .tree-icon {
   flex: none;
-  margin: 0 6px 0 3px;
-  color: var(--accent);
+  margin: 0 8px 0 4px;
+  color: var(--on-surface-variant);
 }
 .tree .truncate {
   flex: 1;
@@ -3674,7 +3723,7 @@ button.md-wiki:hover {
   color: var(--ok);
 }
 .tree li:is([data-git="D"], [data-git="U"]) :is(.truncate, .tree-git) {
-  color: var(--danger);
+  color: var(--error);
 }
 .tree li[data-git="D"] .truncate {
   text-decoration: line-through;
@@ -3705,8 +3754,8 @@ button.md-wiki:hover {
 }
 .tree-more {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   opacity: 0;
 }
 .tree li:hover .tree-more,
@@ -3849,6 +3898,7 @@ button.md-wiki:hover {
     --msg-backing: var(--surface-container-low); /* over the sphere the reply is a card again, or it would be text on a 3D scene */
     --msg-pad: 10px 14px;
     --msg-trace-pad: 4px 12px;
+    --msg-actions-pad: 0 8px;
     --msg-trace-w: 100%;
     --code-bg: var(--surface-container);
     grid-column: 2;
@@ -3961,6 +4011,12 @@ button.md-wiki:hover {
   flex: 1;
   text-align: right;
 }
+/* The folder's name is in the address row under it too: in a narrow pane it would be cut to a letter. */
+@container (max-width: 520px) {
+  .os-head .pane-sub {
+    display: none;
+  }
+}
 .os-files > :is(.agents, .scm) {
   flex: 1;
 }
@@ -3996,11 +4052,8 @@ button.md-wiki:hover {
 }
 .agents-head h3 {
   margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  font: var(--title-small);
+  color: var(--on-surface);
 }
 .agents-list {
   display: flex;
@@ -4013,9 +4066,10 @@ button.md-wiki:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 2px 0 8px;
-  color: var(--text-muted);
+  min-height: 40px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--shape-sm);
+  color: var(--on-surface-variant);
 }
 .agents-list li:hover {
   background: var(--fill-1);
@@ -4030,12 +4084,12 @@ button.md-wiki:hover {
   min-width: 0;
 }
 .agents-text strong {
-  font-weight: 600;
-  color: var(--text);
+  font: var(--label-large);
+  color: var(--on-surface);
 }
 .agents-text .truncate {
-  font-size: 11.5px;
-  color: var(--text-faint);
+  font: var(--body-small);
+  color: var(--on-surface-variant);
 }
 .agents-chat {
   display: flex;
@@ -4043,19 +4097,21 @@ button.md-wiki:hover {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  min-height: 34px;
-  padding: 0 8px;
-  color: var(--text);
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--shape-sm);
+  color: var(--on-surface);
   text-align: left;
 }
 .agents-chat[aria-current] {
-  color: var(--accent);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
 }
 .agents-role {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-faint);
+  font-size: 11px;
+  color: var(--on-surface-variant);
 }
 
 /* The status bar. */
@@ -4143,6 +4199,7 @@ button.md-wiki:hover {
     --msg-backing: var(--surface-container-low); /* over the sphere the reply is a card again, or it would be text on a 3D scene */
     --msg-pad: 10px 14px;
     --msg-trace-pad: 4px 12px;
+    --msg-actions-pad: 0 8px;
     --msg-trace-w: 100%;
     --code-bg: var(--surface-container);
     z-index: 20;
@@ -4201,8 +4258,8 @@ button.md-wiki:hover {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  border-left: 1px solid var(--line-strong);
-  background: var(--pane-bg);
+  border-left: 1px solid var(--outline);
+  background: var(--surface);
 }
 .ar-drawer > .pane-head {
   padding-right: 44px; /* room for the close button */
@@ -4220,7 +4277,7 @@ button.md-wiki:hover {
   .ar-drawer {
     flex: 0 1 auto;
     max-height: 58%;
-    border-top: 1px solid var(--line-strong);
+    border-top: 1px solid var(--outline);
     border-left: 0;
   }
   .art-main:has(+ .ar-drawer) {

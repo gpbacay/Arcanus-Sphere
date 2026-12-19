@@ -10,7 +10,8 @@ export type Template = {
   html: (title: string) => string;
 };
 
-/** What every template shares: how it reaches Arcanus, and the plain look of Arcanus's own panes. */
+/** What every template shares: how it reaches Arcanus, and the Material 3 look of Arcanus's own panes (the tokens are
+ *  handed in by seal.ts: outlined buttons, a filled one for the main action, outlined fields, the primary colour for focus). */
 const head = (title: string, does: string, extra = "") => `<!--
   ${title}: an Arcanus artifact, made from its ${does} template. Edit it freely.
   It runs sealed in the Artifacts pane: no network, none of Arcanus's files. What it keeps goes to its own file on
@@ -25,15 +26,20 @@ const head = (title: string, does: string, extra = "") => `<!--
 <meta name="description" content="${does[0].toUpperCase()}${does.slice(1)}, made by Arcanus. It works offline.">
 <style>
   main { box-sizing: border-box; min-height: 100%; padding: 20px; display: grid; gap: 14px; align-content: start; }
-  h1 { margin: 0; font-size: 15px; font-weight: 600; }
-  .muted { color: var(--text-muted); }
-  .big { font: 600 44px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--accent); }
+  h1 { margin: 0; font: var(--title-medium); }
+  .muted { color: var(--on-surface-variant); }
+  .big { font: 600 44px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 12px; cursor: pointer; }
-  button:hover { border-color: var(--line-strong); }
-  button.primary { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
-  input, textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 8px; box-sizing: border-box; }
-  input:focus, textarea:focus { outline: 1px solid var(--accent); outline-offset: 0; }
+  button { height: 32px; padding: 0 16px; border: 1px solid var(--outline); border-radius: var(--shape-md); background: transparent; color: var(--primary); font: var(--label-large); cursor: pointer; }
+  button:hover { background: color-mix(in srgb, var(--primary) var(--state-hover), transparent); }
+  button:disabled { opacity: var(--disabled); cursor: default; }
+  button.primary { border-color: transparent; background: var(--primary); color: var(--on-primary); }
+  button.primary:hover { background: color-mix(in srgb, var(--on-primary) var(--state-hover), var(--primary)); }
+  input, textarea { height: 40px; padding: 0 12px; border: 1px solid var(--outline); border-radius: var(--shape-sm); background: transparent; color: var(--on-surface); font: var(--body-medium); box-sizing: border-box; }
+  textarea { height: auto; padding: 10px 12px; }
+  input:focus, textarea:focus { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: -2px; }
+  input[type="checkbox"] { width: 18px; height: 18px; padding: 0; accent-color: var(--primary); }
+  @media (hover: none) { button { height: 40px; padding: 0 24px; } input, textarea { height: 48px; } textarea { height: auto; } }
 ${extra}</style>
 `;
 
@@ -66,7 +72,7 @@ setInterval(tick, 1000);
 const timer: Template = {
   kind: "timer",
   about: "Set the minutes and start it; it rings when time is up, and remembers the minutes you last used.",
-  html: (title) => `${head(title, "timer", "  .done .big { color: var(--danger); animation: pulse 1s infinite; }\n  #minutes { width: 6em; }\n")}<main id="page">
+  html: (title) => `${head(title, "timer", "  .done .big { color: var(--error); animation: pulse 1s infinite; }\n  #minutes { width: 6em; }\n")}<main id="page">
   <h1>${title}</h1>
   <div id="left" class="big" role="timer" aria-live="off">00:00</div>
   <div class="row">
@@ -127,7 +133,7 @@ const checklist: Template = {
   kind: "checklist",
   about: "Add items and tick them off. It keeps them on this device.",
   html: (title) =>
-    `${head(title, "checklist", "  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }\n  li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }\n  li label { flex: 1; display: flex; gap: 8px; align-items: center; cursor: pointer; }\n  li.done span { color: var(--text-faint); text-decoration: line-through; }\n  li button { padding: 2px 8px; }\n  #text { flex: 1; min-width: 10em; }\n")}<main>
+    `${head(title, "checklist", "  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }\n  li { display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 4px 0; border-bottom: 1px solid var(--outline-variant); }\n  li label { flex: 1; display: flex; gap: 8px; align-items: center; cursor: pointer; }\n  li.done span { color: var(--on-surface-variant); text-decoration: line-through; }\n  li button { height: 28px; padding: 0 12px; }\n  #text { flex: 1; min-width: 10em; }\n")}<main>
   <h1>${title}</h1>
   <form id="add" class="row">
     <input id="text" placeholder="Add an item" aria-label="New item" autocomplete="off">

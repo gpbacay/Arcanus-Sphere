@@ -21,7 +21,7 @@ type State = { branch: string; upstream: string; ahead: number; behind: number; 
 const WHAT: Record<string, string> = { M: "Modified", A: "Added", D: "Deleted", R: "Renamed", "?": "Untracked", U: "In conflict" };
 /** The letter an editor shows: an untracked file is U, a conflict ! (git's own U). */
 const LETTER: Record<string, string> = { "?": "U", U: "!" };
-const LANE = ["var(--accent)", "var(--think)", "var(--ok)", "#c58bff", "var(--danger)"];
+const LANE = ["var(--primary)", "var(--think)", "var(--ok)", "var(--tertiary)", "var(--error)"];
 const SEP = "\x1f";
 
 /** "## main...origin/main [ahead 1, behind 2]" -> its parts. A branch with no commits yet, or no remote, has fewer. */
@@ -323,7 +323,7 @@ function Lanes({ row, width, head }: { row: Row; width: number; head: boolean })
       {row.bottom.map(([a, b], i) => (
         <path key={`b${i}`} d={`M${x(a)} ${H / 2} C${x(a)} ${(H * 3) / 4} ${x(b)} ${(H * 3) / 4} ${x(b)} ${H}`} stroke={colour(b)} />
       ))}
-      <circle cx={x(row.col)} cy={H / 2} r={head ? 4.5 : 3.5} stroke={colour(row.col)} fill={head ? colour(row.col) : "#0a0f16"} />
+      <circle cx={x(row.col)} cy={H / 2} r={head ? 4.5 : 3.5} stroke={colour(row.col)} fill={head ? colour(row.col) : "var(--surface)"} />
     </svg>
   );
 }
