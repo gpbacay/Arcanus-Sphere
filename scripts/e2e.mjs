@@ -240,8 +240,16 @@ try {
     // Before the almanac this one may take a web search (and a check or two), so give it a minute and go on either way.
     const capital = await ask("what is the capital of the Philippines?", 60).catch((err) => ({ reply: `(no reply: ${err.message})`, trace: "" }));
     log(`shots: capital: ${capital.reply} · trace: ${capital.trace.replace(/\s+/g, " ").slice(0, 300)}`);
+    // The Artifacts pane opens its tabs a moment after the chat: wait for the AR Engine, or the chat is still docked in the left column.
+    await until("the AR Engine tab", () => page(`!!document.querySelector(".artifacts-pane[data-orb]")`), 30).catch(() => log("shots: the AR Engine tab never showed"));
     await sleep(500);
     await shoot("desktop.png");
+    // A message's actions show on hover: the mouse over the first of the two user messages.
+    const [hx, hy] = JSON.parse(await page(`(() => { const r = [...document.querySelectorAll('.msg[data-role=user]')].at(-2).getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx, y: hy });
+    await sleep(300);
+    log(`shots: hovering ${await page(`(document.querySelector(".msg:hover")?.textContent ?? "nothing").slice(0, 60) + " / opacity " + getComputedStyle(document.querySelector(".msg:hover .msg-actions") ?? document.body).opacity`)}`);
+    await shoot("hover.png");
     // The composer with a draft in it and the focus ring, then a pop-up menu (a section's "Move to another section"). Both are put back.
     await type(".composer textarea", "Tell me a little about the sphere");
     await sleep(300);
@@ -253,6 +261,13 @@ try {
     await shoot("menu.png");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(300);
+    // Another tab in the center docks the chat as a column on the left (a 330px one here): the narrow chat.
+    const tab = (name) => page(`[...document.querySelectorAll(".art-tab")].find((b) => b.getAttribute("aria-label") === ${JSON.stringify(name)})?.click()`);
+    await tab("Graph Engine");
+    await sleep(1200);
+    await shoot("docked.png");
+    await tab("AR Engine");
+    await sleep(800);
     // The last reply's trace, opened: its heading is the first button of the last trace (the rows after it are buttons too).
     const openTrace = async () => {
       await page(`(() => { document.querySelector("[data-shot]")?.removeAttribute("data-shot"); const b = [...document.querySelectorAll('.msg[data-role=assistant]:not([data-kind]) .msg-trace')].at(-1).querySelector("button"); b.scrollIntoView({ block: "center" }); b.setAttribute("data-shot", ""); })()`);
@@ -290,8 +305,8 @@ try {
     await click('.app-dialog [aria-label="Close"]');
     await until("the Account dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    // A phone has a finger, not a mouse: the touch sizes are under (hover: none), which an emulated phone doesn't match by itself.
-    await send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] });
+    // A phone has a finger, not a mouse: the touch sizes are under (hover: none), which a phone-sized window doesn't match until touch is emulated.
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await sleep(800);
     // A phone shows one pane at a time, and the one that was open last is not always the chat.
     // A web answer opens the search engine, which can stay in front of the chat: press Chat (on a phone that brings an open pane to the front) until the thread is what shows.
@@ -299,6 +314,7 @@ try {
       await click('.app-nav-btn[aria-label="Chat"]');
       await sleep(800);
     }
+    log(`shots: touch emulated: ${await page(`matchMedia("(hover: none)").matches + " · actions opacity " + getComputedStyle([...document.querySelectorAll(".msg-actions")].at(-1)).opacity + " · icon button " + (document.querySelector(".panel-head .icon-btn")?.getBoundingClientRect().width)`)}`);
     await shoot("phone.png");
     log(`shots: sideways scroll on the phone: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
     // A seeded long step, on the phone: a 300-letter label and description, and 4,000 characters in a card, must stay one

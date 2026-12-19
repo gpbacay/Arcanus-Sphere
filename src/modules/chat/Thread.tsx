@@ -184,13 +184,13 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
         <time dateTime={new Date(message.at).toISOString()}>{clock(message.at)}</time>
         {message.kind === "command" ? null : (
           <button type="button" className="icon-btn" aria-label="Reply" title="Reply" disabled={busy} onClick={() => setReplyTo(message)}>
-            <Reply size={14} strokeWidth={1.75} />
+            <Reply size={16} strokeWidth={1.75} />
           </button>
         )}
         {message.kind === "command" ? null : message.role === "user" ? (
           <>
             <button type="button" className="icon-btn" aria-label="Retry message" title="Retry" disabled={busy} onClick={() => resend(message.id, message.text)}>
-              <RotateCcw size={14} strokeWidth={1.75} />
+              <RotateCcw size={16} strokeWidth={1.75} />
             </button>
             <button
               type="button"
@@ -203,20 +203,20 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
                 setEditing(message.id);
               }}
             >
-              <Pencil size={14} strokeWidth={1.75} />
+              <Pencil size={16} strokeWidth={1.75} />
             </button>
           </>
         ) : message.text ? (
           <button type="button" className="icon-btn" aria-label="Speak" title="Speak" onClick={() => speak(message.text)}>
-            <Volume2 size={14} strokeWidth={1.75} />
+            <Volume2 size={16} strokeWidth={1.75} />
           </button>
         ) : null}
         <button type="button" className="icon-btn" data-danger aria-label="Delete" title="Delete" disabled={busy} onClick={() => discard({ kind: "message", id: message.id })}>
-          <Trash2 size={14} strokeWidth={1.75} />
+          <Trash2 size={16} strokeWidth={1.75} />
         </button>
         {canRetry ? (
           <button type="button" className="icon-btn" aria-label="Retry" title="Retry" disabled={busy} onClick={retry}>
-            <RotateCcw size={14} strokeWidth={1.75} />
+            <RotateCcw size={16} strokeWidth={1.75} />
           </button>
         ) : null}
       </div>
