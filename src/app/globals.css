@@ -1129,6 +1129,43 @@ select.field option {
   border-radius: var(--shape-xl);
   background: var(--surface-container-high);
 }
+.composer-box:has(> .file-pills) {
+  flex-wrap: wrap;
+}
+/* What Arcanus is reading: pills on their own line at the top of the box, each as big as its name. */
+.file-pills {
+  order: -2;
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 4px 0;
+}
+.file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-highest);
+  font: var(--label-small);
+  color: var(--on-surface);
+}
+.file-pill button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--shape-full);
+  color: var(--on-surface-variant);
+}
+.file-pill button:hover {
+  background: var(--fill-2);
+  color: var(--on-surface);
+}
 .composer-box[data-command] textarea {
   font-family: var(--font-mono);
   font-size: 13px;
@@ -4239,9 +4276,9 @@ button.md-wiki:hover {
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .panel-head {
     border-radius: var(--shape-lg);
   }
-  /* The sphere's toolbar runs down the right edge, between the header and the composer: the messages keep clear of it. */
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .thread {
-    padding-right: 68px;
+  /* The sphere's toolbar is a row across the top of the screen (sphere.html, 40px high at 8px): the header starts under it. */
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .panel-head {
+    margin-top: 56px;
   }
   /* The conversations menu spans the header, so it never runs off the screen's left edge. */
   .panel-menu {
@@ -4400,5 +4437,33 @@ button.md-wiki:hover {
   .pane-actions .icon-btn {
     width: 40px;
     height: 40px;
+  }
+  .file-pill button {
+    position: relative;
+  }
+  .file-pill button::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+/* A phone: a message's time and buttons stay on one row, smaller than the touch default. */
+@media (max-width: 767px) {
+  .msg-actions {
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .msg-actions .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .msg-actions .icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .msg-actions time {
+    font-size: 10px;
+    white-space: nowrap;
   }
 }

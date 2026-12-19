@@ -17,17 +17,15 @@ export const COMPOSER_ID = "arcanus-composer";
 const yes = () => true;
 const never = () => () => undefined;
 
+/** A file Arcanus is reading, as a pill inside the message box, as big as its name. */
 function Reading({ label, title, onClose }: { label: string; title?: string; onClose: () => void }) {
   return (
-    <div className="attachment">
-      <span className="attachment-label">Reading</span>
-      <p className="truncate" title={title ?? label}>
-        {label}
-      </p>
-      <button type="button" className="icon-btn" aria-label={`Stop reading ${label}`} onClick={onClose}>
-        <Icon name="close" size={14} />
+    <span className="file-pill" title={`Reading ${title ?? label}`}>
+      <span className="truncate">{label}</span>
+      <button type="button" aria-label={`Stop reading ${label}`} onClick={onClose}>
+        <Icon name="close" size={12} />
       </button>
-    </div>
+    </span>
   );
 }
 
@@ -102,6 +100,18 @@ export function Composer() {
     });
   }
 
+  // What Arcanus is reading: the pinned page, the files you attached, the file in front, the artifact running.
+  const reading = [
+    pinned ? <Reading key="\0pinned" label={pinned.label} title={pinned.href ?? pinned.label} onClose={() => pin(null)} /> : null,
+    ...files.filter((path) => !covers(path)).map((path) => <Reading key={path} label={shortPath(path)} title={path} onClose={() => detach(path)} />),
+    front && !quiet.includes(front) && !files.includes(front) && !covers(front) ? (
+      <Reading key={`\0front${front}`} label={shortPath(front)} title={front} onClose={() => detach(front, ...(running && front.endsWith(`/${running}`) ? [running] : []))} />
+    ) : null,
+    running && !front.endsWith(`/${running}`) && !quiet.includes(running) && !covers(running) && !files.some((path) => path.endsWith(`/${running}`)) ? (
+      <Reading key={`\0running${running}`} label={running} title={running} onClose={() => detach(running)} />
+    ) : null,
+  ].filter(Boolean);
+
   return (
     <form
       className="composer"
@@ -118,20 +128,6 @@ export function Composer() {
             <Icon name="close" size={14} />
           </button>
         </div>
-      ) : null}
-      {pinned ? (
-        <Reading label={pinned.label} title={pinned.href ?? pinned.label} onClose={() => pin(null)} />
-      ) : null}
-      {files
-        .filter((path) => !covers(path))
-        .map((path) => (
-          <Reading key={path} label={shortPath(path)} title={path} onClose={() => detach(path)} />
-        ))}
-      {front && !quiet.includes(front) && !files.includes(front) && !covers(front) ? (
-        <Reading label={shortPath(front)} title={front} onClose={() => detach(front, ...(running && front.endsWith(`/${running}`) ? [running] : []))} />
-      ) : null}
-      {running && !front.endsWith(`/${running}`) && !quiet.includes(running) && !covers(running) && !files.some((path) => path.endsWith(`/${running}`)) ? (
-        <Reading label={running} title={running} onClose={() => detach(running)} />
       ) : null}
       {problem ? (
         <div className="attachment" role="alert">
@@ -189,6 +185,7 @@ export function Composer() {
         </div>
       ) : null}
       <div className="composer-box" data-command={draft.startsWith("/") || undefined}>
+        {reading.length ? <div className="file-pills">{reading}</div> : null}
         <textarea
           id={COMPOSER_ID}
           value={draft}

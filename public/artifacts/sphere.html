@@ -12,7 +12,7 @@
     await arcanus.call("store.get" | "store.set", "orb", …)   where you saved the orb, in this artifact's own file
     arcanus.call("power", on)   switch Arcanus on or off        arcanus.call("ar.view")   open View in AR beside it
     parent.postMessage({ arcanus: "stage" }, "*")   the first frame is on screen: Arcanus speaks its greeting then
-  Drag to orbit, the wheel to come closer. The toolbar down the right side: power; orbit, move, rotate or resize the orb with
+  Drag to orbit, the wheel to come closer. The toolbar down the right side (across the top on a phone): power; orbit, move, rotate or resize the orb with
   a gizmo; undo (Ctrl+Z), redo (Ctrl+Y) and save (Ctrl+S) where it stands; and view it in AR.
   An error in this page shows at the top of its pane. "Restore the original" in the pane's menu puts it back.
 -->
@@ -33,8 +33,12 @@
   .tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .tools .sep { width: 20px; height: 1px; margin: 4px 0; background: var(--outline-variant); }
   @media (pointer: coarse) { .tools button { width: 40px; height: 40px; } }
-  /* A short phone: a slimmer column, so it stays between the chat's header and its composer. */
-  @media (pointer: coarse) and (max-height: 720px) { .tools button { width: 34px; height: 34px; } .tools .sep { margin: 2px 0; } }
+  /* A phone: one row across the top, 40px high at 8px (the chat's header starts under it), narrow enough for 360px. */
+  @media (max-width: 767px) {
+    .tools { top: 8px; right: auto; left: 50%; transform: translateX(-50%); flex-direction: row; gap: 0; }
+    .tools button { width: 32px; height: 32px; }
+    .tools .sep { width: 1px; height: 20px; margin: 0 3px; }
+  }
   /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
   .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;
     background: radial-gradient(circle, #fff1c9 0 3%, rgba(255, 154, 46, 0.55) 10%, rgba(255, 154, 46, 0.12) 42%, transparent 70%);
@@ -69,6 +73,10 @@
   let body = { state: "idle", on: true, boost: 0, cap: 0, level: 0, hear: 0 };
   const fallback = document.getElementById("fallback");
   const tools = document.getElementById("tools");
+  const phone = matchMedia("(max-width: 767px)");
+  const orient = () => tools.setAttribute("aria-orientation", phone.matches ? "horizontal" : "vertical");
+  orient();
+  phone.addEventListener("change", orient);
   const button = (name) => tools.querySelector(`[data-act="${name}"], [data-tool="${name}"]`);
   const showBody = () => {
     fallback.dataset.state = body.state;
