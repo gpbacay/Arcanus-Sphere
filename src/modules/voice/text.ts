@@ -20,6 +20,7 @@ const sums = (text: string) => (/\d\)* = -?\d/.test(text) ? text.replace(/(?<=[\
 export function forSpeech(text: string): string {
   return sums(text)
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/<\/?(?:b|strong|i|em|u|s|del|strike|code|br|p|div|span|sup|sub|mark|small|font)\b[^>]*>|\[\d{1,2}\](?!\()/gi, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(new RegExp(`(^|:)\\s*(?:${LINK.source})[.!?]*\\s*$`, "i"), (_, colon: string) => (colon ? "." : ""))
     .replace(LINK, siteName)

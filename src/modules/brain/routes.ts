@@ -14,7 +14,7 @@
 //   cheap and is what lets a misspelled seed word still count.
 import { Hippocampus, type Neighbor } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
-import { findExpression, numerals, spoken } from "./tools.ts"; // with its extension, so Node runs routing.check.ts
+import { findExpression, numerals, spoken, textAnswer } from "./tools.ts"; // with its extension, so Node runs routing.check.ts
 // eslint-disable-next-line no-restricted-imports -- as above: location/geo.ts is pure
 import { placeAsk, rememberTrip, tripAsk, tripIn } from "../location/geo.ts";
 
@@ -192,6 +192,16 @@ export const ROUTES: Route[] = [
     seeds: [],
     claim(text) {
       return CONNECTED.test(text) ? "asked if we are online" : undefined;
+    },
+  },
+  {
+    // Before math, so "how many words in 2 + 2" is not a sum. No seeds, and no vote, like location: textAnswer() reads
+    // every question it can answer exactly (a model can't count letters: it reads tokens).
+    route: "text",
+    description: "Counts or reverses the letters and words of a text: how many r in strawberry, spell or reverse a word, is it a palindrome",
+    seeds: [],
+    claim(text) {
+      return textAnswer(text) ? "letters and words, counted exactly" : undefined;
     },
   },
   {

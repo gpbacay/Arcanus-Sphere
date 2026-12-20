@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -183,5 +183,9 @@ assert.deepEqual(parseScript("return 1"), { description: "", asks: [] });
 assert.ok(featuresReply.includes("run my scripts") && BUILT_IN_GUARDRAILS.includes("A script (.arcanus/scripts)"));
 // It never solves or gets around a CAPTCHA, and the guardrails file says so.
 assert.match(BUILT_IN_GUARDRAILS, /never solve or get around a CAPTCHA/);
+
+// Riddles, puzzles and word problems get Qwen3's reasoning; ordinary questions are answered at once.
+for (const q of ["Solve this riddle: what has keys but no locks?", "explain it step by step", "If a train leaves at 3 and travels 60 miles in 2 hours, how fast is it going?", "Tom has 5 apples and eats 2, how many are left?", "if all cats are animals and all animals breathe, then do cats breathe?"]) assert.ok(needsReasoning(q), q);
+for (const q of ["hello!", "what is the capital of france", "how many legs does a spider have", "tell me a joke", "write a poem about the sea", "how do plants grow"]) assert.ok(!needsReasoning(q), q);
 
 console.log("harness ok");

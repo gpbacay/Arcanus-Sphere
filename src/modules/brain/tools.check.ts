@@ -1,6 +1,6 @@
 // Run: node src/modules/brain/tools.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { calculate, clockLine, findExpression, numerals, spoken, tellTime, zoneFor } from "./tools.ts";
+import { calculate, clockLine, findExpression, numerals, spoken, tellTime, textAnswer, zoneFor } from "./tools.ts";
 
 assert.equal(findExpression("what's (3 + 4) * 2?"), "(3 + 4) * 2");
 assert.equal(findExpression("compute 2^10 please"), "2^10");
@@ -27,6 +27,26 @@ assert.equal(calculate(findExpression("Stop, tell me what is twelve times seven.
 assert.equal(findExpression("what is nine plus ten"), "9 + 10");
 assert.equal(findExpression("tell me one thing about the sea"), null);
 
+// Letters and words, counted exactly (a model reads tokens, not letters).
+for (const q of ["how many r in strawberry", "How many r's are in the word strawberry?", "how many times does the letter r appear in strawberry", "can you tell me how many Rs are in 'strawberry'", "how many r's does strawberry have", "count the r's in strawberry"]) {
+  assert.equal(textAnswer(q)?.reply, `There are 3 r's in "strawberry": s-t-R-a-w-b-e-R-R-y.`, q);
+}
+assert.equal(textAnswer("how many e's are there in elephant")?.reply, `There are 2 e's in "elephant": E-l-E-p-h-a-n-t.`);
+assert.equal(textAnswer("how many z in banana")?.reply, `There are no z's in "banana": b-a-n-a-n-a.`);
+assert.equal(textAnswer("how many l in the word 'hello world'")?.result, "l × 3");
+assert.equal(textAnswer("how many letters are in the word strawberry")?.reply, `"strawberry" has 10 letters.`);
+assert.equal(textAnswer("how many words are in 'the quick brown fox'")?.reply, `"the quick brown fox" has 4 words.`);
+assert.equal(textAnswer("how many vowels in the word education")?.reply, `"education" has 5 vowels.`);
+assert.equal(textAnswer("reverse hello")?.reply, `"hello" backwards is "olleh".`);
+assert.equal(textAnswer("what is arcanus backwards")?.reply, `"arcanus" backwards is "sunacra".`);
+assert.equal(textAnswer("spell cat")?.reply, `"cat" is spelled c-a-t.`);
+assert.equal(textAnswer("is level a palindrome?")?.reply, `Yes, "level" reads the same backwards.`);
+assert.equal(textAnswer("is 'A man, a plan, a canal: Panama' a palindrome")?.result, "palindrome");
+assert.match(textAnswer("is hello a palindrome")!.reply, /^No/);
+// Not these: the world's questions, or a command about something else.
+for (const q of ["how many letters are in the alphabet", "how many words are in the bible", "how many people live in japan", "how many cars does he have", "reverse the order of my list", "reverse that", "how many times does a day fit in the week", "what is the capital of france", "spell check my essay"]) {
+  assert.equal(textAnswer(q), null, q);
+}
 assert.equal(tellTime("time in Asia/Tokyo").zone, "Asia/Tokyo");
 assert.equal(zoneFor("new york"), "America/New_York");
 assert.equal(zoneFor("Tokyo"), "Asia/Tokyo");

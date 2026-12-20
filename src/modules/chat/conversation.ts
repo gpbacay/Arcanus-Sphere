@@ -3,7 +3,7 @@
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
 import { almanac, archive, asksForFact, coreOf, exchanges, factsIn, followUp, fresh, keepTurns, meantOf, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
@@ -774,7 +774,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const cloud = cloudOn();
     const writing = (description: string): ThoughtStep => ({ label: liveCall ? `${writer} · spoken` : writer, description, status: "active" });
     const ready = cloud || llm.state.state.status === "ready";
-    const where = cloud ? "Writing in the cloud" : "Writing on this device";
+    // A riddle or a word problem: Qwen3 reasons first (up to ~100 s), typed only. Nothing of it is shown, so say so.
+    const reasons = !spoken && !skill && !cloud && !plan.facts?.length && llm.size() === "qwen" && needsReasoning(meant.text);
+    const where = cloud ? "Writing in the cloud" : reasons ? "Thinking it through, then writing on this device" : "Writing on this device";
     show([...trace, writing(ready ? where : "Waiting for the model to load on this device")]);
     const generating = thought("generate", "Writing the reply", {
       parents: [built.context],
@@ -821,7 +823,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
           }
           show([...trace, writing(where)], strayed ? said.join(" ") : own(shown));
         },
-        { maxNewTokens: spoken ? VOICE_TOKENS : undefined }
+        { maxNewTokens: spoken ? VOICE_TOKENS : undefined, reason: reasons }
       );
     } catch (err) {
       settle(generating, { failed: true, detail: errorText(err) });

@@ -18,7 +18,7 @@ import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
 import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, tripIn, type ArtifactCommand, type Route } from "./routes";
 import { setSubject } from "./context";
 import { recallNotes } from "./brain"; // used only inside run(), so brain.ts importing SKILLS from here is no problem
-import { calculate, clockLine, findExpression, tellTime, zoneFor } from "./tools";
+import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } from "./tools";
 
 /**
  * A skill's answer: a reply written without the language model, or facts for the language model to use. `source` names
@@ -364,6 +364,13 @@ export const SKILLS: Skill[] = [
         step: { label: "Read this device's location", description: fix ? `GPS · ±${Math.round(fix.accuracy)} m · ${gps.state.status}` : `no fix · ${gps.state.status}`, results: fix ? [coordinates(fix)] : undefined },
         reply: line ?? noFixReason(),
       };
+    },
+  },
+  {
+    ...route("text"),
+    run(text) {
+      const said = textAnswer(text);
+      return said && { step: { label: "Counted the letters", description: "Answered without the language model", results: [said.result] }, reply: said.reply };
     },
   },
   {

@@ -149,7 +149,7 @@ class Llm {
   async generate(
     turns: Turn[],
     onToken: (text: string) => void,
-    opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string },
+    opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string; /** Qwen3 thinks before it answers (llm.worker.ts). */ reason?: boolean },
   ): Promise<Written> {
     // A cloud model of your own, when one is chosen (cloud.ts). It failing before a word: SmolLM2 writes instead.
     let fellBack: string | undefined;
@@ -170,8 +170,8 @@ class Llm {
     return fellBack ? { ...local, fellBack } : local;
   }
 
-  private async writeHere(turns: Turn[], onToken: (text: string) => void, opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string }): Promise<Written> {
-    const key = opts?.fresh || opts?.sample ? null : JSON.stringify(turns);
+  private async writeHere(turns: Turn[], onToken: (text: string) => void, opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string; /** Qwen3 thinks before it answers (llm.worker.ts). */ reason?: boolean }): Promise<Written> {
+    const key = opts?.fresh || opts?.sample || opts?.reason ? null : JSON.stringify(turns);
     const hit = key ? this.replies.get(key) : undefined;
     if (hit) {
       onToken(hit.text);
@@ -186,7 +186,7 @@ class Llm {
       const written = await new Promise<Written>((resolve, reject) => {
         id = ++this.seq;
         this.pending.set(id, { onToken, resolve, reject });
-        worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix });
+        worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix, reason: opts?.reason });
       });
       return { ...written, local };
     });

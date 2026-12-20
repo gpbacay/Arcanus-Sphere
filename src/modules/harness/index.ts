@@ -451,6 +451,17 @@ export const BUILT_IN_GUARDRAILS = `<!-- guardrails/built-in.md: the guardrails 
 - When I don't know a fact and your books don't have it, I search the web. I say what I found only when independent sites agree on it; otherwise I say I don't know, and why. What they agree on I keep in knowledge/, with its sources and the date.
 `;
 
+/**
+ * A typed message that is worth Qwen3's slow reasoning (llm.worker.ts `reason`): a riddle, a puzzle, "step by step",
+ * "think carefully", logic, or a word problem (numbers with "how many/much/long/far/old", "if ..., then ...").
+ * Everything else is answered at once. ponytail: a regex, so a plain "how many legs does a spider have" is not
+ * reasoned about; if a real puzzle is missed, add its words here.
+ */
+export const needsReasoning = (text: string) =>
+  /\b(?:riddles?|puzzles?|brain ?teaser|trick question|step[- ]by[- ]step|think (?:it through|carefully|hard|step)|reason(?:ing)? (?:about|through|it)|logic(?:al)?(?: problem| puzzle)?|syllogism|prove that)\b/i.test(text) ||
+  (/\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|twice|half|double)\b/i.test(text) && /\bhow (?:many|much|long|far|old|fast|tall)\b|\bwhat is the (?:total|difference|average)\b|\bif\b[^?]{3,80}\b(?:then|what|how|who|which)\b/i.test(text)) ||
+  /\bif\b[^?]{8,100}\b(?:then|so)\b[^?]{3,}\?/i.test(text);
+
 /** The label the earlier questions ride under (see `earlier`). */
 export const EARLIER = "Earlier in this conversation, the user asked";
 

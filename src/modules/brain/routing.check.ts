@@ -123,6 +123,13 @@ for (const text of ["how far from me is Toril", "how far is Toril from me", "how
 }
 assert.equal((await decide(routerMemory(), "take me to wikipedia")).route, "web");
 assert.equal((await decide(routerMemory(), "what time is it in paris")).route, "time");
+// Counting letters is claimed, so a model never guesses it; the world's questions with the same words are not.
+for (const text of ["how many r in strawberry", "how many r's are in the word strawberry?", "reverse hello", "is level a palindrome"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "text", text);
+}
+for (const text of ["how many letters are in the alphabet", "how many people live in japan", "what is 12 * 7"]) {
+  assert.notEqual((await decide(routerMemory(), text)).route, "text", text);
+}
 // Its origin and name are claimed by about, however they are asked.
 for (const text of ["why you are named arcanus?", "why are you called arcanus", "where do you come from", "what does your name mean", "who created you", "what is arcane"]) {
   assert.equal((await decide(routerMemory(), text)).route, "about", text);

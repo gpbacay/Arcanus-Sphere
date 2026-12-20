@@ -74,7 +74,73 @@ export function calculate(expression: string): string {
   }
 }
 
-/** The IANA zone named after `city` ("new york" -> "America/New_York"), or null. Only cities zones are named for. */
+// ------------------------------------------------------------------ letters and words
+// A language model reads tokens, not letters: "strawberry" reaches it as two or three chunks, so "how many r" is a
+// guess, wrong for every size Arcanus runs. Counted here instead, exactly, like a sum.
+// ponytail: a-z letters and the common phrasings. A target is one bare word, a quoted one, or named ("the word ...");
+// "how many letters are in the alphabet" is the world's question, not a count of "alphabet", so it is left alone.
+const Qc = `["“”‘’']`;
+const LETTER = String.raw`(?:the )?(?:letters? )?${Qc}?(?<letter>[a-z])(?:['’]?s)?${Qc}?`;
+const WHAT = "letters|characters|chars|words|vowels|consonants";
+const TARGET = String.raw`(?<q>(?:the )?(?:word|phrase|name|text|sentence|string) )?(?<target>.+?)`;
+const END = String.raw`\s*[?.!]*$`;
+const IN = String.raw`(?: (?:are|is))?(?: there)? (?:in|inside|within) `;
+const HAVE = String.raw`(?:have|contain|contains|hold|include)`;
+const ASKS: [string, RegExp][] = [
+  ["letter", new RegExp(String.raw`^(?:how many (?:times )?(?:(?:does|do|did|is|are) )?|count (?:the )?(?:number of )?)${LETTER}(?: (?:appear|appears|occur|occurs|show up|shows up|come up|comes up))*${IN}${TARGET}${END}`, "i")],
+  ["letter", new RegExp(String.raw`^how many ${LETTER} (?:does|do) ${TARGET} ${HAVE}${END}`, "i")],
+  ["count", new RegExp(String.raw`^how many (?<what>${WHAT})${IN}${TARGET}${END}`, "i")],
+  ["count", new RegExp(String.raw`^how many (?<what>${WHAT}) (?:does|do) ${TARGET} ${HAVE}${END}`, "i")],
+  ["reverse", new RegExp(String.raw`^reverse ${TARGET}${END}`, "i")],
+  ["reverse", new RegExp(String.raw`^(?:what is|what's|say|spell) ${TARGET} (?:spelled |spelt )?(?:backwards?|in reverse)${END}`, "i")],
+  ["spell", new RegExp(String.raw`^spell ${TARGET}${END}`, "i")],
+  ["palindrome", new RegExp(String.raw`^is ${TARGET} a palindrome${END}`, "i")],
+];
+
+/** The text a question is about, or null when it isn't plainly one word, a quoted text, or a named one. */
+function aboutText(m: RegExpMatchArray, bare = true): string | null {
+  const raw = m.groups!.target.trim();
+  const text = raw.replace(/^["“”‘’']+|["“”‘’']+$/g, "").trim();
+  const quoted = /^["“‘'].+["”’']$/.test(raw);
+  const alone = !/\s/.test(raw) && !/^(?:it|that|this|them|these|those|me|you)$/i.test(raw);
+  return text && text.length <= 300 && (m.groups!.q || quoted || (bare && alone)) ? text : null;
+}
+
+/** "how many r in strawberry", "how many words are in 'a b c'", "reverse hello", "spell cat", "is level a palindrome":
+ *  the exact answer, with its working so it can be checked, or null when the message isn't one of these. */
+export function textAnswer(input: string): { reply: string; result: string } | null {
+  const said = input.trim().replace(/^(?:(?:hey|hi|ok|okay|so)[,\s]+)?(?:(?:please|can you|could you|tell me) )+/i, "");
+  for (const [kind, re] of ASKS) {
+    const m = said.match(re);
+    const t = m && aboutText(m, kind !== "count" || m.groups!.what !== "words");
+    if (!m || !t) continue;
+    const shown = `"${t.length > 60 ? `${t.slice(0, 57)}…` : t}"`;
+    const dashed = (word: string, mark = "") => [...word].map((c) => (c.toLowerCase() === mark ? c.toUpperCase() : mark ? c.toLowerCase() : c)).join("-");
+    const spelled = (mark = "") => t.split(/\s+/).map((w) => dashed(w, mark)).join("  ");
+    if (kind === "letter") {
+      const letter = m.groups!.letter.toLowerCase();
+      const n = [...t].filter((c) => c.toLowerCase() === letter).length;
+      const count = n === 1 ? `is 1 ${letter}` : `are ${n || "no"} ${letter}'s`;
+      return { reply: `There ${count} in ${shown}${t.length <= 40 ? `: ${spelled(letter)}` : ""}.`, result: `${letter} × ${n}` };
+    }
+    if (kind === "count") {
+      const what = m.groups!.what.toLowerCase().replace(/^chars$/, "characters");
+      const letters = [...t].filter((c) => /\p{L}/u.test(c));
+      const vowels = letters.filter((c) => /[aeiou]/i.test(c)).length;
+      const n = { letters: letters.length, characters: [...t.replace(/\s/g, "")].length, words: t.split(/\s+/).length, vowels, consonants: letters.length - vowels }[what]!;
+      return { reply: `${shown} has ${n} ${n === 1 ? what.slice(0, -1) : what}.`, result: `${what} × ${n}` };
+    }
+    if (kind === "spell") return { reply: `${shown} is spelled ${spelled()}.`, result: spelled() };
+    const backwards = [...t].reverse().join("");
+    if (kind === "reverse") return { reply: `${shown} backwards is "${backwards}".`, result: backwards };
+    const plain = (s: string) => [...s.toLowerCase()].filter((c) => /[\p{L}\p{N}]/u.test(c)).join("");
+    const yes = plain(t) !== "" && plain(t) === [...plain(t)].reverse().join("");
+    return { reply: yes ? `Yes, ${shown} reads the same backwards.` : `No, ${shown} backwards is "${backwards}".`, result: yes ? "palindrome" : "not a palindrome" };
+  }
+  return null;
+}
+
+/** The IANA zone named after `city`("new york" -> "America/New_York"), or null. Only cities zones are named for. */
 export function zoneFor(city: string): string | null {
   const want = city.trim().toLowerCase().replace(/\s+/g, "_");
   if (!want) return null;

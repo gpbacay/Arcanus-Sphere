@@ -735,6 +735,15 @@ select.field option {
 .md del {
   color: var(--on-surface-variant);
 }
+.md strong {
+  font-weight: 600;
+}
+.md .md-cite {
+  margin-left: 1px;
+  font-size: 0.72em;
+  line-height: 0;
+  color: var(--on-surface-variant);
+}
 .md li:has(> .md-task:first-child) {
   list-style: none;
   margin-left: -1.15em;

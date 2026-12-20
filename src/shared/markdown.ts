@@ -1,11 +1,12 @@
 // Markdown as a small tree: assistant replies, and the files previewed in the Operating System. Pure data, no React,
 // so markdown.check.ts can run it in Node.
 // ponytail: a scanner, not a markdown library. Covers what replies and notes use: links and [[links]], emphasis,
-// strikethrough, code, headings, lists and task lists, quotes, rules and tables. Nested lists come out flat; raw HTML
-// and images stay text.
+// strikethrough, code, headings, lists and task lists, quotes, rules and tables. Nested lists come out flat; images stay
+// text. Models also write inline HTML (<b>, <i>, <br>…): those few tags are read as their markdown twins, and the rest of
+// the common ones are dropped with their text kept, so a tag is never shown.
 
-/** `w`: a [[link]] to a note, by the name or path written in it (the workspace resolves it). `task`: a task list's box. */
-export type Inline = string | { b: Inline[] } | { i: Inline[] } | { s: Inline[] } | { c: string } | { a: string; v: Inline[] } | { w: string; v: Inline[] } | { task: boolean } | { br: 1 };
+/** `w`: a [[link]] to a note, by the name or path written in it (the workspace resolves it). `task`: a task list's box. `n`: a [1] citation mark. */
+export type Inline = string | { b: Inline[] } | { i: Inline[] } | { s: Inline[] } | { c: string } | { a: string; v: Inline[] } | { w: string; v: Inline[] } | { task: boolean } | { br: 1 } | { n: string };
 
 export type Align = "left" | "center" | "right" | undefined;
 export type Block =
@@ -18,6 +19,8 @@ export type Block =
   | { hr: 1 }
   | { table: { head: Inline[][]; align: Align[]; rows: Inline[][][] } };
 
+const TAG = /^<(\/?)(b|strong|i|em|u|s|del|strike|code|br|p|div|span|sup|sub|mark|small|font)\b[^>]*>/i;
+const WRAP: Record<string, "b" | "i" | "s" | "c"> = { b: "b", strong: "b", i: "i", em: "i", s: "s", del: "s", strike: "s", code: "c" };
 const OPEN = /[\s([{"']/;
 const CLOSE = /[\s.,;:!?)\]}"']/;
 
@@ -60,7 +63,7 @@ export function inlines(src: string): Inline[] {
   const out: Inline[] = [];
   let i = 0;
   while (i < src.length) {
-    const at = src.slice(i).search(/[`*_[\n~]|https?:\/\//);
+    const at = src.slice(i).search(/[`*_[\n~<]|https?:\/\//);
     if (at > 0) {
       push(out, src.slice(i, i + at));
       i += at;
@@ -90,6 +93,32 @@ export function inlines(src: string): Inline[] {
       if (j > i + 1 && !src.slice(i + 1, j).includes("\n")) {
         out.push({ c: src.slice(i + 1, j) });
         i = j + 1;
+        continue;
+      }
+    }
+    if (src[i] === "<") {
+      const rest = src.slice(i);
+      const tag = TAG.exec(rest);
+      if (tag) {
+        const name = tag[2].toLowerCase();
+        i += tag[0].length;
+        if (name === "br") out.push({ br: 1 });
+        const kind = tag[1] ? undefined : WRAP[name];
+        const j = kind ? src.toLowerCase().indexOf(`</${name}>`, i) : -1;
+        if (kind && j >= 0) {
+          const inner = src.slice(i, j);
+          out.push(kind === "c" ? { c: inner } : kind === "b" ? { b: inlines(inner) } : kind === "i" ? { i: inlines(inner) } : { s: inlines(inner) });
+          i = j + name.length + 3;
+        }
+        continue; // any other tag is dropped, its text stays
+      }
+      if (/^<(\/[a-z]*|[a-z]+)$/i.test(rest)) break; // half a tag at the end of a streaming reply
+    }
+    if (src[i] === "[") {
+      const cite = /^\[(\d{1,2})\](?!\()/.exec(src.slice(i));
+      if (cite) {
+        out.push({ n: cite[1] });
+        i += cite[0].length;
         continue;
       }
     }

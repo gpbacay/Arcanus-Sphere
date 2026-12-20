@@ -87,10 +87,18 @@ type Turn = { role: "system" | "user" | "assistant"; content: string };
 
 /** `prefix`: the reply starts with these words already written, and the model only finishes it (the boot greeting
  *  starts "Good morning, I'm Arcanus", so a small model can't forget its own name). Not part of the returned text. */
-async function generate(id: number, turns: Turn[], maxNewTokens?: number, sample?: boolean, prefix?: string) {
+// Qwen3's reasoning: at most this many tokens, then the answer is forced (see generate). ~100 s at 6 tok/s.
+const THINK_TOKENS = 640;
+const ANSWER_AFTER_THINKING = 160;
+
+/** `reason`: Qwen3 thinks first (its <think> block, never sent on) and then answers, for a riddle or a word problem.
+ *  Sampled as Qwen advises (greedy loops in thinking) and without ReplyPenalty (which would punish the repeated
+ *  letters and digits a count is made of). SmolLM2 has no thinking mode: it answers as always. */
+async function generate(id: number, turns: Turn[], maxNewTokens?: number, sample?: boolean, prefix?: string, reason?: boolean) {
   const { tokenizer, model } = await load();
+  const thinks = Boolean(reason) && !prefix && self.name.includes("Qwen3");
   // enable_thinking: Qwen3 otherwise writes a hidden <think> block before every answer. SmolLM2's template ignores it.
-  const chat = { add_generation_prompt: true, enable_thinking: false } as never;
+  const chat = { add_generation_prompt: true, enable_thinking: thinks } as never;
   const inputs = (
     prefix
       ? tokenizer(tokenizer.apply_chat_template(turns, { ...(chat as object), tokenize: false }) + prefix, { add_special_tokens: false })
@@ -99,10 +107,22 @@ async function generate(id: number, turns: Turn[], maxNewTokens?: number, sample
   let tokens = 0;
   let firstAt = 0;
   const started = performance.now();
+  // What is written so far, while thinking: nothing is sent until </think>, then only what follows it.
+  let raw = "";
+  let sent = 0;
+  const send = (text: string) => {
+    if (!thinks) return post({ type: "token", id, text });
+    raw += text;
+    const end = raw.indexOf("</think>");
+    if (end < 0) return;
+    const from = Math.max(sent, end + 8 + raw.slice(end + 8).match(/^\s*/)![0].length);
+    if (from < raw.length) post({ type: "token", id, text: raw.slice(from) });
+    sent = raw.length;
+  };
   const streamer = new TextStreamer(tokenizer, {
     skip_prompt: true,
     skip_special_tokens: true,
-    callback_function: (text: string) => post({ type: "token", id, text }),
+    callback_function: send,
     token_callback_function: () => {
       if (!tokens++) firstAt = performance.now();
     },
@@ -116,11 +136,11 @@ async function generate(id: number, turns: Turn[], maxNewTokens?: number, sample
     ...inputs,
     past_key_values: past,
     return_dict_in_generate: true,
-    max_new_tokens: maxNewTokens || 384,
-    do_sample: Boolean(sample),
-    // ponytail: sampling is only for the boot greeting. Chat stays greedy, so retries stay cacheable.
-    ...(sample ? { temperature: 0.5, top_k: 20 } : {}),
-    logits_processor: [new ReplyPenalty(1.15, ids.length, earlier(turns, (text) => tokenizer.encode(text, { add_special_tokens: false })))],
+    max_new_tokens: thinks ? THINK_TOKENS : maxNewTokens || 384,
+    do_sample: Boolean(sample) || thinks,
+    // ponytail: sampling is only for the boot greeting and for thinking. Chat stays greedy, so retries stay cacheable.
+    ...(thinks ? { temperature: 0.6, top_p: 0.95, top_k: 20 } : sample ? { temperature: 0.5, top_k: 20 } : {}),
+    logits_processor: thinks ? [] : [new ReplyPenalty(1.15, ids.length, earlier(turns, (text) => tokenizer.encode(text, { add_special_tokens: false })))],
     streamer,
     stopping_criteria: stopping,
     // The generation options (one stopping criterion, the cache) are real but missing from the types.
@@ -130,7 +150,22 @@ async function generate(id: number, turns: Turn[], maxNewTokens?: number, sample
   const cached = Object.values(kept)[0]?.dims.at(-2) ?? 0;
   memory = { ids: (sequences.data as BigInt64Array).slice(0, cached), past: kept };
   const prompted = inputs.input_ids.dims.at(-1)!;
-  const [text] = tokenizer.batch_decode(sequences.slice(null, [prompted, sequences.dims.at(-1)!]), { skip_special_tokens: true });
+  let [text] = tokenizer.batch_decode(sequences.slice(null, [prompted, sequences.dims.at(-1)!]), { skip_special_tokens: true });
+  if (thinks) {
+    const closed = text.includes("</think>");
+    // Thinking ran out of tokens before it ended (or looped): close it for the model and let it answer from what it has.
+    if (!closed && !stopping.interrupted) {
+      const forced = tokenizer(tokenizer.apply_chat_template(turns, { ...(chat as object), tokenize: false }) + `${text.trimEnd()}\n</think>\n\n`, { add_special_tokens: false }) as Record<string, Tensor>;
+      const out = (await model.generate({
+        ...forced,
+        max_new_tokens: ANSWER_AFTER_THINKING,
+        do_sample: false,
+        streamer: new TextStreamer(tokenizer, { skip_prompt: true, skip_special_tokens: true, callback_function: (piece: string) => post({ type: "token", id, text: piece }) }),
+        stopping_criteria: stopping,
+      } as never)) as Tensor;
+      [text] = tokenizer.batch_decode(out.slice(null, [forced.input_ids.dims.at(-1)!, out.dims.at(-1)!]), { skip_special_tokens: true });
+    } else text = closed ? text.slice(text.indexOf("</think>") + 8) : "";
+  }
   // Speed after the first token; the wait before it (reading the prompt) is reported on its own.
   const after = (performance.now() - firstAt) / 1000;
   post({
@@ -149,7 +184,7 @@ self.onmessage = ({ data }: MessageEvent) => {
   if (data.type === "load") void load();
   else if (data.type === "stop") stopping.interrupt();
   else if (data.type === "generate")
-    generate(data.id, data.turns, data.maxNewTokens, data.sample, data.prefix).catch((err: unknown) =>
+    generate(data.id, data.turns, data.maxNewTokens, data.sample, data.prefix, data.reason).catch((err: unknown) =>
       post({ type: "error", id: data.id, message: err instanceof Error ? err.message : String(err) })
     );
 };

@@ -19,6 +19,7 @@ function nodes(list: Inline[], key: string): ReactNode[] {
     const id = `${key}-${index}`;
     if (typeof node === "string") return node;
     if ("br" in node) return <br key={id} />;
+    if ("n" in node) return <sup key={id} className="md-cite">[{node.n}]</sup>;
     if ("c" in node) return <code key={id}>{node.c}</code>;
     if ("b" in node) return <strong key={id}>{nodes(node.b, id)}</strong>;
     if ("i" in node) return <em key={id}>{nodes(node.i, id)}</em>;

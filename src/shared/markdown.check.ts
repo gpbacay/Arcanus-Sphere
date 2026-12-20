@@ -44,4 +44,10 @@ assert.deepEqual(parseMarkdown("For example:\n- one\n- two"), [{ p: ["For exampl
 assert.deepEqual(parseMarkdown("in\n2024. Then"), [{ p: ["in", { br: 1 }, "2024. Then"] }]); // not a list
 assert.deepEqual(parseMarkdown("3. c\n4. d"), [{ ol: [["c"], ["d"]], start: 3 }]);
 
+// Inline HTML from a model is read, never shown; a [1] is a citation mark, a [text](url) is still a link.
+assert.deepEqual(parseMarkdown("S-T-<b>R</b>-A <i>x</i><br>y [1]."), [{ p: ["S-T-", { b: ["R"] }, "-A ", { i: ["x"] }, { br: 1 }, "y ", { n: "1" }, "."] }]);
+assert.deepEqual(parseMarkdown("S-T-<b>R\n-A</b> <div>keep</div> 2 < 3"), [{ p: ["S-T-", { b: ["R", { br: 1 }, "-A"] }, " keep 2 < 3"] }]);
+assert.deepEqual(parseMarkdown("open <b>R and <st"), [{ p: ["open R and "] }]); // streaming: unclosed or half a tag
+assert.deepEqual(parseMarkdown("`<b>` stays"), [{ p: [{ c: "<b>" }, " stays"] }]);
+
 console.log("markdown ok");
