@@ -247,17 +247,25 @@ export async function remove(path: string) {
   changed([path]);
 }
 
-/** Rename or move. Within the source or within This PC, anything; otherwise a text file. */
+/** Copy a file, or a folder and everything in it, within the browser's folders. */
+async function copyTree(from: string, to: string) {
+  const bytes = await readBytes(from);
+  if (bytes) return writeBytes(to, bytes, false);
+  const entries = await list(from);
+  await dirAt(parts(to), true);
+  for (const e of entries) await copyTree(`${from}/${e.name}`, `${to}/${e.name}`);
+}
+
+/** Rename or move a file or folder. */
 export async function rename(from: string, to: string) {
   const [a, b] = [onDisk(from), onDisk(to)];
   if (a && b && a.on === b.on) await a.on.rename(a.at, b.at);
   else {
-    // ponytail: a browser folder has no rename that every browser supports, so the file is copied as text and the
-    // old one removed. Folders and files that aren't text stay put; use handle.move() once it covers them everywhere.
-    const text = await read(from);
-    if (text === null) throw new Error(`${from} is a folder or isn't there. Outside my source, only a file can be renamed.`);
-    if ((await read(to)) !== null) throw new Error(`${to} is already there.`);
-    await write(to, text);
+    // ponytail: a browser folder has no rename that every browser supports, so it is copied and the old one removed
+    // (not atomic, and twice the space while it runs). Use handle.move() once it covers folders everywhere.
+    if (tidy(to).startsWith(`${tidy(from)}/`)) throw new Error(`I can't move ${from} into itself.`);
+    if ((await readBytes(to)) !== null || (await list(to).then(() => true, () => false))) throw new Error(`${to} is already there.`);
+    await copyTree(from, to);
     await remove(from);
   }
   changed([from, to]);
@@ -647,7 +655,7 @@ export async function restoreArtifact(name: string) {
 const SHIPPED_BEFORE: Record<string, string[]> = {
   "graph-of-thought.html": ["625118225"],
   "search-engine.html": ["2903988870", "567525691", "355730594"],
-  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508"],
+  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184"],
 };
 
 /** Copy a shipped artifact in when it is missing, or when the copy is still one that was shipped before: a new version

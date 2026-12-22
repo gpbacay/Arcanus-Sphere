@@ -83,6 +83,9 @@ for (const [said, want] of [
   ["create a file called todo.txt containing milk and eggs on my desktop", file("todo.txt", "my desktop", "milk and eggs")],
   ["create a folder named web in C:\\Projects", folder("web", "C:\\Projects")],
   ["make a file hi.txt saying hello in C:\\Some Where\\x", file("hi.txt", "C:\\Some Where\\x", "hello")],
+  ["make a file plan.txt saying ship it in the Drafts folder", file("plan.txt", "the Drafts folder", "ship it")],
+  ["make a file plan.txt saying ship it into my Big Ideas folder", file("plan.txt", "my Big Ideas folder", "ship it")],
+  ["make a file note.txt saying meet me in the car", file("note.txt", "", "meet me in the car")],
 ] as const) assert.deepEqual(makeCommand(said), want, said);
 
 for (const [said, name, place] of [
@@ -118,6 +121,42 @@ assert.deepEqual(makeCommand("C:\\Projects"), { kind: "place", place: "C:\\Proje
 assert.equal(makeCommand("what is the weather"), null);
 madeMovedOn();
 assert.equal(makeCommand("desktop"), null);
+
+// Deleting and renaming: "it" is what was just made; a name needs "folder", "file" or an extension.
+const del = (name: string, what = "", place = "") => ({ kind: "delete", name, what, place });
+const ren = (name: string, to: string, what = "", place = "") => ({ kind: "rename", name, what, place, to });
+noteMade(".arcanus/Hello World");
+for (const [said, want] of [
+  ["delete it", del("")],
+  ["delete the folder", del("", "folder")],
+  ["Can you delete the folder you made?", del("", "folder")],
+  ["remove that folder", del("", "folder")],
+  ["delete the folder Hello World", del("Hello World", "folder")],
+  ["delete the Hello World folder", del("Hello World", "folder")],
+  ["delete the folder named Letters to Mom", del("Letters to Mom", "folder")],
+  ["delete Hello World", del("Hello World")],
+  ["delete todo.txt", del("todo.txt", "file")],
+  ["delete the notes folder on my desktop", del("notes", "folder", "my desktop")],
+  ["delete the notes folder from my desktop", del("notes", "folder", "my desktop")],
+  ["rename it to Projects", ren("", "Projects")],
+  ["rename the folder to Projects", ren("", "Projects", "folder")],
+  ["rename Hello World to Projects", ren("Hello World", "Projects")],
+  ["rename the letters to mom folder to archive", ren("letters to mom", "archive", "folder")],
+  ["rename the folder Hello World to \"Go to Market\"", ren("Hello World", "Go to Market", "folder")],
+  ["edit the folder name to Projects", ren("", "Projects", "folder")],
+  ["change its name to Projects", ren("", "Projects")],
+  ["change the name of the Hello World folder to Projects", ren("Hello World", "Projects", "folder")],
+  ["change the Hello World folder's name to Projects", ren("Hello World", "Projects", "folder")],
+  ["edit the folder name", ren("", "", "folder")],
+  ["rename it", ren("", "")],
+] as const) assert.deepEqual(makeCommand(said), want, said);
+for (const said of [
+  "how do I delete a folder", "delete a file", "delete all files", "delete the last line in notepad", "delete this file in notepad",
+  "delete the clock artifact", "delete clock.html", "delete my account", "remove the background", "change your name to Bob",
+  "change my name to Gianne", "rename yourself to Bob", "delete the memory of yesterday",
+]) assert.equal(makeCommand(said), null, said);
+madeMovedOn();
+assert.equal(makeCommand("delete it"), null); // the talk moved on: "it" is no longer what I made
 
 assert.deepEqual(codeBlock("Here:\n```python\nprint('hi')\n```\nDone."), { lang: "python", code: "print('hi')\n", cut: false });
 assert.deepEqual(codeBlock("```js\nlet a = 1"), { lang: "js", code: "let a = 1\n", cut: true });

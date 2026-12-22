@@ -222,7 +222,7 @@ assert.equal(unchanged, measured, "the example scripts' phrasings pulled a held-
 // and a request to make something is never answered by the model saying it did.
 for (const [text, route] of [
   ["create a folder named Hello World", "make"], ["create a folder on my desktop named arcanus", "make"], ["write a python script that prints hello world", "make"],
-  ["where did you save it", "make"], ["open notepad and type hello", "device"],
+  ["where did you save it", "make"], ["delete the Hello World folder", "make"], ["rename the folder to Projects", "make"], ["change the name of the Hello World folder to Projects", "make"], ["open notepad and type hello", "device"],
   ["write a python script in notepad", "make"], ["open notepad and write a shopping list", "make"], ["write a note about who created you in notepad", "make"], ["open youtube and search asmr", "web"], ["why are you named arcanus", "about"],
 ] as const) assert.equal((await decide(routerMemory(), text)).route, route, text);
 console.log("routing ok");

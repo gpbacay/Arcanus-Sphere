@@ -23,7 +23,7 @@
 // needs neither: it reaches no file but its own.
 import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
-import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, showPlace, trip, type Spot } from "@/modules/location";
+import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, setMyLocation, forgetMyLocation, showPlace, trip, type Spot } from "@/modules/location";
 import { clearMind, mind, processes } from "@/modules/mind";
 import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
@@ -171,6 +171,12 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "live.read": onGesture(() => readLive()),
   "location.ask": () => askLocation(),
   "location.recalibrate": () => recalibrate(),
+  // Where you are, as you say on the map, and taking that back. Both change what the chat answers, so each waits for a press.
+  "map.here": onGesture((lat: number, lon: number) => {
+    const at = spot({ lat, lon });
+    setMyLocation(at.lat, at.lon);
+  }),
+  "map.forget": onGesture(() => forgetMyLocation()),
   // The map's search, pins and directions. A search or a route reaches the geocoder or the router, so it waits for a
   // press. A dropped pin and a step's progress stay on this device, and a reroute sends only where this device is.
   "map.search": onGesture((name: string) => showPlace(String(name).slice(0, 80))),

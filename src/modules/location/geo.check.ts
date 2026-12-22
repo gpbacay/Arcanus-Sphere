@@ -24,6 +24,7 @@ import {
   tripAsk,
   wayReply,
   whereLine,
+  withoutYou,
   type Airport,
   type Hit,
   type Place,
@@ -56,6 +57,22 @@ assert.equal(
   "You're in or near Davao, Davao del Sur, Philippines. That's latitude 7.0731, longitude 125.6128, within about 12 metres (live from this device's location).",
 );
 assert.match(whereLine(fix, near, { self: true, live: false, now: 1000 + 120_000 }), /^I run on this device, so I'm where you are: in or near Davao.*\(last known position, 2 minutes ago\)\.$/);
+// A spot you pinned on the map is said as that: no accuracy to claim, and nothing live or "last known" about it.
+assert.equal(
+  whereLine({ ...fix, accuracy: 0, manual: true }, near, { self: false, live: false, now: 1000 + 120_000 }),
+  "You're in or near Davao, Davao del Sur, Philippines. That's latitude 7.0731, longitude 125.6128, where you pinned yourself on the world map.",
+);
+
+// Deleting your pinned spot: a way drawn from it goes back to the bare pin it led to, with no distance said from you, and
+// marked as a dropped pin is, so the map stays where you are looking.
+const goal = { name: "Toril", lat: 7.0177, lon: 125.4965 };
+const fromPin = { kind: "road", from: { name: "you", lat: 7.0731, lon: 125.6128 }, to: goal, legs: [1], line: [1], reply: "Toril is 14 km from you." };
+const bare = "Toril, at latitude 7.0177, longitude 125.4965.";
+assert.deepEqual(withoutYou(fromPin), { kind: "place", dropped: true, from: null, to: goal, legs: [], line: [], label: bare, reply: bare });
+// A pin on its own was said with its distance from you: that goes too. A way between two other points never had you in it.
+assert.equal(withoutYou({ ...fromPin, kind: "place", from: null, dropped: true }).reply, bare);
+const elsewhere = { ...fromPin, from: { name: "Davao", lat: 7.07, lon: 125.6 } };
+assert.equal(withoutYou(elsewhere), elsewhere);
 
 // The dot holds still through a reading's wobble, and moves when the device does or a sharper reading comes in.
 const here = { lat: 7.0731, lon: 125.6128, accuracy: 50, at: 1 };
@@ -66,6 +83,8 @@ assert.deepEqual(steady(here, walked), walked);
 const sharper = { lat: 7.0732, lon: 125.6127, accuracy: 8, at: 4 };
 assert.deepEqual(steady(here, sharper), sharper);
 assert.deepEqual(steady(null, here), here);
+// A real reading replaces a pinned spot outright, however close it is and however vague.
+assert.deepEqual(steady({ ...here, accuracy: 0, manual: true }, wobble), wobble);
 
 
 // "How far from me is Toril" is the way there; walking and cycling are their own ways. "Take me to a site" is not one.

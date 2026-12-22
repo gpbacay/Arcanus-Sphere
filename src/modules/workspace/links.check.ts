@@ -1,6 +1,6 @@
 // Run: node src/modules/workspace/links.check.ts
 import assert from "node:assert/strict";
-import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linkGraph, neighbors, path, PER_RING, plainLinks, resolve, sphereLayout, thoughtRings, thoughtTargets, tieLanes, tieStarts, tieSweep, wikiLinks, type ThoughtLike } from "./links.ts";
+import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linkGraph, neighbors, path, NET, PER_REASONING, plainLinks, resolve, sphereLayout, threads, thoughtNet, thoughtWeb, thoughtTargets, wikiLinks, type ThoughtLike } from "./links.ts";
 
 assert.deepEqual(wikiLinks("See [[Plan]], [[ideas/Sky#Blue|the sky]] and [[Plan]] again."), ["Plan", "ideas/Sky"]);
 assert.deepEqual(wikiLinks("`[[not]]`\n```\n[[nor]]\n```\n<!-- see [[self]] -->"), ["self"]); // code isn't linked; a comment is
@@ -100,7 +100,7 @@ assert.deepEqual(path(tree, ".arcanus/source", ".arcanus/memory"), [".arcanus/so
 assert.deepEqual(path(g, "lone.md", "a.md"), []);
 
 
-// The Graph of Thought on rings: a reasoning per ring, newest first; ties to files only while they're needed.
+// The Graph of Thought as a web round the files: the newest reasonings, ties to files only while they're needed.
 const files = [".arcanus/self.md", ".arcanus/memory/plan.md", ".arcanus/lore.md"];
 const t = (id: string, parents: string[], at: number, extra: Partial<ThoughtLike> = {}): ThoughtLike => ({ id, operation: "retrieve", content: id, parents, status: "complete", at, ms: 100, ...extra });
 const thoughts: ThoughtLike[] = [
@@ -111,24 +111,29 @@ const thoughts: ThoughtLike[] = [
   t("t5", ["t3", "t4"], 1100, { operation: "aggregate", status: "active", results: [".arcanus/self.md"] }),
 ];
 assert.deepEqual(thoughtTargets(["memory/plan", "self.md", "graph-tester", "a b c"], files), [".arcanus/memory/plan.md", ".arcanus/self.md"]);
-const rings = thoughtRings(thoughts, files, 2000);
-assert.deepEqual(rings.placed.map((p) => `${p.id}@${p.ring}`), ["t3@0", "t4@0", "t5@0", "t1@1", "t2@1"]); // the newest reasoning on the first ring
-assert.equal(rings.placed[1].angle, (2 * Math.PI) / 12);
-assert.deepEqual(rings.edges, [["t3", "t4"], ["t3", "t5"], ["t4", "t5"], ["t1", "t2"]]);
-assert.deepEqual(rings.ties, [{ thought: "t4", node: ".arcanus/memory/plan.md", ends: 1060 + LINGER }, { thought: "t5", node: ".arcanus/self.md", ends: null }]);
+const web = thoughtWeb(thoughts, files, 2000);
+assert.deepEqual(web.placed.map((p) => `${p.id}@${p.group}`), ["t3@0", "t4@0", "t5@0", "t1@1", "t2@1"]); // the newest reasoning first
+assert.deepEqual(web.edges, [["t3", "t4"], ["t3", "t5"], ["t4", "t5"], ["t1", "t2"]]);
+assert.deepEqual(web.after, [["t2", "t3"]]); // one reasoning's end to the next one's start, so the web is one
+assert.deepEqual(web.ties, [{ thought: "t4", node: ".arcanus/memory/plan.md", ends: 1060 + LINGER }, { thought: "t5", node: ".arcanus/self.md", ends: null }]);
 // Settled long enough ago, a thought lets go of its files; one still running keeps hold.
-assert.deepEqual(thoughtRings(thoughts, files, 1060 + LINGER + 1).ties.map((x) => x.thought), ["t5"]);
-assert.equal(thoughtRings(Array.from({ length: 30 }, (_, i) => t(`m${i}`, i ? [`m${i - 1}`] : [], i)), files, 0).placed.length, PER_RING);
-// A tie follows the ring's circle to the file's angle, then drops square to it. Short gaps still curve; starts don't share a point.
-const along = tieSweep(0, Math.PI / 2);
-assert.equal(along.from, 0);
-assert.ok(Math.abs(along.sweep - Math.PI / 2) < 1e-9);
-const stub = tieSweep(1, 1);
-assert.ok(Math.abs(stub.sweep) >= 0.35 - 1e-9);
-assert.ok(Math.abs(stub.from + stub.sweep - 1) < 1e-9);
-const starts = tieStarts(0.4, 3);
-assert.ok(starts[0] < starts[1] && starts[1] < starts[2] && starts[0] !== starts[2]);
-const lanes = tieLanes(3);
-assert.ok(lanes[0] > 0 && lanes[0] < lanes[1] && lanes[1] < lanes[2]);
+assert.deepEqual(thoughtWeb(thoughts, files, 1060 + LINGER + 1).ties.map((x) => x.thought), ["t5"]);
+assert.equal(thoughtWeb(Array.from({ length: 30 }, (_, i) => t(`m${i}`, i ? [`m${i - 1}`] : [], i)), files, 0).placed.length, PER_REASONING);
+// The web sits on a shell outside the files' ball, a thought by its parent, and new thoughts move none of the others.
+const net = thoughtNet(web.placed, web.edges);
+assert.equal(net.size, 5);
+for (const p of net.values()) assert.ok(Math.abs(Math.hypot(p.x, p.y, p.z) - NET) <= 0.08, "on the shell");
+const gap = (a: string, b: string) => Math.hypot(net.get(a)!.x - net.get(b)!.x, net.get(a)!.y - net.get(b)!.y, net.get(a)!.z - net.get(b)!.z);
+for (const [a, b] of [["t3", "t4"], ["t3", "t5"], ["t1", "t2"]]) assert.ok(gap(a, b) > 0.1 && gap(a, b) < 0.95, `${b} by ${a}: ${gap(a, b)}`);
+const more = thoughtWeb([...thoughts, t("t6", ["t5"], 1200)], files, 2000);
+const grown = thoughtNet(more.placed, more.edges);
+for (const [id, p] of net) assert.deepEqual(grown.get(id), p, `${id} stayed`);
+// Faint threads to each thought's nearest make the web one piece: once each, never doubling a line already there.
+const real = [...web.edges, ...web.after];
+const pair = ([a, b]: [string, string]) => [a, b].sort().join(">");
+const mesh = threads(net, real);
+assert.equal(new Set(mesh.map(pair)).size, mesh.length);
+assert.ok(mesh.every((e) => !real.map(pair).includes(pair(e))));
+for (const id of net.keys()) assert.ok([...real, ...mesh].filter((e) => e.includes(id)).length >= 2, `${id} is woven in`);
 
 console.log("links ok");

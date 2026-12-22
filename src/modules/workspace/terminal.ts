@@ -204,7 +204,7 @@ const HELP: [string, string][] = [
   ["MD", "Makes a folder."],
   ["MOVE", "Moves a file."],
   ["RD", "Removes a folder. /S removes what is in it too."],
-  ["REN", "Renames a file."],
+  ["REN", "Renames a file or folder."],
   ["START", "Opens a file: a page (.html) in my browser, anything else in my editor."],
   ["TIME", "Shows the time."],
   ["TYPE", "Shows what is in a file."],

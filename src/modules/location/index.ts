@@ -22,6 +22,7 @@ import {
   wayProgress,
   wayReply,
   whereLine,
+  withoutYou,
   type Airport,
   type Direction,
   type Fix,
@@ -61,7 +62,7 @@ export type MapWay = {
   asked?: Mode;
   note?: string;
   leave?: string;
-  /** A pin dropped by a press on the map: it is already in view, so the map stays put. */
+  /** A pin dropped by a press on the map, or left when your pinned spot is deleted: the map stays put. */
   dropped?: boolean;
 };
 export const trip = new Store<{ current: MapWay | null }>({ current: null });
@@ -101,6 +102,33 @@ function keep(fix: Fix) {
   } catch {
     /* storage blocked: the fix lasts this session */
   }
+}
+
+/**
+ * Where you say you are, pinned on the world map when the device's location isn't shared. It stands in as your position,
+ * for the map, directions and "where am I", until a real reading comes in.
+ */
+export function setMyLocation(lat: number, lon: number) {
+  const fix: Fix = { lat, lon, accuracy: 0, at: Date.now(), manual: true };
+  gps.set({ fix });
+  try {
+    localStorage.setItem(KEY(), JSON.stringify(fix));
+  } catch {
+    /* storage blocked: the pin lasts this session */
+  }
+}
+
+/** Delete the pinned spot: the map and the chat go back to not knowing where you are. A real reading is left alone. */
+export function forgetMyLocation() {
+  if (!gps.state.fix?.manual) return;
+  latest++; // a way still being found from the spot is dropped
+  gps.set({ fix: null });
+  try {
+    localStorage.removeItem(KEY());
+  } catch {
+    /* storage blocked: nothing was kept */
+  }
+  if (trip.state.current) trip.set({ current: withoutYou(trip.state.current) });
 }
 
 /** Follow this device's position live. Asks for permission the first time; safe to call again. */
@@ -165,10 +193,11 @@ export async function recalibrate(): Promise<Fix | null> {
   );
 }
 
-/** The position now: the live fix, else the first one after asking (up to `wait` ms), else the last one kept. */
+/** The position now: the live fix or your pinned spot, else the first one after asking (up to `wait` ms), else the last one kept. */
 export function locate(wait = 10_000): Promise<Fix | null> {
   track();
-  if (gps.state.status === "live" && gps.state.fix) return Promise.resolve(gps.state.fix);
+  const { fix, status } = gps.state;
+  if (fix && (status === "live" || fix.manual)) return Promise.resolve(fix);
   return new Promise((resolve) => {
     const done = () => {
       off();

@@ -3,7 +3,7 @@
 // [[note#heading]], [[note|shown as]]) and with markdown's [text](path); code imports other code; a note that names
 // another without linking it is an inferred mention. Over those edges: clusters (communities), the hubs most edges run
 // through, and the shortest path between two files. Pure data, no React, so links.check.ts runs it in Node. notes.ts
-// reads the files; NoteGraph.tsx draws coreLayout (a sphere around the root); a reply reads describe() for the file in front.
+// reads the files; NoteGraph.tsx draws coreLayout (a sphere around the root) and the thoughts' web round it; a reply reads describe() for the file in front.
 
 export type Note = { path: string; text: string };
 /** A file or folder, or a link's target no file answers yet (`missing`: clicking it makes the file). `dir`: a folder. */
@@ -507,44 +507,20 @@ export function arc(a: Point, b: Point, step = 0.08): Point[] {
 }
 
 
-// ------------------------------------------------------------------ the Graph of Thought, on rings around the files
+// ------------------------------------------------------------------ the Graph of Thought, a web round the files
 
-/** A thought of the Graph of Thought, as much of one as the rings read (modules/mind's Thought). */
+/** A thought of the Graph of Thought, as much of one as the web reads (modules/mind's Thought). */
 export type ThoughtLike = { id: string; operation: string; content: string; parents: string[]; status: "active" | "complete" | "failed"; at: number; ms?: number; results?: string[] };
-/** A thought on a ring: which ring, and where round it (radians). */
-export type Placed = { id: string; ring: number; angle: number; operation: string; content: string; status: ThoughtLike["status"] };
+/** A thought in the web: `group` is its reasoning, 0 the newest. */
+export type Placed = { id: string; group: number; operation: string; content: string; status: ThoughtLike["status"] };
 /** A thought reaching for a file. `ends`: when it lets go (ms since epoch); null while the thought is still running. */
 export type Tie = { thought: string; node: string; ends: number | null };
+/** `edges`: parent to child within a reasoning. `after`: an earlier reasoning's last thought to the next one's first. */
+export type Web = { placed: Placed[]; edges: [string, string][]; after: [string, string][]; ties: Tie[] };
 
-export const RINGS = 3; // the reasonings shown, newest on the first ring
-export const PER_RING = 24; // the latest thoughts of each
+export const REASONINGS = 3; // the reasonings shown, the newest first
+export const PER_REASONING = 24; // the latest thoughts of each
 export const LINGER = 8_000; // how long a settled thought keeps hold of the files it read
-
-const wrap = (a: number) => {
-  const turn = Math.PI * 2;
-  return ((a + Math.PI) % turn + turn) % turn - Math.PI;
-};
-
-/**
- * The arc a tie runs along the ring: the ring's own circle, from the thought to the file's angle, short way round.
- * A gap shorter than `min` is opened out, so the join is a curve of the ring and the drop still leaves at the file's angle
- * (90° to the ring's tangent). `from + sweep` is that angle.
- */
-export function tieSweep(start: number, nodeAngle: number, min = 0.35): { from: number; sweep: number } {
-  let sweep = wrap(nodeAngle - start);
-  if (Math.abs(sweep) < min) sweep = (sweep < 0 ? -1 : 1) * min;
-  return { from: nodeAngle - sweep, sweep };
-}
-
-/** One start per tie, spread along the ring, so ties that share a thought don't leave from one point. */
-export function tieStarts(angle: number, count: number, gap = 0.16): number[] {
-  return Array.from({ length: count }, (_, i) => angle + (i - (count - 1) / 2) * gap);
-}
-
-/** Heights off the ring, one above the next, so the curves stack instead of lying on each other. */
-export function tieLanes(count: number, gap = 0.018): number[] {
-  return Array.from({ length: count }, (_, i) => (i + 1) * gap);
-}
 
 /** The files a thought's results name, among the graph's nodes: a path, or its end ("self.md", "memory/plan"). */
 export function thoughtTargets(results: string[] = [], ids: string[]): string[] {
@@ -558,12 +534,12 @@ export function thoughtTargets(results: string[] = [], ids: string[]): string[] 
 }
 
 /**
- * The Graph of Thought as rings around the files. Each reasoning (a root thought, a message or a wake, and all that
- * grew from it) goes on a ring of its own, the newest on the first; its thoughts sit round the ring in the order they
- * came, its edges are the parents within it. A thought reaches for the files its results name while it runs, and lets
- * go LINGER after it settles: so the rings connect to the files only while the thinking needs them.
+ * The Graph of Thought as the web round the files: the newest reasonings (each a root thought, a message or a wake, and
+ * all that grew from it), their thoughts joined by parent, and one reasoning to the next in the order they came. A
+ * thought reaches for the files its results name while it runs, and lets go LINGER after it settles: so the web
+ * connects to the files only while the thinking needs them.
  */
-export function thoughtRings(thoughts: ThoughtLike[], ids: string[], now: number): { placed: Placed[]; edges: [string, string][]; ties: Tie[] } {
+export function thoughtWeb(thoughts: ThoughtLike[], ids: string[], now: number): Web {
   const root = new Map<string, string>();
   const groups = new Map<string, ThoughtLike[]>();
   for (const t of thoughts) {
@@ -573,24 +549,69 @@ export function thoughtRings(thoughts: ThoughtLike[], ids: string[], now: number
     groups.set(r, [...(groups.get(r) ?? []), t]);
   }
   const last = (list: ThoughtLike[]) => Math.max(...list.map((t) => t.at + (t.ms ?? 0)));
-  const recent = [...groups.values()].sort((a, b) => last(b) - last(a)).slice(0, RINGS);
-  const placed: Placed[] = [];
-  const ring = new Map<string, number>();
-  recent.forEach((list, i) => {
-    const shown = list.slice(-PER_RING);
-    const step = (2 * Math.PI) / Math.max(shown.length, 12); // a short reasoning fills an arc, not the whole ring
-    shown.forEach((t, j) => {
-      ring.set(t.id, i);
-      placed.push({ id: t.id, ring: i, angle: j * step, operation: t.operation, content: t.content, status: t.status });
-    });
-  });
+  const recent = [...groups.values()].sort((a, b) => last(b) - last(a)).slice(0, REASONINGS).map((list) => list.slice(-PER_REASONING));
+  const placed: Placed[] = recent.flatMap((list, group) => list.map((t) => ({ id: t.id, group, operation: t.operation, content: t.content, status: t.status })));
+  const group = new Map(placed.map((p) => [p.id, p.group]));
   const by = new Map(thoughts.map((t) => [t.id, t]));
-  const edges: [string, string][] = placed.flatMap((p) => by.get(p.id)!.parents.filter((q) => ring.get(q) === p.ring).map((q): [string, string] => [q, p.id]));
+  const edges = placed.flatMap((p) => by.get(p.id)!.parents.filter((q) => group.get(q) === p.group).map((q): [string, string] => [q, p.id]));
+  const after = recent.slice(1).map((older, i): [string, string] => [older[older.length - 1].id, recent[i][0].id]);
   const ties: Tie[] = placed.flatMap((p) => {
     const t = by.get(p.id)!;
     const ends = t.status === "active" ? null : t.at + (t.ms ?? 0) + LINGER;
     if (ends !== null && ends <= now) return [];
     return thoughtTargets(t.results, ids).map((node) => ({ thought: t.id, node, ends }));
   });
-  return { placed, edges, ties };
+  return { placed, edges, after, ties };
+}
+
+/** The shell the thoughts sit on, outside the files' ball (radius 1). */
+export const NET = 1.34;
+
+/**
+ * Where each thought sits on that shell. One with no parent takes a direction of its own; one with a parent sits a
+ * short step from it, so a reasoning grows as a branching web. A place depends only on the ids above it, so the
+ * thoughts already there never move when new ones come.
+ */
+export function thoughtNet(placed: Placed[], edges: [string, string][]): Map<string, Point> {
+  const parent = new Map<string, string>();
+  for (const [a, b] of edges) if (!parent.has(b)) parent.set(b, a);
+  const toward = new Map<string, Point>();
+  const at = new Map<string, Point>();
+  for (const p of placed) {
+    const turn = hashAngle(p.id);
+    const other = hashAngle(`${p.id}~`) / (Math.PI * 2); // 0 to 1, unrelated to `turn`
+    const up = toward.get(parent.get(p.id) ?? "");
+    let d: Point;
+    if (up) {
+      const [bx, by] = frame(up);
+      const [c, s, step] = [Math.cos(turn), Math.sin(turn), 0.25 + 0.3 * other];
+      d = unit(up.x + (bx.x * c + by.x * s) * step, up.y + (bx.y * c + by.y * s) * step, up.z + (bx.z * c + by.z * s) * step);
+    } else {
+      const y = other * 1.4 - 0.7; // away from the poles, where the turning would hardly move it
+      const r = Math.sqrt(1 - y * y);
+      d = { x: Math.cos(turn) * r, y, z: Math.sin(turn) * r };
+    }
+    toward.set(p.id, d);
+    const radius = NET + 0.14 * (other - 0.5);
+    at.set(p.id, { x: d.x * radius, y: d.y * radius, z: d.z * radius });
+  }
+  return at;
+}
+
+/** Faint threads from each thought to its nearest others, where no line joins them already, so the web is one piece.
+ *  They say nearness and nothing more; what grew from what is the edges. */
+export function threads(at: Map<string, Point>, joined: [string, string][], most = 2): [string, string][] {
+  const pair = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
+  const seen = new Set(joined.map(([a, b]) => pair(a, b)));
+  const out: [string, string][] = [];
+  const all = [...at];
+  for (const [a, p] of all) {
+    const far = (q: Point) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+    for (const [b] of all.filter(([b]) => b !== a).sort((x, y) => far(x[1]) - far(y[1])).slice(0, most)) {
+      if (seen.has(pair(a, b))) continue;
+      seen.add(pair(a, b));
+      out.push([a, b]);
+    }
+  }
+  return out;
 }

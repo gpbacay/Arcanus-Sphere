@@ -361,7 +361,7 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
             className="icon-btn"
             aria-label="Graph Engine"
             aria-pressed={graphOn}
-            title="Graph Engine: the root folder at the center, every file branching around it, and Arcanus's thinking on rings around them"
+            title="Graph Engine: the root folder at the center, every file branching around it, and Arcanus's thinking as a web round them"
             onClick={() => openArtifact("knowledge-graph")}
           >
             <Waypoints size={15} />

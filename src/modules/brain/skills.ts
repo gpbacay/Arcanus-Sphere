@@ -293,7 +293,7 @@ export const SKILLS: Skill[] = [
         const done = await makeAction(command, guard); // null for code: the language model writes it, then it is saved
         return done && { step: { label: done.label, description: "My files, not the language model", results: done.results }, reply: done.reply };
       } catch (err) {
-        return { step: { label: "My files", description: errorText(err) }, reply: `I couldn't make that: ${errorText(err)}` };
+        return { step: { label: "My files", description: errorText(err) }, reply: `I couldn't do that: ${errorText(err)}` };
       }
     },
   },
@@ -385,7 +385,7 @@ export const SKILLS: Skill[] = [
       const line = await whereabouts(self);
       const fix = gps.state.fix;
       return {
-        step: { label: "Read this device's location", description: fix ? `GPS · ±${Math.round(fix.accuracy)} m · ${gps.state.status}` : `no fix · ${gps.state.status}`, results: fix ? [coordinates(fix)] : undefined },
+        step: { label: "Read this device's location", description: fix?.manual ? "Pinned on the world map" : fix ? `GPS · ±${Math.round(fix.accuracy)} m · ${gps.state.status}` : `no fix · ${gps.state.status}`, results: fix ? [coordinates(fix)] : undefined },
         reply: line ?? noFixReason(),
       };
     },

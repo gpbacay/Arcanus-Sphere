@@ -1,8 +1,11 @@
 // Where a position is, in words: pure functions, so geo.check.ts runs them in Node. The places are Natural Earth's
 // populated places (public domain), shipped in public/geo/places.json so naming a place works offline.
 
-/** One reading of this device's position. `at`: when it was taken (ms since epoch). `accuracy`: metres. */
-export type Fix = { lat: number; lon: number; accuracy: number; at: number; altitude?: number | null; heading?: number | null; speed?: number | null };
+/**
+ * One reading of this device's position. `at`: when it was taken (ms since epoch). `accuracy`: metres. `manual`: no
+ * reading at all but a spot you pinned on the world map, for when the device's location isn't shared.
+ */
+export type Fix = { lat: number; lon: number; accuracy: number; at: number; altitude?: number | null; heading?: number | null; speed?: number | null; manual?: true };
 /** A populated place: [name, region, country, lat, lon, population]. */
 export type Place = [string, string, string, number, number, number];
 export type Near = { place: Place; km: number };
@@ -19,10 +22,10 @@ export function distanceKm(aLat: number, aLon: number, bLat: number, bLon: numbe
  * The position to show after a new reading. Readings wobble inside their accuracy circle even when the device is
  * still (a desktop's Wi-Fi fix by hundreds of metres), and the dot wandered with them. So the dot stays put unless the
  * device moved farther than either reading's accuracy (and 10 m), or the new reading is at least twice as sharp. Either
- * way the kept fix carries the new reading's time, so it is still live.
+ * way the kept fix carries the new reading's time, so it is still live. A spot you pinned gives way to any reading.
  */
 export function steady(prev: Fix | null, next: Fix): Fix {
-  if (!prev) return next;
+  if (!prev || prev.manual) return next;
   const moved = distanceKm(prev.lat, prev.lon, next.lat, next.lon) * 1000;
   if (next.accuracy * 2 <= prev.accuracy || moved > Math.max(10, prev.accuracy, next.accuracy)) return next;
   return { ...prev, at: next.at };
@@ -622,6 +625,20 @@ export function greatCircle(a: { lat: number; lon: number }, b: { lat: number; l
  */
 export function whereLine(fix: Fix, near: Near | null, { self, live, now }: { self: boolean; live: boolean; now: number }) {
   const lead = self ? "I run on this device, so I'm where you are" : "You're";
+  const where = `${lead}${self ? ": " : " "}${placeName(near)}. That's ${coordinates(fix)}`;
+  if (fix.manual) return `${where}, where you pinned yourself on the world map.`;
   const when = live ? "live from this device's location" : `last known position, ${ago(now - fix.at)}`;
-  return `${lead}${self ? ": " : " "}${placeName(near)}. That's ${coordinates(fix)}, within about ${Math.round(fix.accuracy)} metres (${when}).`;
+  return `${where}, within about ${Math.round(fix.accuracy)} metres (${when}).`;
+}
+
+type End = { name: string; lat: number; lon: number };
+/**
+ * What stays on the map once your pinned spot is deleted. A way drawn from it, or a distance said from it, goes back to
+ * the bare pin at the other end, marked dropped so the map stays where you are looking; a way between two other points
+ * never had you in it.
+ */
+export function withoutYou<W extends { from: End | { name: string } | null; to: End }>(way: W) {
+  if (way.from && way.from.name !== "you") return way;
+  const reply = `${way.to.name}, at ${coordinates(way.to)}.`;
+  return { kind: "place" as const, dropped: true, from: null, to: way.to, legs: [], line: [], label: reply, reply };
 }

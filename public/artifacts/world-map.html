@@ -2,14 +2,15 @@
   World map (the map engine): an Arcanus artifact.
 
   The world (MapLibre) with this device on it: you, and Arcanus with you. Search for a place or press the map to drop a
-  pin, get directions to it from where you are or from a start you pin, and press Start for turn-by-turn. Tilt the map
+  pin, get directions to it from where you are or from a start you pin, and press Start for turn-by-turn. When the
+  device's location isn't shared, you pin where you are instead, and everything goes from there. Tilt the map
   (right-drag, Ctrl+drag, two fingers, or the 3D button) and the buildings stand up. Two layers of world: a country
   outline that Arcanus ships (Natural Earth), which draws with no network, and over it when online the layer you pick:
   OpenStreetMap's streets, or Esri's satellite imagery, alone or with place names. The 3D buildings are OpenStreetMap's,
   served by OpenFreeMap. Tiles you have looked at are kept by Arcanus's service worker, so those places still show offline.
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
-    arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed } | null, status, error, prompting, place }
+    arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, place }
     arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
     arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, km, minutes, note, label } or
                                    null. The pin or the way shown, whether this page or the chat asked for it:
@@ -22,6 +23,8 @@
     arcanus.call("map.progress", fromStep)        { next, toNext, left, gap }: where you are along the way
     arcanus.call("map.reroute"), arcanus.call("map.clear")
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
+    arcanus.call("map.here", lat, lon)            where you are, as you say: stands in until a real reading comes in
+    arcanus.call("map.forget")                    delete that spot; a way drawn from it goes back to the pin it led to
     arcanus.call("lib", "maplibre")               MapLibre's code, its worker and its stylesheet, as text
     arcanus.call("fetch", url)                    a map tile from the tile servers, or /geo/countries.json, as bytes
   The full list is in src/modules/artifacts/bridge.ts.
@@ -496,6 +499,44 @@
     border-radius: var(--shape-md);
     font: var(--label-medium);
   }
+  .chip:has(.chip-act:not([hidden])) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 4px 4px 4px 12px;
+  }
+  .chip-act {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--shape-full);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+    font: var(--label-medium);
+  }
+
+  /* The pointer on a button over the map: the state layer goes into its fill, never into nothing. MapLibre's own hover (a
+     5% black that replaces the fill) arrives after this sheet, so these name more than it does. */
+  body .tools button.fab:is(:hover, :active),
+  body button.pill:is(:hover, :active),
+  body .trip button.recenter:is(:hover, :active),
+  body .maplibregl-ctrl-group button:not(:disabled):is(:hover, :active) {
+    background: color-mix(in srgb, var(--on-surface) var(--state-hover), var(--surface-container-high));
+  }
+  body .tools button.fab[aria-pressed="true"]:is(:hover, :active),
+  body p.chip button.chip-act:is(:hover, :active) {
+    background: color-mix(in srgb, var(--on-secondary-container) var(--state-hover), var(--secondary-container));
+  }
+  body .trip button.exit:is(:hover, :active) {
+    background: color-mix(in srgb, var(--on-error-container) var(--state-hover), var(--error-container));
+  }
+  button:not(:disabled):active {
+    filter: brightness(1.15);
+  }
+  /* Choosing a spot: the pointer says the next press counts. */
+  body.picking .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: crosshair;
+  }
 
   /* —— The layers menu: a popover over the map, above its button —— */
   .menu {
@@ -567,6 +608,14 @@
     animation: me-pulse 2.4s ease-in-out infinite;
     pointer-events: none;
   }
+  /* Where you said you are: nothing is following you, so no breathing. A dashed ring says a chosen spot, not a reading. */
+  .me.pinned::after {
+    inset: -7px;
+    border: 2px dashed #fff;
+    background: none;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8));
+    animation: none;
+  }
   @keyframes me-pulse {
     50% {
       transform: scale(1.35);
@@ -584,6 +633,7 @@
     .btn,
     .field,
     .pill,
+    .chip-act,
     .menu-item {
       min-height: 44px;
     }
@@ -620,7 +670,7 @@
   <button type="button" class="fab" id="locate" data-icon="locate-fixed"></button>
 </div>
 <button type="button" class="maplibregl-ctrl pill" id="layers" popovertarget="layers-menu" data-icon="layers" data-text="Layers" hidden></button>
-<p class="maplibregl-ctrl chip" id="state" role="status" hidden></p>
+<p class="maplibregl-ctrl chip" id="state" role="status" hidden><span id="note"></span><button type="button" class="chip-act" id="here" hidden></button><button type="button" class="chip-act" id="forget" aria-label="Remove your pinned location" title="Remove your pinned location" hidden>Remove</button></p>
 <div class="menu" id="layers-menu" popover role="menu" aria-label="Map layers"></div>
 
 <script>
@@ -746,7 +796,7 @@
   let pending = null; // { to, from, mode }: directions being found, or that couldn't be
   let working = ""; // "Searching…"
   let problem = "";
-  let picking = false; // the next press on the map is the starting point
+  let picking = ""; // what the next press on the map is: "start", this way's starting point; "here", where you are
   let mode = "driving"; // the way you last asked for
   let asked = 0; // the newest request: an older answer is dropped
   let searched = false; // the pin coming next is the search box's: fly to street level
@@ -766,17 +816,26 @@
 
   // —— The card: a place, or the directions to it ————————————————————————————————————————————————————————
 
+  // No position is coming in (not while the first is still on its way), so where you are is yours to say.
+  const unshared = () => g.status === "denied" || g.status === "unavailable" || !!g.prompting;
+  const canPin = () => unshared() || !!g.fix?.manual;
+  const PICK = {
+    start: ["Choose a starting point", "Press the map where you'll start."],
+    here: ["Where are you?", "Press your spot on the map, or search for it above."],
+  };
+
   /** The directions on screen: the ones being found, else the way drawn. */
   const plan = () => pending ?? (way && way.kind !== "place" ? { to: way.to, from: way.from && way.from.name !== "you" ? way.from : null, mode: way.asked ?? way.mode } : null);
   const status = () => (working ? `<p class="sub busy" role="status">${esc(working)}</p>` : problem ? `<p class="warn" role="alert">${esc(problem)}</p>` : "");
 
   function placeCard() {
     const [name, ...rest] = way.to.name.split(", ");
-    const where = way.dropped ? `${way.to.lat.toFixed(5)}, ${way.to.lon.toFixed(5)}` : rest.join(", ");
+    const where = rest.join(", ") || `${way.to.lat.toFixed(5)}, ${way.to.lon.toFixed(5)}`; // a dropped pin has no region
     const away = g.fix && maplibregl ? `${km(between(g.fix, way.to))} away in a straight line` : "";
     return `<div class="place"><h2>${esc(name)}</h2><p class="sub">${esc(where)}</p><p class="sub">${away}</p></div>
       <div class="actions">
         <button type="button" class="btn primary" data-act="directions">${icon("navigation-2", 16)}Directions</button>
+        ${canPin() ? `<button type="button" class="btn" data-act="imhere">${icon("map-pinned", 16)}Set as my location</button>` : ""}
         <button type="button" class="btn" data-act="remove">${icon("x", 16)}Remove pin</button>
       </div>${status()}`;
   }
@@ -791,11 +850,16 @@
       <ol class="steps">${steps.map((s) => `<li>${icon(TURNS[s.turn] || "arrow-up", 18)}<span class="grow">${esc(s.text)}</span>${s.km > 0 ? `<span class="far">${km(s.km)}</span>` : ""}</li>`).join("")}</ol>`;
   }
 
+  /** In place of a way from you when there is no position at all: the map's words for it, and the way out. */
+  const pinAsk = () => `<p class="warn" role="alert">${g.status === "denied" ? "Location is blocked for this site" : "This device hasn't given a position"}, so there's no starting point. Pin where you are${g.status === "denied" ? ", or allow location in the browser's site settings" : ""}.</p>
+      <div class="actions"><button type="button" class="btn primary" data-act="here">${icon("map-pinned", 16)}Set my location</button></div>`;
+
   function directionsCard({ to, from, mode: by }) {
+    const noStart = !from && !g.fix && !!problem;
     return `<div class="ends">
         <span class="dot" aria-hidden="true"></span>
         <div class="row">
-          <button type="button" class="field" data-act="pick" title="Choose the start on the map"><span class="sr">Starting point: </span><span class="grow">${esc(from ? cap(from.name) : "Your location")}</span>${icon("map-pinned", 16)}</button>
+          <button type="button" class="field" data-act="pick" title="Choose the start on the map"><span class="sr">Starting point: </span><span class="grow">${esc(from ? cap(from.name) : g.fix?.manual ? "Your pinned location" : "Your location")}</span>${icon("map-pinned", 16)}</button>
           ${from ? `<button type="button" class="icon-btn" data-act="mine" aria-label="Start from your location" title="Start from your location">${icon("locate-fixed")}</button>` : ""}
           <button type="button" class="icon-btn" data-act="remove" aria-label="Close directions" title="Close directions">${icon("x")}</button>
         </div>
@@ -804,7 +868,7 @@
         <p class="field"><span class="sr">Destination: </span><span class="grow">${esc(to.name)}</span></p>
       </div>
       <div class="modes" role="group" aria-label="Travel mode">${MODES.map((m) => `<button type="button" data-act="mode-${m.id}" aria-pressed="${by === m.id}">${icon(m.icon)}${m.label}</button>`).join("")}</div>
-      ${status() || (!pending && way ? summary() : "")}`;
+      ${noStart ? pinAsk() : status() || (!pending && way ? summary() : "")}`;
   }
 
   function render() {
@@ -813,14 +877,15 @@
     const focused = card.contains(document.activeElement) && document.activeElement.dataset.act;
     const trip = plan();
     card.innerHTML = picking
-      ? `<div class="place"><h2>Choose a starting point</h2><p class="sub">Press the map where you'll start.</p></div><div class="actions"><button type="button" class="btn" data-act="cancel">Cancel</button></div>`
+      ? `<div class="place"><h2>${PICK[picking][0]}</h2><p class="sub">${PICK[picking][1]}</p></div><div class="actions"><button type="button" class="btn" data-act="cancel">Cancel</button></div>`
       : trip
         ? directionsCard(trip)
         : way
           ? placeCard()
           : status();
     card.hidden = !card.innerHTML;
-    if (focused) card.querySelector(`[data-act="${focused}"]`)?.focus();
+    if (focused) (card.querySelector(`[data-act="${focused}"]`) ?? card.querySelector("button"))?.focus();
+    document.body.classList.toggle("picking", !!picking);
     $("clear").hidden = !way && !pending && !$("q").value;
     layout();
   }
@@ -832,7 +897,7 @@
     pending = { to, from, mode: by };
     working = "Finding the best route…";
     problem = "";
-    picking = false;
+    picking = "";
     render();
     const why = await arcanus.call("map.route", to, by, from).catch((err) => err.message);
     if (mine !== asked || !why) return;
@@ -846,13 +911,42 @@
     asked++;
     pending = null;
     working = problem = "";
-    picking = searched = false;
+    picking = "";
+    searched = false;
   }
   function clear() {
     reset();
     $("q").value = "";
     arcanus.call("map.clear").catch(() => {});
     render();
+  }
+
+  function pickHere() {
+    picking = "here";
+    render();
+  }
+  /** Where you are, as you say: the map, the directions and the chat all go from it. */
+  function setHere(lat, lon) {
+    const trip = plan();
+    picking = "";
+    follow = false; // you pressed there, so it's in view
+    arcanus.call("map.here", lat, lon).then(
+      () => (trip && !trip.from ? route(trip.to, null, trip.mode) : render()),
+      (err) => {
+        problem = err.message;
+        render();
+      },
+    );
+  }
+
+  /** Your pinned spot, deleted: whatever was being found from it is dropped with it. */
+  function forgetHere() {
+    reset();
+    $("here").focus(); // this button goes; the one beside it stays, to pin again
+    arcanus.call("map.forget").then(render, (err) => {
+      problem = err.message;
+      render();
+    });
   }
 
   $("card").addEventListener("click", (e) => {
@@ -863,8 +957,12 @@
     else if (act === "remove") clear();
     else if (act === "start") startNav();
     else if (act === "pick" || act === "cancel") {
-      picking = act === "pick";
+      picking = act === "pick" ? "start" : "";
       render();
+    } else if (act === "here") pickHere();
+    else if (act === "imhere") {
+      setHere(way.to.lat, way.to.lon);
+      clear(); // the pin is you now
     } else if (act === "mine") route(trip.to, null, trip.mode);
     else if (act.startsWith("mode-")) route(trip.to, trip.from, act.slice(5));
   });
@@ -994,20 +1092,25 @@
     const { fix, status: gps, error, prompting, place } = g;
     const note = !navigator.onLine
       ? "Offline · places you viewed before still show"
-      : gps === "denied"
-        ? "Location blocked · allow it in the browser's site settings"
-        : prompting
-          ? "Allow location access in your browser's prompt"
-          : gps === "asking" && !fix
-            ? "Finding a position…"
-            : !fix && gps === "unavailable"
-              ? `No position${error ? ` · ${error}` : ""}`
-              : fix && place
-                ? cap(place)
-                : "";
+      : fix?.manual
+        ? `Pinned by you${place ? ` · ${place}` : ""}`
+        : gps === "denied"
+          ? "Location blocked"
+          : prompting
+            ? "Allow location access in your browser's prompt"
+            : gps === "asking" && !fix
+              ? "Finding a position…"
+              : !fix && gps === "unavailable"
+                ? `No position${error ? ` · ${error}` : ""}`
+                : fix && place
+                  ? cap(place)
+                  : "";
     $("state").hidden = !note || !!nav;
-    $("state").textContent = note;
-    const label = fix ? "Center on me and find my position again" : "Use my location";
+    $("note").textContent = note;
+    $("here").hidden = !canPin();
+    $("here").textContent = fix?.manual ? "Move" : "Set my location";
+    $("forget").hidden = !fix?.manual;
+    const label = fix ? "Center on me and find my position again" : unshared() ? "Set my location on the map" : "Use my location";
     $("locate").setAttribute("aria-label", label);
     $("locate").title = label;
     $("locate").setAttribute("aria-pressed", String(follow && gps === "live" && !!fix));
@@ -1032,13 +1135,15 @@
 
   /** The dot follows the position; the view follows the dot until you pan away. */
   function place(fix, centre) {
-    if (!map || !fix) return;
+    if (!map) return;
+    if (!fix) return me.remove(); // the pinned spot was deleted
+    me.getElement().classList.toggle("pinned", !!fix.manual);
     const first = !me.getElement().isConnected;
     const at = !first && me.getLngLat();
     if (at && at.lng === fix.lon && at.lat === fix.lat && !centre) return; // the position held still: only its time changed
     me.setLngLat([fix.lon, fix.lat]).addTo(map);
     if (nav) return; // turn-by-turn has its own camera
-    if (first && !way) map.jumpTo({ center: [fix.lon, fix.lat], zoom: 14 });
+    if (first && !way && follow) map.jumpTo({ center: [fix.lon, fix.lat], zoom: 14 });
     else if (centre) map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), offset: offset(), duration: 800 });
     else if (follow && !first) map.easeTo({ center: [fix.lon, fix.lat], offset: offset(), duration: 600 });
   }
@@ -1138,6 +1243,8 @@
   // Centre on you and take the position again, every press: the GPS is sometimes off, and a fresh reading corrects it.
   $("locate").addEventListener("click", async () => {
     follow = true;
+    // Nothing to centre on and none coming: offer to pin it. The browser is still asked again below.
+    if (!nav && !g.fix && unshared()) pickHere();
     place(g.fix, true);
     locating = true;
     drawState();
@@ -1152,6 +1259,8 @@
       (v) => `<button type="button" class="menu-item" role="menuitemradio" aria-checked="${view === v.id}" data-view="${v.id}">${icon(v.icon, 16)}<span>${v.label}</span>${icon("check", 16, "check")}</button>`,
     ).join("");
   }
+  $("here").addEventListener("click", pickHere);
+  $("forget").addEventListener("click", forgetHere);
   $("layers-menu").addEventListener("toggle", (e) => {
     $("layers").setAttribute("aria-expanded", String(e.newState === "open"));
     if (e.newState !== "open") return;
@@ -1175,7 +1284,7 @@
     if (e.key !== "Escape") return;
     if (nav) return exitNav();
     if (picking) {
-      picking = false;
+      picking = "";
       return render();
     }
     if (way || pending || problem) clear();
@@ -1191,11 +1300,13 @@
     layout();
   });
   arcanus.on("gps", (state) => {
+    const could = canPin();
     g = state;
+    if (picking === "here" && g.status === "live") picking = ""; // a real position came in after all
     drawState();
     place(g.fix, false);
     if (nav?.live) tick();
-    else if (!nav && way?.kind === "place") render(); // the distance to it
+    else if (!nav && (way?.kind === "place" || could !== canPin())) render(); // the distance to it, or what's offered
   });
   arcanus.on("trip", (state) => {
     way = state.current;
@@ -1268,8 +1379,9 @@
       if (e.originalEvent.detail > 1 || nav) return;
       press = setTimeout(() => {
         const { lat, lng } = e.lngLat.wrap();
+        if (picking === "here") return setHere(lat, lng);
         const trip = plan();
-        if (picking && trip) return route(trip.to, { name: "your pinned start", lat, lon: lng }, trip.mode);
+        if (picking === "start" && trip) return route(trip.to, { name: "your pinned start", lat, lon: lng }, trip.mode);
         reset();
         arcanus.call("map.pin", lat, lng).catch(() => {});
       }, 250);

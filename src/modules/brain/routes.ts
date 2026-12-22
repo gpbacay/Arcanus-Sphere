@@ -150,7 +150,7 @@ export const ROUTES: Route[] = [
     // Before about and location: "a folder named arcanus" is not a question about my name, nor "where did you save
     // it" a place to find on the map.
     route: "make",
-    description: "Asks Arcanus to make a file or folder or to write code, or where what it made is",
+    description: "Asks Arcanus to make, rename or delete a file or folder or to write code, or where what it made is",
     // No seeds, and no vote, like source: makeCommand() reads every request it can carry out.
     seeds: [],
     claim(text) {
@@ -158,6 +158,7 @@ export const ROUTES: Route[] = [
       if (deviceCommand(text)?.kind === "write") return "asked to write into Notepad";
       const command = makeCommand(text);
       if (!command) return undefined;
+      if (command.kind === "delete" || command.kind === "rename") return `asked to ${command.kind} a file or folder`;
       return command.kind === "where" ? "asked where what I made is" : command.kind === "code" ? "asked for code" : command.kind === "answer" || command.kind === "place" ? "answered what I asked" : `asked to make a ${command.kind}`;
     },
   },

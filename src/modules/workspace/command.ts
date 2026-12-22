@@ -150,6 +150,10 @@ export type MakeCommand =
   | { kind: "file"; name: string; place: string; content: string }
   /** Code: the language model writes it, then it is saved (make.ts saveCode). `name` "" is none said. */
   | { kind: "code"; name: string; place: string }
+  /** `name` "" is the one just made ("delete it", "delete the folder"). */
+  | { kind: "delete"; name: string; what: What; place: string }
+  /** `to` "" is no new name said. */
+  | { kind: "rename"; name: string; what: What; place: string; to: string }
   /** "Where is it?", or with `open`, "open it". */
   | { kind: "where"; open: boolean }
   /** The folder, after "Which folder?". */
@@ -157,11 +161,15 @@ export type MakeCommand =
   /** Yes or no to "Shall I create …?". */
   | { kind: "answer"; yes: boolean };
 
+type What = "folder" | "file" | "";
+
 let made = "", fresh = false, waiting: "yes" | "place" | null = null, askedAt = 0;
 const ASK_MS = 60_000;
 /** A file or folder was just made: a bare "where is it" or "open it" is about it. */
 export const noteMade = (path: string) => void ([made, fresh] = [path, true]);
 export const lastMade = () => made;
+/** It was deleted: there is no "it" now. */
+export const forgetMade = () => void ([made, fresh] = ["", false]);
 /** Arcanus asked for a yes or a folder: for a minute, the next message may be it. */
 export const awaitReply = (what: "yes" | "place" | null) => void ([waiting, askedAt] = [what, Date.now()]);
 /** Whether a message sent at `sentAt` came before the question now waiting, so it can't be its answer. */
@@ -182,7 +190,8 @@ const YES_TO = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm)(?:\s+(?:pl
 const NO_TO = /^(?:no|nope|don'?t|cancel|stop|never ?mind)(?:\s+(?:please|thanks|thank you|don'?t|do it))?$/i;
 const MAKE = /^(?:make|create|add|start|new|set up)\s+(?:me\s+)?(?:(?:a|an|another)\s+)?(?:new\s+)?(?:(?:empty|blank)\s+)?(?:(text|python|javascript|typescript|html|css|json|markdown)\s+)?(folder|directory|file)(?![\w-])(?!\s+system)\s*(.*)$/i;
 const CONTENT = /\s+(?:saying|containing|that says|with\s+(?:the\s+)?(?:text|content|words?))\s+([\s\S]+)$/i;
-const CONTENT_PLACE = /^([\s\S]*?)\s+(?:on|in|to)\s+((?:my|the)\s+(?:desktop|documents?|downloads?)(?:\s+folder)?|[a-z]:[\\/][^:*?"<>|]*)$/i;
+// "saying ship it in the Drafts folder": the place at the end is where the file goes, not part of its text.
+const CONTENT_PLACE = /^([\s\S]*?)\s+(?:on|in|into|inside|to)\s+((?:my|the)\s+(?:desktop|documents?|downloads?)(?:\s+folder)?|(?:my|the)\s+[\w.-]+(?:\s+[\w.-]+)?\s+(?:folder|directory)|[a-z]:[\\/][^:*?"<>|]*)$/i;
 const CODE_ASKED = /^(?:(?:write|code|create|make|build|generate|implement|develop|program)\s+(?:me\s+)?(?:(?!(?:about|on|for|of|with|to|in|that|which)\s)[\w+#.'-]+\s+){0,4}?(?:script|program|function|code|snippet|app|game|web ?page|website|component|regex|html|css)\b(?!\s+of\b)|code\s+(?:me\s+)?(?:up\s+)?(?:a|an)\s|(?:give|send|show)\s+me\s+(?:[\w+#.'-]+\s+){0,3}?(?:code|script)\b)/i;
 const CODE_PLACE = new RegExp(String.raw`(?:\b(?:save|put|store|keep)(?:\s+(?:it|this|that|them|the (?:file|script|code)))?\s+${PREP}\s+(${PLACE})$|\b(?:script|program|code|app|page|website|function|file)\s+${PREP}\s+(${KNOWN_PLACE})\b)`, "i");
 const CODE_NAME = /\b(?:called|named)\s+["“']?([\w.-]*\w)|\bsave\s+(?:it\s+|this\s+|that\s+)?(?:as|to)\s+["“']?([\w-]+\.\w+)/i;
@@ -199,6 +208,51 @@ function splitPlace(input: string): [string, string] {
   if (first) return [first[2].trim(), first[1].trim()];
   const last = said.match(PLACE_LAST);
   return last ? [last[1].trim(), last[2].trim()] : [said, ""];
+}
+
+const DELETE = /^(?:delete|remove|erase|trash|get rid of)\s+(.+)$/i;
+// "rename the letters to mom folder to archive": a name may hold "to", so the folder or file word ends it when there is one.
+const RENAME = [/^rename\s+(.+?\b(?:folder|directory|file)\b)\s+(?:to|as|into)\s+(.+)$/i, /^rename\s+(.+?)(?:\s+(?:to|as|into)\s+(.+))?$/i];
+const NAME_OF = /^(?:change|edit|update)\s+(?:(?:the\s+)?name\s+of\s+(.+?)|(.+?)(?:'s|’s)?\s+name)(?:\s+(?:to|into)\s+(.+))?$/i;
+const WHAT = "(folder|directory|file)";
+const THE_ONE = new RegExp(`^(?:(?:the|that|this|my|your)\\s+)?(?:new\\s+)?${WHAT}(?:\\s+(?:that\\s+)?(?:you|i)\\s+(?:just\\s+)?(?:made|created|saved))?$`, "i");
+const WHAT_FIRST = new RegExp(`^(?:(?:the|that|this|my|your|a)\\s+)?${WHAT}\\s+(?:(?:called|named)\\s+)?(.+)$`, "i");
+const WHAT_LAST = new RegExp(`^(?:(?:the|that|this|my|your)\\s+)?(.+?)\\s+${WHAT}$`, "i");
+/** A file's own name, by its extension. Not .html: "delete clock.html" is the artifacts'. */
+const FILE_NAME = /^(?!.*\.html?$)[\w()-][\w.()-]*\.[a-z][a-z0-9]{0,4}$/i;
+/** Words that are not a name: "delete the last line in notepad", "delete a file", "delete all files". */
+const NOT_A_NAME = /^(?:(?:in|on|from|of|at|to|with|inside|under)\b|(?:a|an|the|my|your|all|every|each|any|some|one|yourself)$)/i;
+
+// Where it is. Not "to" or "into": "the letters to mom folder" is a name.
+const THERE = new RegExp(String.raw`^(.+?)\s+(?:in|on|inside|under)\s+(${PLACE})$`, "i");
+
+/** The file or folder a phrase means: the one just made ("it", "the folder"), or a name with its place. */
+function subject(said: string): { name: string; what: What; place: string } | null {
+  const kind = (word: string): What => (word.toLowerCase() === "file" ? "file" : "folder");
+  if (/^(?:it|that|its|the)$/i.test(said)) return fresh ? { name: "", what: "", place: "" } : null;
+  const one = said.match(THE_ONE);
+  if (one) return { name: "", what: kind(one[1]), place: "" };
+  const where = said.replace(/\s+from\s+(?=(?:my|the)\s+(?:desktop|documents|downloads)\b)/i, " in ").match(THERE);
+  const [thing, place] = where ? [where[1], where[2]] : [said, ""];
+  const first = thing.match(WHAT_FIRST), last = thing.match(WHAT_LAST);
+  const name = unquoted(first?.[2] ?? last?.[1] ?? thing);
+  const what = first ? kind(first[1]) : last ? kind(last[2]) : FILE_NAME.test(name) ? "file" : "";
+  // With no "folder" or "file" said, only a file name or what I just made is taken: "remove the background" is neither.
+  if (!name || NOT_A_NAME.test(name) || (!what && made.split("/").pop()?.toLowerCase() !== name.toLowerCase())) return null;
+  return { name, what, place };
+}
+
+function change(text: string): MakeCommand | null {
+  const gone = text.match(DELETE);
+  if (gone) {
+    const s = subject(gone[1]);
+    return s && { kind: "delete", ...s };
+  }
+  const renamed = text.match(RENAME[0]) ?? text.match(RENAME[1]);
+  const called = renamed ? null : text.match(NAME_OF);
+  if (!renamed && !called) return null;
+  const s = subject(renamed ? renamed[1] : (called![1] ?? called![2]));
+  return s && { kind: "rename", ...s, to: unquoted((renamed ? renamed[2] : called![3]) ?? "") };
 }
 
 function codeCommand(text: string): MakeCommand {
@@ -220,6 +274,8 @@ export function makeCommand(input: string): MakeCommand | null {
   if (WHERE_MADE.test(text) || (fresh && WHERE_IT.test(text))) return { kind: "where", open: false };
   if (fresh && OPEN_IT.test(text)) return { kind: "where", open: true };
   if (/\bartifact\b/i.test(text)) return null; // the artifact route's
+  const changed = change(text);
+  if (changed) return changed;
   const m = text.match(MAKE);
   if (!m) return CODE_ASKED.test(text) ? codeCommand(text) : null;
   const folder = m[2].toLowerCase() !== "file";

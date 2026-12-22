@@ -3571,19 +3571,35 @@ button.md-wiki:hover {
   color: var(--on-surface-variant);
   white-space: nowrap;
   text-shadow: 0 0 1px #000, 0 1px 1px #000, 0 -1px 1px #000, 1px 0 1px #000, -1px 0 1px #000;
+  /* A long file name is cut short, so it does not cover its neighbours; lit, it shows whole. */
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .note-graph-labels span[data-dir] {
   color: var(--on-surface);
 }
 .note-graph-labels span[data-near] {
+  max-width: none;
   color: var(--on-surface);
   font-weight: 600;
+}
+.graph-count {
+  position: absolute;
+  z-index: 4;
+  bottom: 8px;
+  left: 10px;
+  margin: 0;
+  font: var(--body-small);
+  color: var(--on-surface-variant);
+  text-shadow: 0 0 1px #000, 0 1px 1px #000;
+  pointer-events: none;
 }
 .note-graph-labels span[data-current],
 .note-graph-labels span[data-root] {
   color: var(--on-surface);
 }
-/* A thought on its ring: what Arcanus is doing, while it runs, or the one pointed at. */
+/* A thought in the web: what Arcanus is doing, while it runs, or the one pointed at. */
 .note-graph-labels span[data-thought] {
   max-width: 220px;
   overflow: hidden;
