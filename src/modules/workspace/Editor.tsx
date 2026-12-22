@@ -81,7 +81,8 @@ export default function Editor({ path, text, onChange, onSave }: { path: string;
   // The file changed under the editor (Arcanus wrote it, git restored it): show what it holds now.
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.doc.toString() !== text) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    // The editor keeps every line ending as \n: a file with Windows' is the same text, not one you changed.
+    if (editor && editor.state.doc.toString() !== text.replace(/\r\n?/g, "\n")) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   }, [text]);
 
   return <div ref={host} className="code" role="group" aria-label={`Contents of ${path}`} />;

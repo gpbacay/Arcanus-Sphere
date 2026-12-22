@@ -336,32 +336,52 @@
     color: var(--on-surface-variant);
   }
 
-  /* —— Turn-by-turn: the instruction on top, the trip at the foot —— */
-  .guide,
+  /* —— Turn-by-turn: one card at the foot, the instruction over the trip —— */
   .trip {
     position: absolute;
     z-index: 3;
+    bottom: calc(var(--cover-bottom) + 8px);
     left: calc(var(--cover-left) + 8px);
-    width: min(440px, calc(100% - var(--cover-left) - var(--cover-right) - 16px));
-  }
-  .guide {
-    top: 8px;
     display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 12px 12px 12px 16px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    width: min(440px, calc(100% - var(--cover-left) - var(--cover-right) - 16px));
+    pointer-events: none;
+  }
+  .trip > * {
+    pointer-events: auto;
+  }
+  .trip .bar {
+    width: 100%;
+    overflow: hidden;
     border-radius: var(--shape-lg);
-    background: var(--primary-container);
+    background: var(--surface-container-high);
     box-shadow: var(--elevation-3);
-    color: var(--on-primary-container);
   }
-  .guide p {
-    font: var(--title-medium);
-  }
-  .guide strong,
   .trip strong {
     display: block;
     font: var(--title-large);
+  }
+  .guide,
+  .left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+  /* As tall with one line as with two, so nothing on the map moves when the distance comes and goes. */
+  .guide {
+    min-height: 76px;
+    padding-right: 8px;
+    background: var(--primary-container);
+    font: var(--title-medium);
+    color: var(--on-primary-container);
+  }
+  .guide small {
+    display: block;
+    font: var(--body-small);
+    opacity: 0.8;
   }
   .guide .icon-btn {
     color: inherit;
@@ -370,30 +390,11 @@
     opacity: 0.35;
     cursor: default;
   }
-  .trip {
-    bottom: calc(var(--cover-bottom) + 8px);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    pointer-events: none;
-  }
-  .trip > * {
-    pointer-events: auto;
-  }
-  .trip .bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 12px 16px;
-    border-radius: var(--shape-lg);
-    background: var(--surface-container-high);
-    box-shadow: var(--elevation-3);
+  .left {
     font: var(--body-small);
     color: var(--on-surface-variant);
   }
-  .trip strong {
+  .left strong {
     color: var(--ok);
   }
   .trip .recenter {
@@ -428,7 +429,6 @@
 
   /* The chat standing in the middle (a wide window): the search, the directions and turn-by-turn keep to its left. */
   body.beside .dock,
-  body.beside .guide,
   body.beside .trip {
     width: min(360px, calc((100% - var(--cover-middle)) / 2 - 16px));
   }
@@ -597,6 +597,22 @@
     background: #fff;
     box-shadow: var(--elevation-2);
   }
+  /* Where you are along a way you step through: an arrow the way the road goes, flat on the map. */
+  .puck {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    background: #2f7bf6;
+    box-shadow: var(--elevation-2);
+    color: #fff;
+    pointer-events: none;
+  }
+  .puck svg {
+    fill: currentColor;
+  }
   /* This device: a dot that breathes, its pulse a ring drawn by ::after. */
   .me {
     position: relative;
@@ -669,8 +685,21 @@
   </div>
   <section class="card" id="card" aria-label="Place and directions" aria-live="polite" hidden></section>
 </div>
-<div class="guide" id="guide" role="status" hidden></div>
-<div class="trip" id="trip" hidden></div>
+<section class="trip" id="trip" aria-label="Turn-by-turn" hidden>
+  <button type="button" class="btn recenter" id="recenter" data-act="recenter"></button>
+  <div class="bar">
+    <div class="guide">
+      <span id="turn"></span>
+      <p class="grow"><strong id="far"></strong><span id="say" role="status"></span><small id="after"></small></p>
+      <button type="button" class="icon-btn" id="prev" data-act="prev" data-icon="chevron-left" aria-label="Previous step" title="Previous step"></button>
+      <button type="button" class="icon-btn" id="next" data-act="next" data-icon="chevron-right" aria-label="Next step" title="Next step"></button>
+    </div>
+    <div class="left">
+      <p class="grow"><strong id="time"></strong><span id="rest"></span></p>
+      <button type="button" class="btn exit" data-act="exit">Exit</button>
+    </div>
+  </div>
+</section>
 
 <div class="maplibregl-ctrl tools" id="tools" hidden>
   <button type="button" class="fab" id="layers" popovertarget="layers-menu" data-icon="layers" aria-label="Map layers" title="Map layers"></button>
@@ -807,7 +836,7 @@
   let mode = "driving"; // the way you last asked for
   let asked = 0; // the newest request: an older answer is dropped
   let searched = false; // the pin coming next is the search box's: fly to street level
-  let nav = null; // turn-by-turn: { step, following, live, toNext, left }
+  let nav = null; // turn-by-turn: { step, following, live, toNext, left }, and stepping through it yourself { track, along, puck, seat, hop }
   let wake = null;
 
   const km = (n) => (n < 1 ? `${Math.max(1, Math.round(n * 1000))} m` : n < 100 ? `${Math.round(n * 10) / 10} km` : `${Math.round(n).toLocaleString("en-US")} km`);
@@ -1000,14 +1029,14 @@
 
   // —— The map ——————————————————————————————————————————————————————————————————————————————————————————
 
-  /** The room round what you're looking at: the chat, the card or the sheet, and in turn-by-turn its two bars. */
+  /** The room round what you're looking at: the chat, the card or the sheet, and in turn-by-turn its card. */
   function inset() {
     const compact = document.body.classList.contains("compact");
     const card = !nav && !$("card").hidden;
     // A chat in the middle: what you're looking at goes right of it, the card being on its left.
     const past = cover.middle ? (innerWidth + cover.middle) / 2 : 0;
     return {
-      top: 32 + (nav ? $("guide").offsetHeight : compact ? 56 : 0),
+      top: 32 + (compact && !nav ? 56 : 0),
       bottom: 32 + cover.bottom + (nav ? $("trip").offsetHeight : compact && card ? $("card").offsetHeight : 0),
       left: 32 + (past || cover.left + (!compact && card ? $("dock").offsetWidth : 0)),
       right: 56 + cover.right,
@@ -1035,6 +1064,7 @@
     const el = document.createElement("div");
     el.className = cls;
     if (cls === "pin") el.innerHTML = PIN;
+    if (cls === "puck") el.innerHTML = icon("navigation-2", 16);
     el.addEventListener("click", (e) => e.stopPropagation()); // a press on a marker drops no pin under it
     return new maplibregl.Marker({ element: el, anchor }).setLngLat([at.lon, at.lat]).addTo(map);
   }
@@ -1175,12 +1205,19 @@
 
   // —— Turn-by-turn ——————————————————————————————————————————————————————————————————————————————————————
   // With a live position from where the way starts, it follows you, and finds a new way if you leave this one. With none
-  // (a pinned start, location off, a timetable's ride) you step through the turns yourself.
+  // (a pinned start, location off, a timetable's ride) you step through the turns yourself: the map rides along the way
+  // from one to the next.
+
+  const CLOSE = 17; // the zoom a turn is looked at from
+  const PACE = 300; // the ride's speed, in px of the map a second at every zoom: what the eye can follow
+  const CLIMB = 1.4; // how fast it draws back on a long stretch, and in again: e^1.4 a second, two zoom levels
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  let riding = 0; // the ride's next frame; 0 while it stands still
 
   function startNav() {
     if (!way?.steps?.length) return;
     const live = g.status === "live" && !!g.fix && way.from?.name === "you" && way.steps.every((s) => s.at);
-    nav = { step: 0, following: true, live, toNext: 0, left: way.km * 1000 };
+    nav = { step: 0, following: true, live, toNext: 0, left: way.km * 1000, along: 0, track: live ? null : track() };
     document.body.classList.add("navigating");
     navigator.wakeLock?.request("screen").then(
       (lock) => (nav ? (wake = lock) : lock.release()),
@@ -1192,65 +1229,191 @@
 
   function tick() {
     const trip = nav;
-    if (trip.live) {
-      drawNav();
-      arcanus.call("map.progress", Math.max(0, trip.step - 1)).then((at) => {
-        if (nav !== trip || !at) return;
-        Object.assign(trip, { step: at.next, toNext: at.toNext, left: at.left });
-        if (at.gap > Math.max(50, g.fix.accuracy)) arcanus.call("map.reroute").catch(() => {});
-        drawNav();
-        camera();
-      });
-    } else {
-      trip.toNext = trip.step ? way.steps[trip.step - 1].km * 1000 : 0;
-      trip.left = way.steps.slice(trip.step).reduce((sum, s) => sum + s.km * 1000, trip.toNext);
+    if (!trip.live) return go();
+    drawNav();
+    arcanus.call("map.progress", Math.max(0, trip.step - 1)).then((at) => {
+      if (nav !== trip || !at) return;
+      Object.assign(trip, { step: at.next, toNext: at.toNext, left: at.left });
+      if (at.gap > Math.max(50, g.fix.accuracy)) arcanus.call("map.reroute").catch(() => {});
       drawNav();
       camera();
-    }
+    });
   }
 
   function drawNav() {
     const at = way.steps[nav.step] ?? way.steps[0];
     const last = way.steps.length - 1;
+    if (!nav.live) {
+      const { marks, length } = nav.track;
+      const scale = (way.km * 1000) / length; // the line drawn is a little shorter than the road
+      nav.toNext = Math.abs(marks[nav.step] - nav.along) * scale;
+      nav.left = (length - nav.along) * scale;
+    }
     const arrived = nav.live && nav.step === last && nav.toNext < 25;
     const minutes = way.minutes * Math.min(1, nav.left / (way.km * 1000 || 1));
     const arrive = new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const focused = document.activeElement?.dataset?.act;
-    const step = (act, label, name, off) => `<button type="button" class="icon-btn" data-act="${act}" aria-label="${label}" title="${label}" ${off ? "disabled" : ""}>${icon(name, 22)}</button>`;
-    $("guide").innerHTML = `${icon(TURNS[at.turn] || "arrow-up", 36)}
-      <p class="grow">${nav.toNext > 0 && !arrived ? `<strong>${metres(nav.toNext)}</strong>` : ""}${esc(arrived ? `You've arrived at ${way.to.name}` : at.text)}</p>
-      ${nav.live ? "" : step("prev", "Previous step", "chevron-left", nav.step === 0) + step("next", "Next step", "chevron-right", nav.step === last)}`;
-    $("trip").innerHTML = `${nav.following ? "" : `<button type="button" class="btn recenter" data-act="recenter">${icon("locate-fixed", 16)}Re-center</button>`}
-      <div class="bar"><p class="grow"><strong>${arrived ? "Arrived" : span(minutes)}</strong>${km(nav.left / 1000)} · arrive ${arrive}</p>
-      <button type="button" class="btn exit" data-act="exit">Exit</button></div>`;
-    $("guide").hidden = $("trip").hidden = false;
-    if (focused) document.querySelector(`#guide [data-act="${focused}"], #trip [data-act="${focused}"]`)?.focus();
+    // Drawn with every frame of the ride: only what changed is written, so a press lands and nothing is read out twice.
+    const put = (id, text) => $(id).textContent !== text && ($(id).textContent = text);
+    const turn = TURNS[at.turn] || "arrow-up";
+    if ($("turn").dataset.turn !== turn) $("turn").innerHTML = icon(($("turn").dataset.turn = turn), 36);
+    put("far", nav.toNext >= 1 && !arrived ? metres(nav.toNext) : "");
+    put("say", arrived ? `You've arrived at ${way.to.name}` : at.text);
+    put("after", !nav.live && nav.toNext < 1 && nav.step < last ? `Next step in ${km(at.km)}` : "");
+    put("time", arrived ? "Arrived" : span(minutes));
+    put("rest", `${km(nav.left / 1000)} · arrive ${arrive}`);
+    $("prev").hidden = $("next").hidden = nav.live;
+    $("prev").disabled = nav.step === 0;
+    $("next").disabled = nav.step === last;
+    $("recenter").hidden = nav.following;
+    $("trip").hidden = false;
     layout();
   }
 
-  function camera() {
-    if (!ready || !nav?.following) return;
-    const at = way.steps[nav.step];
-    const here = nav.live && g.fix ? [g.fix.lon, g.fix.lat] : at?.at;
-    if (!here) return; // a timetable's step has no point
-    const ahead = nav.live ? at?.at : way.steps[nav.step + 1]?.at;
-    const heading = nav.live && g.fix.speed > 1 && Number.isFinite(g.fix.heading) ? g.fix.heading : ahead ? bearing(here, ahead) : map.getBearing();
+  /** Where the camera's subject sits: the middle of the free room, a little low, so more of what's ahead shows. */
+  function seat() {
     const [x, y] = offset();
-    map.easeTo({ center: here, bearing: heading, zoom: 17, pitch: 55, offset: [x, y + map.getContainer().clientHeight * 0.12], duration: 800 });
+    return [x, y + map.getContainer().clientHeight * 0.12];
+  }
+
+  /** The live camera: over you, turned the way you're going. */
+  function camera() {
+    if (!ready || !nav?.following || !g.fix) return;
+    const here = [g.fix.lon, g.fix.lat];
+    const heading = g.fix.speed > 1 && Number.isFinite(g.fix.heading) ? g.fix.heading : bearing(here, way.steps[nav.step].at);
+    map.easeTo({ center: here, bearing: heading, zoom: CLOSE, pitch: 55, offset: seat(), duration: 800 });
+  }
+
+  // —— The ride: stepping through the way yourself ——
+
+  /** Metres between two points close together. */
+  const gap = ([x1, y1], [x2, y2]) => Math.hypot((x2 - x1) * Math.cos(((y1 + y2) * Math.PI) / 360), y2 - y1) * 111_195;
+  /** Metres to a pixel at that latitude and zoom. */
+  const grain = (lat, zoom) => (78_271.5 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
+
+  /** The way as one line, with the metres along it to each of its points and to where each step is given. */
+  function track() {
+    const line = [];
+    for (const [x, y] of way.legs.flatMap((leg) => leg.line)) line.push([x - 360 * Math.round((x - (line.at(-1)?.[0] ?? x)) / 360), y]); // over the date line and on, not back round the world
+    const metres = [0];
+    for (let i = 1; i < line.length; i++) metres.push(metres[i - 1] + gap(line[i - 1], line[i]));
+    const length = metres.at(-1) || 1;
+    let [seek, before] = [0, 0];
+    const marks = way.steps.map((s) => {
+      // A timetable's step or a flight's has no point: it starts where the ones before it end.
+      let at = (before / (way.km || 1)) * length;
+      before += s.km;
+      if (s.at) {
+        for (let i = seek, near = Infinity; i < line.length; i++) {
+          const d = (line[i][0] - s.at[0]) ** 2 + (line[i][1] - s.at[1]) ** 2;
+          if (d < near) [near, seek] = [d, i];
+        }
+        at = metres[seek];
+      }
+      return Math.min(at, length);
+    });
+    return { line, metres, length, marks };
+  }
+
+  /** The point that many metres along the way. */
+  function pointAt({ line, metres }, along) {
+    let [a, b] = [0, metres.length - 1];
+    while (b - a > 1) {
+      const mid = (a + b) >> 1;
+      if (metres[mid] <= along) a = mid;
+      else b = mid;
+    }
+    const t = Math.min(1, Math.max(0, (along - metres[a]) / (metres[b] - metres[a] || 1)));
+    return [line[a][0] + t * (line[b][0] - line[a][0]), line[a][1] + t * (line[b][1] - line[a][1])];
+  }
+  /** Which way the road goes from there: over the next stretch on screen, so a small bend doesn't swing the map. */
+  function facing(trip, here, zoom) {
+    const ahead = pointAt(trip.track, trip.along + 120 * grain(here[1], zoom));
+    return gap(here, ahead) > 1 ? bearing(here, ahead) : map.getBearing();
+  }
+
+  function halt() {
+    cancelAnimationFrame(riding);
+    riding = 0;
+  }
+
+  /** To the step chosen: from where you are along the way when that's in view, else back there first. */
+  function go() {
+    const trip = nav;
+    const goal = trip.track.marks[trip.step];
+    trip.hop = null;
+    if (!ready || calm.matches) trip.along = goal;
+    drawNav();
+    if (!ready) return;
+    const here = pointAt(trip.track, trip.along);
+    const heading = facing(trip, here, CLOSE);
+    trip.puck ??= marker("puck", { lon: here[0], lat: here[1] }).setRotationAlignment("map").setPitchAlignment("map");
+    const box = map.getContainer();
+    const at = map.project(new maplibregl.LngLat(...here).wrap());
+    const [x, y] = trip.seat ?? [Infinity, 0]; // where it was last put: is it still there?
+    const inPlace = Math.hypot(at.x - box.clientWidth / 2 - x, at.y - box.clientHeight / 2 - y) < 8 && Math.abs(map.getZoom() - CLOSE) < 1;
+    if (riding || (inPlace && trip.along !== goal)) return ride(goal);
+    trip.seat = seat();
+    trip.puck.setLngLat(here).setRotation(heading);
+    const mine = (trip.hop = {}); // pressed again on the way back there: the older move's end starts nothing
+    map.easeTo({ center: here, bearing: heading, zoom: CLOSE, pitch: 55, offset: trip.seat, duration: 1200 });
+    map.once("moveend", () => {
+      if (nav !== trip || trip.hop !== mine) return;
+      trip.hop = null;
+      if (trip.along !== goal) ride(goal);
+    });
+  }
+
+  /** Along the way itself to `goal`, every bend of it. The map goes by at one pace: over a long stretch it draws back
+   *  as it leaves and comes in again as it nears the step, so a street and a country are both followed, in seconds. */
+  function ride(goal) {
+    const trip = nav;
+    const from = trip.along;
+    const first = grain(map.getCenter().lat, map.getZoom());
+    let pull = riding ? 1 : 0; // it pulls away gently, unless it's already going
+    let then = performance.now();
+    halt();
+    const frame = (now) => {
+      const dt = Math.min(0.1, Math.max(0, now - then) / 1000); // a slow frame slows the ride: it never skips road
+      then = now;
+      pull = Math.min(1, pull + dt / 0.5);
+      const zoom = map.getZoom();
+      const lat = pointAt(trip.track, trip.along)[1];
+      const left = Math.abs(goal - trip.along);
+      trip.along += Math.sign(goal - trip.along) * Math.min(left, dt * Math.min(PACE * pull * grain(lat, zoom), (left + 5) / 0.35));
+      const here = pointAt(trip.track, trip.along);
+      const near = grain(here[1], CLOSE);
+      const wide = Math.min(first + (Math.abs(trip.along - from) * CLIMB) / PACE, near + (Math.abs(goal - trip.along) * CLIMB) / PACE);
+      const closer = CLOSE - Math.log2(wide / near) - zoom;
+      const heading = facing(trip, here, zoom);
+      const turn = ((heading - map.getBearing() + 540) % 360) - 180;
+      const soft = (seconds) => 1 - Math.exp(-dt / seconds);
+      const next = zoom + closer * soft(0.25);
+      const [x, y] = seat(); // the card is taller with a long instruction: eased too, or the map would jump
+      trip.seat = [trip.seat[0] + (x - trip.seat[0]) * soft(0.25), trip.seat[1] + (y - trip.seat[1]) * soft(0.25)];
+      const tilt = Math.min(55, Math.max(0, (next - 6) * 6)) - map.getPitch(); // from far up, straight down
+      trip.puck.setLngLat(here).setRotation(heading);
+      map.easeTo({ center: here, zoom: next, bearing: map.getBearing() + turn * soft(0.4), pitch: map.getPitch() + tilt * soft(0.25), offset: trip.seat, duration: 0 });
+      drawNav();
+      riding = trip.along === goal && Math.abs(closer) < 0.01 && Math.abs(turn) < 0.3 ? 0 : requestAnimationFrame(frame);
+    };
+    riding = requestAnimationFrame(frame);
   }
 
   function exitNav() {
+    halt();
+    nav.puck?.remove();
     nav = null;
     wake?.release();
     wake = null;
     document.body.classList.remove("navigating");
-    $("guide").hidden = $("trip").hidden = true;
+    $("trip").hidden = true;
     render();
     drawState();
     fit();
   }
 
-  function navPress(e) {
+  $("recenter").innerHTML = `${icon("locate-fixed", 16)}Re-center`;
+  $("trip").addEventListener("click", (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "exit") return exitNav();
     if (act === "recenter" || act === "prev" || act === "next") {
@@ -1258,9 +1421,7 @@
       nav.following = true;
       tick();
     }
-  }
-  $("guide").addEventListener("click", navPress);
-  $("trip").addEventListener("click", navPress);
+  });
   setInterval(() => nav && drawNav(), 30_000); // the arrival time, standing still
 
   // —— Controls ——————————————————————————————————————————————————————————————————————————————————————————
@@ -1342,7 +1503,8 @@
       // A new way, after leaving the old one, starts from its beginning; a way cleared or replaced by a pin ends it.
       if (way?.kind !== "road" || !way.steps?.length) exitNav();
       else {
-        nav.step = 0;
+        halt();
+        Object.assign(nav, { step: 0, along: 0, track: nav.live ? null : track() });
         tick();
       }
       return draw(false);
@@ -1389,11 +1551,15 @@
       hush();
       follow = false;
       if (nav?.following) {
+        halt();
+        nav.hop = null;
         nav.following = false;
         drawNav();
       }
       drawState();
     };
+    // The ride moves the map with every frame, which would shake a drag off: a press on the map stops it first.
+    for (const type of ["mousedown", "touchstart", "wheel"]) map.on(type, (e) => (riding || nav?.hop) && unfollow(e));
     map.on("dragstart", unfollow);
     map.on("rotatestart", unfollow);
     map.on("pitch", tilted);

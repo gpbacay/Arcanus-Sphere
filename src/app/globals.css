@@ -4446,8 +4446,8 @@ button.md-wiki:hover {
 }
 /* Too narrow for the chat in the middle of the map: it keeps to the left. */
 @media (min-width: 768px) and (max-width: 1099px) {
-  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel {
-    align-items: flex-start;
+  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > * {
+    align-self: flex-start;
   }
   .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > :is(.panel-head, .undo) {
     margin-inline: 8px;

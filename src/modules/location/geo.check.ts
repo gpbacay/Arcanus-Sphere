@@ -22,6 +22,7 @@ import {
   stillMap,
   wayProgress,
   steady,
+  stepsLine,
   transitWay,
   tripAsk,
   wayNote,
@@ -274,6 +275,10 @@ assert.deepEqual(splitFerries(coast, crossing, "drive"), [
   { mode: "ferry", line: [[2, 0], [3, 0], [4, 0]] },
   { mode: "drive", line: [[4, 0], [5, 0]] },
 ]);
+// The way in full is its steps' lines end to end, the point two share said once; an arrival's line is one point.
+const lined = (...coordinates: [number, number][]): RouteStep => ({ maneuver: { type: "turn" }, distance: 0, geometry: { coordinates } });
+assert.deepEqual(stepsLine([lined([0, 0], [1, 0]), lined([1, 0], [2, 1], [3, 1]), lined([3, 1], [3, 1])]), [[0, 0], [1, 0], [2, 1], [3, 1]]);
+assert.deepEqual(stepsLine([{ maneuver: { type: "turn" }, distance: 0 }]), []);
 assert.deepEqual(splitFerries(coast, crossing.slice(0, 1), "walk"), [{ mode: "walk", line: coast }]); // no ferry: one leg
 
 // Public transport: each walk and ride a leg, the ride in its line's colour and said the way a rider needs it.

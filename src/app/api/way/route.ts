@@ -13,7 +13,7 @@
 // timetables), leaving now; where it has no timetable, the drive, said so. Flights are the browser's own (airports.json).
 // Same gate as the web relay: only Arcanus's own page, via the x-arcanus header.
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
-import { choosePlace, directions, distanceKm, placeLabel, splitFerries, transitWay, VIA_WORD, type Hit, type Itinerary, type RouteStep } from "@/modules/location/geo";
+import { choosePlace, directions, distanceKm, placeLabel, simplify, splitFerries, stepsLine, transitWay, VIA_WORD, type Hit, type Itinerary, type RouteStep } from "@/modules/location/geo";
 
 export const dynamic = "force-dynamic";
 
@@ -102,21 +102,23 @@ async function transit(a: At, b: At, via: string | null) {
 /** OSRM's way from a to b, cut into legs where it takes a ferry, or why there is none. */
 async function road(a: At, b: At, profile: keyof typeof ROUTER) {
   try {
-    // A long way's every bend is megabytes the map can't show anyway: its outline is enough past a few hundred km.
-    const overview = distanceKm(a.lat, a.lon, b.lat, b.lon) > 300 ? "simplified" : "full";
-    const res = await fetch(`https://routing.openstreetmap.de/${ROUTER[profile]}/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=${overview}&geometries=geojson&steps=true`, {
+    const res = await fetch(`https://routing.openstreetmap.de/${ROUTER[profile]}/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false&geometries=geojson&steps=true`, {
       headers: UA,
       signal: AbortSignal.timeout(15_000),
     });
     const body = res.ok || res.status === 400 ? await res.json() : null;
     const path = body?.code === "Ok" ? body.routes?.[0] : null;
-    if (path?.geometry?.coordinates?.length > 1 && Number.isFinite(path.distance) && Number.isFinite(path.duration)) {
-      const steps: RouteStep[] = path.legs?.flatMap((leg: { steps?: RouteStep[] }) => leg.steps ?? []) ?? [];
+    const steps: RouteStep[] = path?.legs?.flatMap((leg: { steps?: RouteStep[] }) => leg.steps ?? []) ?? [];
+    const full = stepsLine(steps);
+    if (full.length > 1 && Number.isFinite(path.distance) && Number.isFinite(path.duration)) {
+      // A long way's every bend is megabytes. Within 3 m it is a tenth of that and still on the road, up close too:
+      // turn-by-turn follows it. The router's own outline was up to 6 km off.
+      const line = distanceKm(a.lat, a.lon, b.lat, b.lon) > 300 ? simplify(full, 3, steps.flatMap((s) => (s.maneuver.location ? [s.maneuver.location] : []))) : full;
       const ferry = steps.some((s) => s.mode === "ferry");
       // By sea with no sea on the way: it's a drive, and said so.
       const mode = profile === "sea" && !ferry ? "driving" : profile;
       const note = profile === "sea" && !ferry ? "There's no sea crossing on this way: it's all by road." : undefined;
-      return { legs: splitFerries(path.geometry.coordinates, steps, DRAWN[profile]), km: path.distance / 1000, minutes: path.duration / 60, steps: directions(steps), ferry, road: true, mode, note };
+      return { legs: splitFerries(line, steps, DRAWN[profile]), km: path.distance / 1000, minutes: path.duration / 60, steps: directions(steps), ferry, road: true, mode, note };
     }
     // The router answered, and there is no way (an ocean between): said so, not guessed.
     if (body?.code) return { road: false, why: `there's no ${profile === "foot" ? "walking" : profile === "cycling" ? "cycling" : profile === "sea" ? "road or ferry" : "road"} route between them` };

@@ -271,6 +271,7 @@ export type RouteStep = {
   distance: number;
   mode?: string;
   rotary_name?: string;
+  geometry?: { coordinates?: [number, number][] };
 };
 /** One instruction and the distance driven (or walked) after it, in km. `at`: where it is given, [lon, lat], and
  *  `turn`: which way it goes, for the map's arrows and its turn-by-turn. A timetable's steps have neither. */
@@ -333,6 +334,10 @@ export function directions(steps: RouteStep[]): Direction[] {
 export type Leg = { mode: string; line: [number, number][]; color?: string };
 type LngLat = [number, number];
 
+/** The router's way in full, from its steps' own lines: its one-line outline of a long way is kilometres off the road. */
+export const stepsLine = (steps: RouteStep[]): LngLat[] =>
+  steps.flatMap((s) => s.geometry?.coordinates ?? []).filter((p, i, all) => !i || String(p) !== String(all[i - 1]));
+
 /** Length of a [lon, lat] line, in km. */
 export const lineKm = (line: LngLat[]) => line.reduce((sum, p, i) => (i ? sum + distanceKm(line[i - 1][1], line[i - 1][0], p[1], p[0]) : 0), 0);
 
@@ -348,8 +353,8 @@ function closestIndex(line: LngLat[], p: LngLat, start: number) {
 
 /**
  * A router's way, cut where it boards and leaves a ferry, so the sea crossings draw as sea. The cuts are the points of
- * the way's line closest to where each ferry step starts and the next step starts (the line is OSRM's overview, which
- * holds those points, or close to them when simplified). `base`: what the rest is (drive, walk, bike).
+ * the way's line closest to where each ferry step starts and the next step starts (the line holds those points:
+ * stepsLine). `base`: what the rest is (drive, walk, bike).
  */
 export function splitFerries(line: LngLat[], steps: RouteStep[], base: string): Leg[] {
   const legs: Leg[] = [];
