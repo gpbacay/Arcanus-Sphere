@@ -1687,6 +1687,9 @@ img.site-icon {
 .art-panel {
   display: contents;
 }
+.art-panel[hidden] {
+  display: none;
+}
 /* A file artifact (.arcanus/artifacts/*.html) runs in a frame that fills the pane, on the pane's own tone. One that sends
    its height (data-fit) gets a pane as tall as it is, up to the window's foot, and scrolls inside past that. */
 .art-frame {
@@ -4140,9 +4143,9 @@ button.md-wiki:hover {
   opacity: 1;
 }
 
-/* —— Workbench. A slim bar on top, three docked sections side by side, a slim status bar at the foot: the chat as the
-   left sidebar, the Artifacts and the open files in the center (the sphere first), the Operating System (files,
-   version control, git graph, agents) on the right. Every page shows in the section it was put in (data-at), and a
+/* —— Workbench. A slim bar on top, three docked sections side by side, a slim status bar at the foot: the Artifacts in
+   the center, with the chat and the open files among their tabs, the Operating System (files, version control, git
+   graph, agents) on the right. Every page shows in the section it was put in (data-at), and a
    side section with no page takes no room. A side page expanded (data-wide) spans its column and the center's; the
    center's page shows on the other side meanwhile, and the page it covers there is hidden, not closed. Docked panes
    are solid: nothing moves behind them, so they need no blur (which costs the models frames). —— */
@@ -4150,6 +4153,7 @@ button.md-wiki:hover {
   --side-w: 232px;
   --top-h: 0px;
   --foot-h: 24px;
+  --strip-h: 40px; /* the Artifacts' strip of tabs: the chat starts under it */
   --left-w: clamp(280px, 24vw, 380px);
   --right-w: clamp(260px, 22vw, 360px);
 }
@@ -4345,7 +4349,7 @@ button.md-wiki:hover {
   grid-column: 2 / 4;
 }
 
-/* The chat as a docked column: header, conversation, composer. In the center its reading width is kept. */
+/* The chat: header, conversation, composer, at a comfortable reading width in the middle of the pane. */
 .panel {
   --chat-w: 100%;
   display: flex;
@@ -4376,61 +4380,61 @@ button.md-wiki:hover {
   max-width: none;
   margin: 0 8px 8px;
 }
-.panel[data-at="center"] > :is(.thread, .composer, .undo) {
+.panel[data-at] > :is(.thread, .composer, .undo) {
   align-self: center;
   width: 100%;
   max-width: 760px;
 }
 
-/* The AR Engine or the map in the center: the chat floats over it, as it did before the workbench. Its header, messages
-   and composer take clicks; the page can be dragged between them. Any other artifact, or the editor, has the chat as a
-   column. */
+/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine
+   and the map it floats while it is open: its header, messages and composer take clicks, and the page can be dragged
+   between them. Behind any other tab it waits, hidden. */
 @media (min-width: 768px) {
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]):not(:has(> .side-pane[data-at="left"])) {
-    --left-w: 0px;
+  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat]))) > .panel[data-at] {
+    display: none;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]):not(:has(> .side-pane[data-at="right"])) {
-    --right-w: 0px;
+  .app-shell:has(> .artifacts-pane[data-at][data-chat]) > .panel {
+    z-index: 1;
+    margin-top: var(--strip-h);
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel {
     --chat-w: min(620px, 100%);
     --msg-shadow: 0 1px 3px rgb(0 0 0 / 0.7); /* the messages have no backing now: this keeps the words readable over the scene */
     --msg-trace-w: 100%;
     --code-bg: var(--surface-container);
-    grid-column: 2;
-    grid-row: 2;
     z-index: 20;
     align-items: center;
-    margin: 48px 0 8px; /* below the Artifacts' tab strip */
+    margin: calc(var(--strip-h) + 8px) 0 8px;
     border: 0;
     background: none;
     pointer-events: none;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > * {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > * {
     pointer-events: auto;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .thread {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .thread {
     pointer-events: none; /* its messages scroll it */
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) .thread > * {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel .thread > * {
     pointer-events: auto;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.thread, .composer) {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > :is(.thread, .composer) {
     width: 100%;
     max-width: var(--chat-w);
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.panel-head, .undo) {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > :is(.panel-head, .undo) {
     width: calc(100% - 16px);
     max-width: calc(var(--chat-w) - 16px);
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .panel-head {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
     min-height: 48px; /* as tall as the composer under it */
     border: 1px solid var(--outline-variant);
     border-radius: var(--shape-lg);
     background: var(--surface-container);
   }
-  /* The map is bright and busy, and you pan it: there the chat keeps to its own side, narrower, its words on cards. */
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-map]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
+  /* The map is bright and busy, and you pan it: there the chat is narrower, its words on cards. In the middle, as over
+     the sphere, unless the window is too narrow for the map's search and directions beside it (below). */
+  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel {
     --chat-w: min(380px, 45%);
     --msg-shadow: none;
     --msg-backing: color-mix(in srgb, var(--surface-container-low) 90%, transparent);
@@ -4438,12 +4442,14 @@ button.md-wiki:hover {
     --msg-pad: 10px 14px;
     --msg-trace-pad: 4px 12px;
     --msg-actions-pad: 0 8px;
+  }
+}
+/* Too narrow for the chat in the middle of the map: it keeps to the left. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel {
     align-items: flex-start;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-map]) > .panel[data-at="right"]:not([data-wide]) {
-    align-items: flex-end;
-  }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-map]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.panel-head, .undo) {
+  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > :is(.panel-head, .undo) {
     margin-inline: 8px;
   }
 }
@@ -5004,6 +5010,9 @@ button.md-wiki:hover {
   .menu-item,
   .commands button {
     min-height: 48px;
+  }
+  :root {
+    --strip-h: 48px;
   }
   .art-head,
   .dock-head,

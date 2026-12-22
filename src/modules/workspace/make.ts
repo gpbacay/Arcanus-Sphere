@@ -1,16 +1,18 @@
 "use client";
 
-// Arcanus making, renaming and deleting files and folders when a message asks ("create a folder named Hello World",
-// "rename it to Projects", "write a python script that …"): in its root folder, .arcanus (the Graph Engine maps it),
+// Arcanus opening, making, renaming and deleting files and folders when a message asks ("open my downloads", "create a
+// folder named Hello World", "rename it to Projects", "write a python script that …"): in its root folder, .arcanus (the Graph Engine maps it),
 // unless a place is named; asking before it deletes, or first writes to a folder elsewhere on this computer; and always
 // saying where it is. Done here, not by the language model, which only writes the code.
 import { awaitReply, codeBlock, codeName, forgetMade, lastMade, noteMade, PC, type MakeCommand } from "./command";
+import { go } from "@/modules/web";
 import { expand, GUARDRAILS, HOME, list, makeFolder, onDisk, ready, remove, rename, SOURCE, workspace, write } from "./fs";
 import { closeTab, openDir, openFile } from "./ide";
 import { fileSystem } from "./notes";
-import { connectSource, knownFolders, source } from "./source";
+import { connectSource, knownFolders, source, sourceFiles } from "./source";
 
 export type Made = { label: string; reply: string; results?: string[] };
+type What = "folder" | "file" | "";
 type Want = { folder: boolean; name: string; content: string };
 
 /** A change asked about and not yet made: `to` is the new path, or "" to delete. */
@@ -36,6 +38,7 @@ function located(path: string, brief = false) {
     const at = path.slice(PC.length + 1);
     return at.startsWith("root/") ? at.slice(4) : at.replace(/\//g, "\\");
   }
+  if (path === SOURCE || path.startsWith(`${SOURCE}/`)) return `source${path.slice(SOURCE.length)}, my own source code`;
   const { kind, name } = workspace.state;
   if (brief) return `${kind === "folder" ? name : "Arcanus home"}/${path}`;
   return kind === "folder" ? `${name}/${path}, in the folder you opened` : `Arcanus home/${path}, in my own files in this browser`;
@@ -129,16 +132,25 @@ const kept = (path: string) => !path || [HOME, SOURCE, GUARDRAILS, PC].includes(
  * The files or folders a name means: the one just made for "", one in the place said, else any in my root folder or at
  * the top of my files (where I made them before). More than one is asked about, never picked.
  */
-async function find(name: string, what: "folder" | "file" | "", place: string): Promise<string[]> {
-  const fits = (kind: "file" | "directory") => !what || (what === "file") === (kind === "file");
+const fitting = (what: What) => (kind: "file" | "directory") => !what || (what === "file") === (kind === "file");
+/** Whether a path is called `name`: by its last part ("the notes file" may be notes.txt), or its last few ("app/page.tsx"). */
+function naming(name: string, what: What) {
+  const want = name.toLowerCase().replace(/\\/g, "/");
+  return (path: string, kind: "file" | "directory") =>
+    fitting(what)(kind) &&
+    (want.includes("/")
+      ? `/${path.toLowerCase()}`.endsWith(`/${want}`)
+      : [nameOf(path), kind === "file" ? nameOf(path).replace(/\.[^.]+$/, "") : ""].some((n) => n.toLowerCase() === want));
+}
+async function find(name: string, what: What, place: string): Promise<string[]> {
+  const fits = fitting(what);
   if (!name) {
     const made = lastMade();
     const there = made ? await entryAt(made) : undefined;
     return there && fits(there.kind) ? [made] : [];
   }
   const want = name.toLowerCase();
-  // "the notes file" may be notes.txt.
-  const named = (path: string, kind: "file" | "directory") => fits(kind) && [nameOf(path), kind === "file" ? nameOf(path).replace(/\.[^.]+$/, "") : ""].some((n) => n.toLowerCase() === want);
+  const named = naming(name, what);
   const search = async (paths: string[], kind: "file" | "directory") => paths.filter((p) => named(p, kind));
   if (place) {
     const to = await folderFor(place);
@@ -151,6 +163,66 @@ async function find(name: string, what: "folder" | "file" | "", place: string): 
   const found = [...(await search(dirs, "directory")), ...(await search(files, "file")), ...loose];
   const exact = found.filter((p) => nameOf(p).toLowerCase() === want);
   return exact.length ? exact : found;
+}
+
+/** Where else something you ask to open may be, my own files not having it: this computer's own folders, then my source. */
+async function elsewhere(name: string, what: What): Promise<string[]> {
+  if (!source.state.available) await connectSource();
+  if (!source.state.available) return [];
+  const named = naming(name, what);
+  // ponytail: what is right in Desktop, Documents, Downloads …, not in folders of theirs: name the folder for those.
+  const folders = [...new Set(Object.values(await knownFolders()))].map((at) => join(PC, at));
+  const near = await Promise.all(folders.map(async (dir) => (await list(dir).catch(() => [])).map((e) => ({ path: join(dir, e.name), kind: e.kind }))));
+  const files = await sourceFiles().catch(() => []);
+  const dirs = new Set(files.flatMap((f) => f.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
+  const all = [...near.flat(), ...[...dirs].map((d) => ({ path: `${SOURCE}/${d}`, kind: "directory" as const })), ...files.map((f) => ({ path: `${SOURCE}/${f}`, kind: "file" as const }))];
+  return [...new Set(all.filter((e) => named(e.path, e.kind)).map((e) => e.path))];
+}
+
+/** What `name` in `place` means, for opening: nothing is changed, so it looks further than `find` does. */
+async function seek(name: string, what: What, place: string): Promise<string[] | "unreachable"> {
+  if (!place) {
+    const mine = await find(name, what, "");
+    return mine.length || !name ? mine : elsewhere(name, what);
+  }
+  const to = await folderFor(place);
+  if (typeof to === "string") return to === "which" ? seek(name, what, "") : to;
+  // "the Projects folder" may be one of yours outside my own files.
+  const bases = !to.base || (await entryAt(to.base)) ? [to.base] : await seek(nameOf(to.base), "folder", "");
+  if (typeof bases === "string") return bases;
+  const named = naming(name, what);
+  return (await Promise.all(bases.map(async (dir) => (await list(dir).catch(() => [])).filter((e) => named(e.name, e.kind)).map((e) => join(dir, e.name))))).flat();
+}
+
+/** What my browser shows and my editor can't: the file on this computer's disk opens there. */
+const SEEN = /\.(?:pdf|png|jpe?g|gif|webp|avif|svg|ico|mp[34]|webm|wav|ogg)$/i;
+
+/** Open a file or folder: a name, a name in a place, or the place itself. More than one is asked about, never picked. */
+export async function openNamed({ name, what, place }: { name: string; what: What; place: string }): Promise<Made> {
+  const thing = what || "file or folder";
+  let path: string;
+  if (!name && place) {
+    const to = await folderFor(place);
+    if (to === "which" && !source.state.available) await connectSource();
+    if (to === "unreachable" || (to === "which" && !source.state.available)) return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the Operating System.` };
+    path = to === "which" ? PC : to.base;
+  } else {
+    const found = await seek(name, what, place);
+    if (found === "unreachable") return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the Operating System.` };
+    if (!found.length) return { label: "Didn't find it", reply: name ? `I don't see a ${thing} called ${name}${place ? ` in ${place}` : ""}. Say which folder it is in, or its whole path.` : `Which ${thing}? Say open, then its name.` };
+    if (found.length > 1) return { label: "Asked which", results: found.slice(0, 6), reply: `There are ${found.length} called ${name}: ${found.slice(0, 4).map((p) => located(p, true)).join("; ")}${found.length > 4 ? ", and more" : ""}. Say which folder it is in.` };
+    path = found[0];
+  }
+  const entry = path && path !== PC ? await entryAt(path) : undefined;
+  if (path && path !== PC && !entry) return { label: "Not there", reply: `There is nothing at ${located(path)}.` };
+  if (entry?.kind !== "file") {
+    openDir(path);
+    return { label: "Opened a folder", results: [path || "/"], reply: `Opened ${path === PC ? "This PC" : path ? located(path) : `${workspace.state.name}, the folder you opened`}.` };
+  }
+  const disk = SEEN.test(path) ? onDisk(path) : null;
+  if (disk) await go(`${disk.pc ? "disk" : "file"}:${disk.at}`, { tab: "agent" });
+  else await openFile(path);
+  return { label: "Opened a file", results: [path], reply: `Opened ${located(path)}.` };
 }
 
 async function apply({ path, to }: Change): Promise<Made> {
@@ -212,6 +284,9 @@ export async function makeAction(command: MakeCommand, guard: () => void = () =>
   switch (command.kind) {
     case "where":
       return whereIs(command.open);
+    case "open":
+      guard();
+      return openNamed(command);
     case "answer":
       if (!asked && !wanted) return null;
       if (!command.yes) return { label: "Left it", reply: asked && "path" in asked ? `Okay, I left ${nameOf(asked.path)} as it is.` : "Okay, I didn't make it." };

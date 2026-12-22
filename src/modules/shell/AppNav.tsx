@@ -5,7 +5,7 @@ import { useRef, useState, type ButtonHTMLAttributes, type MouseEvent } from "re
 import { account } from "@/modules/account";
 import { Conversations, startNew } from "@/modules/chat";
 import { mind } from "@/modules/mind";
-import { openPane, pane, sectionOf, togglePane, type Page } from "@/shared/pane";
+import { chatShown, openPane, pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
 import { InstallButton } from "./Install";
@@ -58,7 +58,7 @@ export function AppNav() {
   const [rail, setRail] = useState(startsAsRail);
   const side = useRef<HTMLElement>(null);
   // Which pages are open, in whatever section: one string, so the selector returns a primitive.
-  const shown = useStore(pane, (s) => PAGES.map((p) => p.page).filter((p) => sectionOf(s, p)).join(" "));
+  const shown = useStore(pane, (s) => PAGES.map((p) => p.page).filter((p) => (p === "chat" ? chatShown(s) : sectionOf(s, p))).join(" "));
   const front = useStore(pane, (s) => s.front);
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active"));
   const name = useStore(account, (s) => s.user?.name || s.user?.username || "");

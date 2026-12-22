@@ -11,7 +11,7 @@
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, place }
-    arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
+    arcanus.on("cover", (c) => …)  c: { left, right, bottom, middle }: the px of this page the chat floating over it covers
     arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, km, minutes, note, label } or
                                    null. The pin or the way shown, whether this page or the chat asked for it:
                                    kind "road": a routed way (car, foot, bike, sea, public transport or air), its
@@ -40,6 +40,7 @@
     --cover-left: 0px;
     --cover-right: 0px;
     --cover-bottom: 0px;
+    --cover-middle: 0px;
     --foot: 0px; /* what the bottom controls keep clear of: the chat, a sheet or the trip bar */
   }
   * {
@@ -425,6 +426,16 @@
     display: none !important;
   }
 
+  /* The chat standing in the middle (a wide window): the search, the directions and turn-by-turn keep to its left. */
+  body.beside .dock,
+  body.beside .guide,
+  body.beside .trip {
+    width: min(360px, calc((100% - var(--cover-middle)) / 2 - 16px));
+  }
+  body.beside .chip {
+    max-width: calc((100vw - var(--cover-middle)) / 2 - 16px);
+  }
+
   /* —— The controls in the map's corners. MapLibre's stylesheet arrives after this one, so these name the body to win. —— */
   body .maplibregl-ctrl-bottom-right {
     right: var(--cover-right);
@@ -450,6 +461,13 @@
   body .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
     filter: invert(0.9);
   }
+  /* A narrow map with its sheet up hasn't the height for the whole column: a pinch or the wheel zooms. */
+  body.compact:has(#card:not([hidden])) :is(.maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out) {
+    display: none;
+  }
+  body.compact:has(#card:not([hidden])) .maplibregl-ctrl-compass {
+    border-top: 0;
+  }
   body .maplibregl-ctrl-attrib.maplibregl-compact-show {
     background: var(--surface-container-high);
     color: var(--on-surface-variant);
@@ -463,7 +481,6 @@
     gap: 8px;
   }
   .fab,
-  .pill,
   .chip {
     background: var(--surface-container-high);
     box-shadow: var(--elevation-2);
@@ -477,21 +494,13 @@
     border-radius: var(--shape-full);
     font: var(--label-large);
   }
-  .fab[aria-pressed="true"] {
+  .fab[aria-pressed="true"],
+  .fab[aria-expanded="true"] {
     background: var(--secondary-container);
     color: var(--on-secondary-container);
   }
   .fab[aria-busy="true"] svg {
     animation: pulse 1.2s ease-in-out infinite;
-  }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 0 16px;
-    border-radius: var(--shape-full);
-    font: var(--label-large);
   }
   .chip {
     max-width: min(320px, calc(100vw - var(--cover-left) - var(--cover-right) - 80px));
@@ -518,12 +527,11 @@
   /* The pointer on a button over the map: the state layer goes into its fill, never into nothing. MapLibre's own hover (a
      5% black that replaces the fill) arrives after this sheet, so these name more than it does. */
   body .tools button.fab:is(:hover, :active),
-  body button.pill:is(:hover, :active),
   body .trip button.recenter:is(:hover, :active),
   body .maplibregl-ctrl-group button:not(:disabled):is(:hover, :active) {
     background: color-mix(in srgb, var(--on-surface) var(--state-hover), var(--surface-container-high));
   }
-  body .tools button.fab[aria-pressed="true"]:is(:hover, :active),
+  body .tools button.fab:is([aria-pressed="true"], [aria-expanded="true"]):is(:hover, :active),
   body p.chip button.chip-act:is(:hover, :active) {
     background: color-mix(in srgb, var(--on-secondary-container) var(--state-hover), var(--secondary-container));
   }
@@ -632,7 +640,6 @@
     }
     .btn,
     .field,
-    .pill,
     .chip-act,
     .menu-item {
       min-height: 44px;
@@ -666,10 +673,10 @@
 <div class="trip" id="trip" hidden></div>
 
 <div class="maplibregl-ctrl tools" id="tools" hidden>
+  <button type="button" class="fab" id="layers" popovertarget="layers-menu" data-icon="layers" aria-label="Map layers" title="Map layers"></button>
   <button type="button" class="fab" id="tilt" aria-pressed="false" aria-label="3D view" title="3D view">3D</button>
   <button type="button" class="fab" id="locate" data-icon="locate-fixed"></button>
 </div>
-<button type="button" class="maplibregl-ctrl pill" id="layers" popovertarget="layers-menu" data-icon="layers" data-text="Layers" hidden></button>
 <p class="maplibregl-ctrl chip" id="state" role="status" hidden><span id="note"></span><button type="button" class="chip-act" id="here" hidden></button><button type="button" class="chip-act" id="forget" aria-label="Remove your pinned location" title="Remove your pinned location" hidden>Remove</button></p>
 <div class="menu" id="layers-menu" popover role="menu" aria-label="Map layers"></div>
 
@@ -703,7 +710,7 @@
   const icon = (name, size = 18, cls = "") =>
     `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
   const $ = (id) => document.getElementById(id);
-  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon) + (el.dataset.text || "");
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
   // Every name here comes from OpenStreetMap or a timetable: never written into the page unescaped.
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
@@ -789,7 +796,7 @@
   let markers = [];
   let way = null; // the pin or the way Arcanus holds, shown once the map is ready
   let g = { fix: null, status: "off" }; // the last position Arcanus sent
-  let cover = { left: 0, right: 0, bottom: 0 }; // what the floating chat covers
+  let cover = { left: 0, right: 0, bottom: 0, middle: 0 }; // what the floating chat covers
   let view = "map";
   let follow = true; // keep the dot centred until you pan away
   let locating = false;
@@ -861,7 +868,6 @@
         <div class="row">
           <button type="button" class="field" data-act="pick" title="Choose the start on the map"><span class="sr">Starting point: </span><span class="grow">${esc(from ? cap(from.name) : g.fix?.manual ? "Your pinned location" : "Your location")}</span>${icon("map-pinned", 16)}</button>
           ${from ? `<button type="button" class="icon-btn" data-act="mine" aria-label="Start from your location" title="Start from your location">${icon("locate-fixed")}</button>` : ""}
-          <button type="button" class="icon-btn" data-act="remove" aria-label="Close directions" title="Close directions">${icon("x")}</button>
         </div>
         <span class="link" aria-hidden="true"></span>
         ${icon("map-pin", 18, "to")}
@@ -942,7 +948,7 @@
   /** Your pinned spot, deleted: whatever was being found from it is dropped with it. */
   function forgetHere() {
     reset();
-    $("here").focus(); // this button goes; the one beside it stays, to pin again
+    $("locate").focus(); // this line goes; the locate button brings it back, to pin again
     arcanus.call("map.forget").then(render, (err) => {
       problem = err.message;
       render();
@@ -998,10 +1004,12 @@
   function inset() {
     const compact = document.body.classList.contains("compact");
     const card = !nav && !$("card").hidden;
+    // A chat in the middle: what you're looking at goes right of it, the card being on its left.
+    const past = cover.middle ? (innerWidth + cover.middle) / 2 : 0;
     return {
       top: 32 + (nav ? $("guide").offsetHeight : compact ? 56 : 0),
       bottom: 32 + cover.bottom + (nav ? $("trip").offsetHeight : compact && card ? $("card").offsetHeight : 0),
-      left: 32 + cover.left + (!compact && card ? $("dock").offsetWidth : 0),
+      left: 32 + (past || cover.left + (!compact && card ? $("dock").offsetWidth : 0)),
       right: 56 + cover.right,
     };
   }
@@ -1088,6 +1096,22 @@
   });
 
   /** The line at the foot: offline, what is wrong with the position, or where you are. */
+  // Where you are is said when you ask (the locate button, which also holds your pin's Move and Remove), not kept over
+  // the map: the line goes by itself, or as soon as you use the map.
+  let telling = 0; // the timer that puts it away; 0 while it isn't up
+  function tell() {
+    clearTimeout(telling);
+    // Not while you're on it.
+    telling = setTimeout(() => ($("state").matches(":hover, :focus-within") ? tell() : hush()), 6000);
+    drawState();
+  }
+  function hush() {
+    if (!telling) return;
+    clearTimeout(telling);
+    telling = 0;
+    drawState();
+  }
+
   function drawState() {
     const { fix, status: gps, error, prompting, place } = g;
     const note = !navigator.onLine
@@ -1105,7 +1129,7 @@
                 : fix && place
                   ? cap(place)
                   : "";
-    $("state").hidden = !note || !!nav;
+    $("state").hidden = !telling || !note || !!nav;
     $("note").textContent = note;
     $("here").hidden = !canPin();
     $("here").textContent = fix?.manual ? "Move" : "Set my location";
@@ -1123,7 +1147,8 @@
   /** Keep the controls clear of the floating chat; on a narrow map the card is a sheet at the foot. */
   function layout() {
     const root = document.documentElement.style;
-    for (const side of ["left", "right", "bottom"]) root.setProperty(`--cover-${side}`, `${cover[side]}px`);
+    for (const side of ["left", "right", "bottom", "middle"]) root.setProperty(`--cover-${side}`, `${cover[side] || 0}px`);
+    document.body.classList.toggle("beside", cover.middle > 0);
     const compact = innerWidth - cover.left - cover.right < 640;
     const was = document.body.classList.contains("compact");
     document.body.classList.toggle("compact", compact);
@@ -1247,10 +1272,10 @@
     if (!nav && !g.fix && unshared()) pickHere();
     place(g.fix, true);
     locating = true;
-    drawState();
+    tell();
     const fresh = await arcanus.call("location.recalibrate").catch(() => null);
     locating = false;
-    drawState();
+    tell();
     if (fresh && follow) place(fresh, true);
   });
 
@@ -1259,15 +1284,15 @@
       (v) => `<button type="button" class="menu-item" role="menuitemradio" aria-checked="${view === v.id}" data-view="${v.id}">${icon(v.icon, 16)}<span>${v.label}</span>${icon("check", 16, "check")}</button>`,
     ).join("");
   }
-  $("here").addEventListener("click", pickHere);
-  $("forget").addEventListener("click", forgetHere);
+  $("here").addEventListener("click", () => (hush(), pickHere()));
+  $("forget").addEventListener("click", () => (forgetHere(), hush()));
   $("layers-menu").addEventListener("toggle", (e) => {
     $("layers").setAttribute("aria-expanded", String(e.newState === "open"));
     if (e.newState !== "open") return;
     const at = $("layers").getBoundingClientRect();
     const menu = e.currentTarget;
-    menu.style.left = `${Math.max(4, at.left)}px`;
-    menu.style.top = `${Math.max(4, at.top - 4 - menu.offsetHeight)}px`;
+    menu.style.left = `${Math.max(4, at.left - 8 - menu.offsetWidth)}px`;
+    menu.style.top = `${Math.max(4, Math.min(at.top, innerHeight - 4 - menu.offsetHeight))}px`;
   });
   $("layers-menu").addEventListener("click", (e) => {
     const item = e.target.closest("[data-view]");
@@ -1282,6 +1307,7 @@
 
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    hush();
     if (nav) return exitNav();
     if (picking) {
       picking = "";
@@ -1290,7 +1316,7 @@
     if (way || pending || problem) clear();
   });
   addEventListener("online", drawState);
-  addEventListener("offline", drawState);
+  addEventListener("offline", tell); // said once as the connection drops
   addEventListener("resize", layout);
 
   // —— From Arcanus ——————————————————————————————————————————————————————————————————————————————————————
@@ -1354,13 +1380,13 @@
     const control = (el) => ({ onAdd: () => ((el.hidden = false), el), onRemove() {} });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
     map.addControl(control($("tools")), "bottom-right");
-    map.addControl(control($("layers")), "bottom-left");
     map.addControl(control($("state")), "bottom-left");
     drawState();
 
     // Panning or turning the map yourself stops it following; Re-center or the locate button starts it again.
     const unfollow = (e) => {
       if (!e.originalEvent) return;
+      hush();
       follow = false;
       if (nav?.following) {
         nav.following = false;
@@ -1376,6 +1402,7 @@
     let press = 0;
     map.on("click", (e) => {
       clearTimeout(press);
+      hush();
       if (e.originalEvent.detail > 1 || nav) return;
       press = setTimeout(() => {
         const { lat, lng } = e.lngLat.wrap();

@@ -159,6 +159,39 @@ for (const said of [
 madeMovedOn();
 assert.equal(makeCommand("delete it"), null); // the talk moved on: "it" is no longer what I made
 
+// Opening what is there: a folder or file by name, with its place, or the place itself.
+const opens = (name: string, what = "", place = "") => ({ kind: "open", name, what, place });
+for (const [said, want] of [
+  ["open my downloads folder", opens("", "", "my downloads folder")],
+  ["Can you open the downloads folder please?", opens("", "", "the downloads folder")],
+  ["open downloads", opens("", "", "downloads")],
+  ["show me the files in my documents", opens("", "", "my documents")],
+  ["go to my desktop", opens("", "", "my desktop")],
+  ["open my computer", opens("", "", "computer")],
+  ["open the D drive", opens("", "", "D:")],
+  ["open your files", opens("", "", "my files")],
+  ["open the file system", opens("", "", "my files")],
+  ["open C:\\Projects\\web", opens("", "", "C:\\Projects\\web")],
+  ["open C:\\Users\\me\\notes.txt", opens("", "", "C:\\Users\\me\\notes.txt")],
+  ["open the memory folder", opens("memory", "folder")],
+  ["open the folder called Letters to Mom", opens("Letters to Mom", "folder")],
+  ["open folder Projects", opens("Projects", "folder")],
+  ["show me the Lendbook folder on my desktop", opens("Lendbook", "folder", "my desktop")],
+  ["open the Lendbook folder on my computer", opens("Lendbook", "folder")],
+  ["open the notes file", opens("notes", "file")],
+  ["open resume.pdf", opens("resume.pdf", "file")],
+  ["open my cover letter.docx in my documents", opens("cover letter.docx", "file", "my documents")],
+  ["open page.tsx in the app folder", opens("page.tsx", "file", "the app folder")],
+  ["open budget in the finance folder", opens("budget", "", "the finance folder")],
+  ["open a folder", opens("", "folder")],
+] as const) assert.deepEqual(makeCommand(said), want, said);
+for (const said of [
+  "open notepad", "open youtube", "open example.com", "open github.com/vercel/next.js", "open file explorer", "open files", "open the world map",
+  "open page.tsx", "open your source code", "open spotify on my computer", "open photoshop on my desktop", "open music", "show me pictures of cats",
+  "show me how to open a file", "show me the folder structure", "open the file and type hello", "open the photos app", "go to youtube and search asmr",
+  "open bun.sh", "go home", "open the terms and conditions page", "open the search engine", "show me Lagos on the map", "open source",
+]) assert.equal(makeCommand(said), null, said);
+
 assert.deepEqual(codeBlock("Here:\n```python\nprint('hi')\n```\nDone."), { lang: "python", code: "print('hi')\n", cut: false });
 assert.deepEqual(codeBlock("```js\nlet a = 1"), { lang: "js", code: "let a = 1\n", cut: true });
 assert.equal(codeBlock("No code here."), null);

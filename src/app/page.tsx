@@ -104,8 +104,8 @@ function Home() {
     };
   }, [on, hydrated]);
 
-  // The workbench: a slim bar on top, the chat as the left sidebar, the Artifacts and the open files in the center (the
-  // sphere first), the Operating System (files, version control, git graph, agents) on the right, a status bar below.
+  // The workbench: the sidebar, the Artifacts in the center with the chat and the open files among their tabs (the chat
+  // floats over the sphere and the map), the Operating System (files, version control, git graph, agents) on the right, a status bar below.
   return (
     <main className="app-shell">
       <Body />

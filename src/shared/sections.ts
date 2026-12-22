@@ -1,29 +1,45 @@
 // Where each page sits. Pure, so sections are checked from Node (sections.check.ts) without the React store.
-export type Page = "chat" | "artifacts" | "os";
+/** A page that sits in a section. The chat doesn't: it is a tab of the Artifacts (CHAT), or floats over one of them. */
+export type Docked = "artifacts" | "os";
+export type Page = "chat" | Docked;
 export type Section = "left" | "center" | "right";
 export type Side = "left" | "right";
 export const SECTIONS: Section[] = ["left", "center", "right"];
 
-export type Layout = Record<Section, Page | null>;
+export type Layout = Record<Section, Docked | null>;
 /** The part of the window the layout functions read and write. */
-export type View = Layout & { expanded: Side | null; artifact: string; artifactBack: string; front: Page | null };
+export type View = Layout & { /** the chat is open over the artifacts it floats on, and on a phone */ chat: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null };
 
-// The workbench: the chat is the left sidebar, the artifacts and open files the center, the Operating System the right.
-const HOME: Record<Page, Section> = { chat: "left", artifacts: "center", os: "right" };
+// The workbench: the chat, the artifacts and the open files are the center's tabs, the Operating System is on the right.
+const HOME: Record<Docked, Section> = { artifacts: "center", os: "right" };
 
-/** The section a page is in, or null when it is closed. */
-export const sectionOf = (s: Layout, page: Page) => SECTIONS.find((k) => s[k] === page) ?? null;
+/** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
+export const AR_ENGINE = "sphere.html";
+/** The chat's own tab in the Artifacts' strip. */
+export const CHAT = "chat";
+/** The artifacts an open chat floats over: the AR Engine ("" is the tab shown at the start, the same one) and the map. */
+export const chatFloats = (artifact: string) => ["", AR_ENGINE, "world-map.html"].includes(artifact);
+
+/** The section a page is in, or null when it is closed. The chat's is the Artifacts'. */
+export function sectionOf(s: View, page: Page): Section | null {
+  if (page === "chat") return s.chat || s.artifact === CHAT ? (sectionOf(s, "artifacts") ?? "center") : null;
+  return SECTIONS.find((k) => s[k] === page) ?? null;
+}
 
 /** Where a page is drawn: its section, or the other side when it is the center's and a side is expanded over it.
  *  Null when it is closed, or waiting behind the center's page. */
 export function shownAt(s: View, page: Page): Section | null {
   const home = sectionOf(s, page);
+  if (page === "chat") return home && (shownAt(s, "artifacts") ?? "center");
   if (!home || !s.expanded) return home;
   const other: Side = s.expanded === "left" ? "right" : "left";
   if (home === "center") return other;
   if (home === other) return s.center ? null : other;
   return home;
 }
+
+/** A wide window shows the chat: its tab is the one in use, or it is open over the artifact that is. */
+export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || (s.chat && chatFloats(s.artifact)));
 
 /** The Operating System is drawing the editor itself: that section is expanded, or the Operating System sits in the center. */
 export const osDrawsEditor = (s: View) => (s.expanded !== null && s[s.expanded] === "os") || shownAt(s, "os") === "center";
@@ -35,16 +51,16 @@ export const editorInArtifacts = (s: View) => !osDrawsEditor(s) && (shownAt(s, "
  *  otherwise at the foot of the Artifacts, on the Editor tab only. */
 export const dockInArtifacts = (s: View) => !osDrawsEditor(s);
 
-const openPage =(s: Layout) => SECTIONS.map((k) => s[k]).find((p): p is Page => !!p) ?? null;
+const openPage = (s: Layout & { chat: boolean }): Page | null => (s.chat ? CHAT : (SECTIONS.map((k) => s[k]).find((p) => !!p) ?? null));
 
-function finish(s: View, next: Layout, page?: Page): View {
+function finish(s: View, next: Layout, page?: Docked): View {
   const merged = { ...s, ...next };
   const expanded = merged.expanded && next[merged.expanded] && (!page || shownAt(merged, page)) ? merged.expanded : null;
   return { ...merged, expanded, ...(page ? { front: page } : {}) };
 }
 
 /** Show a page in its home section, in place of what was there, and bring it to the front. */
-export function placed(s: View, page: Page): View {
+export function placed(s: View, page: Docked): View {
   if (sectionOf(s, page)) return { ...s, expanded: shownAt(s, page) ? s.expanded : null, front: page };
   const next: Layout = { left: s.left, center: s.center, right: s.right };
   next[HOME[page]] = page;
@@ -52,25 +68,43 @@ export function placed(s: View, page: Page): View {
 }
 
 /** Close a page. The front page, once closed, is the next one that is still open. */
-export function closed(s: View, page: Page): View {
+export function closed(s: View, page: Docked): View {
   const from = sectionOf(s, page);
   if (!from) return s;
   const next: Layout = { ...{ left: s.left, center: s.center, right: s.right }, [from]: null };
   const laid = finish(s, next);
-  return s.front === page ? { ...laid, front: openPage(next) } : laid;
+  return s.front === page ? { ...laid, front: openPage(laid) } : laid;
+}
+
+/** The artifact shown when the chat's tab isn't: the last one before it. A phone has no use for that tab. */
+export const offChat = (s: View): View => (s.artifact === CHAT ? { ...s, artifact: s.artifactBack } : s);
+
+/** Show the chat: over the artifact in use when it floats there, otherwise in its tab. On a phone it is a page of its own. */
+export function chatOpened(s: View, narrow: boolean): View {
+  if (narrow) return { ...offChat(s), chat: true, front: CHAT };
+  const over = !!shownAt(s, "artifacts") && chatFloats(s.artifact);
+  return { ...placed(s, "artifacts"), ...(over ? { chat: true } : picked(s, CHAT)), front: CHAT };
+}
+
+/** Put the chat away: from its tab, back to the artifact before it. */
+export function chatClosed(s: View, narrow: boolean): View {
+  if (!narrow && s.artifact === CHAT) return offChat(s);
+  const next = { ...s, chat: false };
+  return s.front === CHAT ? { ...next, front: openPage(next) } : next;
 }
 
 /** Open a page, or on a phone bring an open one to the front. A second press there closes it. */
 export function toggled(s: View, page: Page, narrow: boolean): View {
+  if (page === CHAT) return (narrow ? s.front === CHAT : chatShown(s)) ? chatClosed(s, narrow) : chatOpened(s, narrow);
   if (!sectionOf(s, page)) return placed(s, page);
   if (narrow && s.front !== page) return { ...s, front: page };
   return closed(s, page);
 }
 
 /** Move a page. The page in the destination takes its place, so nothing is closed. */
-export function shifted(s: View, page: Page, to: Section): View {
+export function shifted(s: View, page: Docked, to: Section): View {
   const next: Layout = { left: s.left, center: s.center, right: s.right };
-  const from = sectionOf(next, page);
+  const from = sectionOf(s, page);
   if (!from || from === to) return s;
   next[from] = next[to];
   next[to] = page;
@@ -79,26 +113,19 @@ export function shifted(s: View, page: Page, to: Section): View {
 
 /** Every page but the chat put away. */
 export function onlyChat(s: View): View {
-  const next: Layout = {
-    left: s.left === "chat" ? "chat" : null,
-    center: s.center === "chat" ? "chat" : null,
-    right: s.right === "chat" ? "chat" : null,
-  };
-  return { ...s, ...next, expanded: null, front: openPage(next) };
+  return { ...offChat(s), left: null, center: null, right: null, chat: true, expanded: null, front: CHAT };
 }
 
-/** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
-export const AR_ENGINE = "sphere.html";
-
-/** The artifact read with a message: the HTML one on screen. Never the AR Engine, which is Arcanus's own body and on
+/** The artifact read with a message: the HTML one on screen, or behind the chat's tab the one you came from. Never the AR Engine, which is Arcanus's own body and on
  *  screen by default: nobody attached it, and a small model copied its source into unrelated replies. @ attaches it. */
 export function runningArtifact(s: View): string {
-  const id = shownAt(s, "artifacts") ? s.artifact : "";
+  const id = shownAt(s, "artifacts") ? offChat(s).artifact : "";
   return /\.html?$/i.test(id) && id !== AR_ENGINE ? id : "";
 }
 
-/** The editor doesn't replace the artifact tab the user was on. */
+/** The editor and the chat don't replace the artifact tab the user was on. */
 export function picked(s: { artifact: string; artifactBack: string }, id: string) {
-  const artifactBack = id !== "editor" ? id : s.artifactBack || (s.artifact && s.artifact !== "editor" ? s.artifact : s.artifactBack);
+  const passing = (tab: string) => tab === "editor" || tab === CHAT;
+  const artifactBack = !passing(id) ? id : s.artifactBack || (passing(s.artifact) ? "" : s.artifact);
   return { artifact: id, artifactBack };
 }

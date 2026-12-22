@@ -144,7 +144,7 @@ export function redirect(line: string): { command: string; to?: string; append?:
 
 // ------------------------------------------------------------------ making files and folders
 
-/** What a message asks Arcanus to make, or asks about what it made. `place` "" is none said: it goes in my own files. */
+/** What a message asks Arcanus to make or open, or asks about what it made. `place` "" is none said: it goes in my own files. */
 export type MakeCommand =
   | { kind: "folder"; name: string; place: string }
   | { kind: "file"; name: string; place: string; content: string }
@@ -156,6 +156,8 @@ export type MakeCommand =
   | { kind: "rename"; name: string; what: What; place: string; to: string }
   /** "Where is it?", or with `open`, "open it". */
   | { kind: "where"; open: boolean }
+  /** Open what is there: `name` in `place`, or with no name the place itself ("my downloads", "C:\\Projects"). */
+  | { kind: "open"; name: string; what: What; place: string }
   /** The folder, after "Which folder?". */
   | { kind: "place"; place: string }
   /** Yes or no to "Shall I create …?". */
@@ -255,6 +257,54 @@ function change(text: string): MakeCommand | null {
   return s && { kind: "rename", ...s, to: unquoted((renamed ? renamed[2] : called![3]) ?? "") };
 }
 
+const OPEN_THIS = /^(open(?:\s+up)?|show(?:\s+me)?|go\s+to|browse)\s+(.+)$/i;
+const FILES_INSIDE = /^(?:(?:all|the|my|your)\s+)*(?:files|folders|contents|things)\s+(?:in|of|inside|on)\s+/i;
+const ON_COMPUTER = /\s+(?:in|on|from)\s+(?:my|the|this|your)\s+(?:computer|device|pc|laptop|machine|file ?system|files|workspace)$/i;
+const FILES_HOME = /^(?:(?:your|my|the|arcanus'?s?)\s+)?(?:own\s+)?(?:file ?system|workspace)$|^(?:your|my|arcanus'?s?)\s+(?:own\s+)?files(?:\s+folder)?$/i;
+const KNOWN_FOLDER = /^(?:(my|your|this|the)\s+)?(desktop|documents?|downloads?|pictures|music|videos|home)(\s+(?:folder|directory))?$/i;
+const PATH = /^(?:(?:drive\s+)?[a-z]:(?:[\\/].*)?|\/[\w .\\/()-]+|\.arcanus(?:[\\/].*)?|source[\\/].+)$/i;
+/** File names by their extension. Not .sh, .rs or .zip, which are websites' too: those need the word "file". */
+const A_FILE = /^[\w()[\] .-]*[\w)\]]\.(?:pdf|docx?|xlsx?|pptx?|csv|tsv|txt|md|json|ya?ml|toml|ini|log|xml|py|ps1|bat|java|cs?|cpp|h|rb|php|sql|png|jpe?g|gif|webp|svg|mp[34]|wav|webm|[jt]sx?|mjs|css|html?)$/i;
+/** A folder whose name was said, so what is asked for in it needs no "file". Not the desktop: "open Photoshop on my desktop". */
+const SURE_PLACE = /\s(?:folder|directory)$|^(?:my|the)\s+(?:documents?|downloads?|pictures|music|videos)$/i;
+/** "show me how to open a file", "open file explorer", "open the file and type hello", "open the photos app". */
+const NOT_TO_OPEN = /^(?:how|what|where|why|who|when|which|if)\b|^an?\s+(?!(?:file|folder|directory)\b)|^(?:the\s+)?(?:file|folder)\s+(?:explorer|manager|menu|options|settings|sharing|system)\b|\band\s+(?:then\s+)?(?:create|make|open|type|write|click|press|search|find|delete|rename|show|tell|read|play)\b|\b(?:apps?|application|program|website|site|page|tab|window)$/i;
+
+/** The file or folder a message asks to open, or null: an app, a site and a source file by name are other routes'. */
+function openCommand(text: string): MakeCommand | null {
+  const m = text.match(OPEN_THIS);
+  if (!m) return null;
+  const open = /^open/i.test(m[1]);
+  const inside = FILES_INSIDE.test(m[2]); // "show me the files in my downloads" is that folder
+  const whole = unquoted(m[2].replace(FILES_INSIDE, ""));
+  const at = (place: string): MakeCommand => ({ kind: "open", name: "", what: "", place });
+  if (open && /^(?:my|this)\s+(?:computer|pc)$/i.test(whole)) return at("computer");
+  const said = whole.replace(ON_COMPUTER, "");
+  const drive = said.match(/^(?:(?:the|my)\s+)?([a-z]):?\s+drive$/i);
+  if (drive) return at(`${drive[1].toUpperCase()}:`);
+  if (FILES_HOME.test(said)) return at("my files");
+  const known = said.match(KNOWN_FOLDER);
+  if (known) {
+    const yours = /^(?:my|your)$/i.test(known[1] ?? ""), sure = /^(?:desktop|doc|down)/i.test(known[2]);
+    if (known[3] || inside || (open && (yours || sure)) || (yours && !/^home$/i.test(known[2]))) return at(said);
+    return null;
+  }
+  if (open && PATH.test(said)) return at(said);
+  if (NOT_TO_OPEN.test(said)) return null;
+  const any = said.match(/^(?:an?\s+)?(folder|directory|file)$/i);
+  if (any) return { kind: "open", name: "", what: /^file$/i.test(any[1]) ? "file" : "folder", place: "" };
+  if (!open && /^(?:the\s+)?(?:file|folder|directory)\s+(?!called\b|named\b)/i.test(said)) return null; // "show me the folder structure"
+  const where = said.match(THERE);
+  const thing = unquoted(where?.[1] ?? said).replace(/^(?:the|my|your)\s+/i, "");
+  const place = where?.[2] ?? "";
+  if (A_FILE.test(thing) && !/^(?:file|folder)\s/i.test(thing)) return place || !sourceCommand(text) ? { kind: "open", name: thing, what: "file", place } : null;
+  if (/\b(?:folder|directory|file)\b/i.test(where?.[1] ?? said)) {
+    const s = subject(said);
+    return s && s.what && (s.place || !sourceCommand(text)) ? { kind: "open", ...s } : null;
+  }
+  return open && SURE_PLACE.test(place) && !NOT_A_NAME.test(thing) ? { kind: "open", name: thing, what: "", place } : null;
+}
+
 function codeCommand(text: string): MakeCommand {
   const place = text.match(CODE_PLACE), name = text.match(CODE_NAME);
   return { kind: "code", name: name?.[1] ?? name?.[2] ?? "", place: place?.[1] ?? place?.[2] ?? "" };
@@ -274,7 +324,7 @@ export function makeCommand(input: string): MakeCommand | null {
   if (WHERE_MADE.test(text) || (fresh && WHERE_IT.test(text))) return { kind: "where", open: false };
   if (fresh && OPEN_IT.test(text)) return { kind: "where", open: true };
   if (/\bartifact\b/i.test(text)) return null; // the artifact route's
-  const changed = change(text);
+  const changed = change(text) ?? openCommand(text);
   if (changed) return changed;
   const m = text.match(MAKE);
   if (!m) return CODE_ASKED.test(text) ? codeCommand(text) : null;

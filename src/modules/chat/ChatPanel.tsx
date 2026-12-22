@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { llm } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
-import { closePane, usePlace } from "@/shared/pane";
+import { CHAT, closePane, pane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Composer } from "./Composer";
@@ -23,16 +23,19 @@ export function ChatPanel() {
   const on = useStore(power, (s) => s.on);
   const speaking = useStore(voice.state, (s) => s.speaking);
   const mood: Mood = !on ? "off" : busy ? "thinking" : speaking ? "speaking" : "ready";
-  // In any section, like every page. Behind another page while a side is expanded over its own: kept, not unmounted.
+  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, floating over the AR Engine
+  // and the map. Behind any other tab it is hidden (globals.css), not unmounted.
   const { at, wide, front } = usePlace("chat");
+  const tab = useStore(pane, (s) => s.artifact === CHAT);
+  const folded = collapsed && !tab;
 
   // The header stays at the top and the composer at the bottom; minimizing hides only the thread between them.
   // One tree for both states, so the composer (and what you were typing) stays mounted.
   return (
-    <aside className="panel" data-min={collapsed || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
-      <Header mood={mood} collapsed={collapsed} onToggle={() => setCollapsed((v) => !v)} />
-      {collapsed ? null : <Thread />}
-      {collapsed ? null : <UndoBar />}
+    <aside className="panel" id="chat-panel" data-min={folded || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
+      <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} />
+      {folded ? null : <Thread />}
+      {folded ? null : <UndoBar />}
       <Composer />
     </aside>
   );
@@ -71,7 +74,8 @@ function useStatus(mood: Mood) {
   return { text: text + note, live: mood === "thinking" || mood === "speaking" || (mood === "ready" && model === "ready") };
 }
 
-function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?: boolean; onToggle: () => void }) {
+/** `onToggle` missing: the chat's own tab, where there is nothing behind it to minimize it or close it for. */
+function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?: boolean; onToggle?: () => void }) {
   const menuId = useId();
   const current = useStore(chatStore, selectCurrent);
   const chats = useStore(chatStore, (s) => s.chats);
@@ -186,19 +190,16 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
       <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startNew}>
         <Icon name="plus" />
       </button>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label={collapsed ? "Expand chat" : "Minimize chat"}
-        title={collapsed ? "Expand chat" : "Minimize chat"}
-        onClick={onToggle}
-      >
-        <Icon name={collapsed ? "down" : "up"} />
-      </button>
-      {/* Only close: the chat isn't moved to another section or expanded. */}
-      <button type="button" className="icon-btn" aria-label="Close the chat" title="Close" onClick={() => closePane("chat")}>
-        <Icon name="close" />
-      </button>
+      {onToggle ? (
+        <>
+          <button type="button" className="icon-btn" aria-label={collapsed ? "Expand chat" : "Minimize chat"} title={collapsed ? "Expand chat" : "Minimize chat"} onClick={onToggle}>
+            <Icon name={collapsed ? "down" : "up"} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Close the chat" title="Close" onClick={() => closePane("chat")}>
+            <Icon name="close" />
+          </button>
+        </>
+      ) : null}
     </header>
   );
 }

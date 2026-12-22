@@ -11,7 +11,7 @@ import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, operateStep
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
-import { openArtifact, openPane } from "@/shared/pane";
+import { openArtifact, openPane, showWork } from "@/shared/pane";
 import { challenge, plainText, type Page, type Result } from "@/shared/html";
 import { spokenLine } from "@/modules/voice";
 import { errorText } from "@/shared/store";
@@ -57,10 +57,10 @@ const route = (name: string) => ROUTES.find((r) => r.route === name)!;
 
 /** The search engine on my files, said as a reply: how many files hold it, and where. Composed from the results. */
 async function findInFiles(query: string, label: string): Promise<Outcome & { found: number }> {
-  // The search engine shows the same search, opened if it wasn't: what Arcanus uses, you see.
+  // The search engine shows the same search: what Arcanus uses, you see.
   engine.set({ query });
   void findFiles(query);
-  openArtifact(SEARCH);
+  showWork(SEARCH);
   try {
     const { files, matches } = await searchFiles(query);
     if (!files.length) return { found: 0, step: { label, description: query, results: ["nothing found"] }, reply: `"${query}" isn't anywhere in my files.` };
@@ -371,11 +371,12 @@ export const SKILLS: Skill[] = [
     async run(text) {
       // From this device's GPS, said as it is: a small model would garble coordinates and minutes. Arcanus runs here,
       // so "where are you" is the same place, and "how far is Toril" is the way from here.
+      const show = /\bmaps?\b/i.test(text) ? openArtifact : showWork; // "show me Lagos on the map" asks for the map itself
       const ask = tripIn(text); // a follow-up ("how long will it take") reuses the trip asked before
       rememberTrip(ask);
       if (ask) setSubject(ask.to); // "how far is it", "what's the weather there" next is about it
       if (ask) {
-        openArtifact(MAP);
+        show(MAP);
         const reply = await showWay(ask);
         return { step: { label: "Drew the way", description: ask.from ? `${ask.from} → ${ask.to}` : `you → ${ask.to}` }, reply, map: cardFor(reply) };
       }
@@ -385,11 +386,11 @@ export const SKILLS: Skill[] = [
         setSubject(place.place);
         const reply = await showPlace(place.place);
         if (!reply) return null;
-        openArtifact(MAP);
+        show(MAP);
         return { step: { label: "Found the place", description: place.place }, reply, map: cardFor(reply) };
       }
       const self = /\b(?:where (?:in the world )?are you|your (?:current |live |exact |gps )?(?:location|position|coordinates|whereabouts)|what (?:city|town|country|place) are you in)\b/i.test(text);
-      openArtifact(MAP); // the map shows where, opened if it wasn't
+      show(MAP); // the map shows where
       const line = await whereabouts(self);
       const fix = gps.state.fix;
       return {

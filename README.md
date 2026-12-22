@@ -6,8 +6,7 @@ A fully local AI assistant embodied as an audio-reactive 3D sphere. Every model 
 
 Arcanus is laid out like a code workbench. A sidebar on the left holds the three pages (chat, Artifacts, Operating System), your conversations and Settings, a page of its own over the workbench (Preferences, Models, Account, About); it folds to its icons. On a phone it is a drawer behind the menu button. Beside it are three sections:
 
-- **Left: the chat**. The conversation switcher is its title.
-- **Center: the Artifacts and your open files**, one strip of tabs. The AR Engine (the orb) is the first tab; a file opened from the Operating System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
+- **Center: the chat, the Artifacts and your open files**, one strip of tabs. The chat is the first tab, and it also floats over the AR Engine (the orb, shown at the start) and in the middle of the world map while it is open. A reply that searched the web or found a place stays in the chat, with a card or links that open the artifact. A file opened from the Operating System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
 - **Bottom of the center: the panel**, VS Code's: the **Terminal** and the **Graph of Thought** as its tabs, dragged taller or shorter by its top edge, closed with its ×. Both are artifacts: the Graph of Thought is a file, and the terminal a page built into Arcanus (it runs the shell, which a sealed page can't). "Open the graph of thought" opens it here. While the Operating System draws the editor itself (expanded, or in the center), the panel moves to its foot.
 - **Right: the Operating System**, with a view strip at its head: **Files**, **Source control** (what changed, commit, pull, push), **Git graph** and **Agents** (put the team in `AGENTS.md` to work, start a conversation with a role, open the agents' conversations). The menu bar stays with every view.
 
@@ -64,6 +63,8 @@ Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.a
   scripts/*.js          scripts: small programs that work through Arcanus's files and tools (see Scripts below)
   source/               Arcanus's own source code: this project, mounted from the server it runs from (localhost only)
 ```
+
+Ask for a file or folder by name and Arcanus opens it: "open my downloads", "open the memory folder", "open resume.pdf in my documents", "open C:\Projects". It looks in its own files first, then (at localhost) in your Desktop, Documents and the like and in its source; when several have the name, it asks which.
 
 By default the folder lives privately in the browser (the Origin Private File System). **Open a folder** in the Operating System (Chrome and Edge) and Arcanus works in that folder on your device instead, creating `<folder>/.arcanus/`; it asks for access again after a reload. You can open and edit any file there, and **Ask Arcanus** hands a file to the model to read with your messages.
 

@@ -1,13 +1,13 @@
-// The window's layout: three sections, left, center and right, each showing one page (the chat, the Artifacts or the
-// Operating System) or none, so the orb shows there. The Artifacts page is tabbed: `artifact` is the tab it shows. Any page fits any
-// section, and any page can be closed. A side section can be expanded over the center; the center's page then moves to the other side, and that
+// The window's layout: three sections, left, center and right, each showing one page (the Artifacts or the Operating
+// System) or none. The Artifacts page is tabbed: `artifact` is the tab it shows, and the chat is one of its tabs, which
+// also floats over the AR Engine and the map while it is open (`chat`). Any page fits any section, and any page can be closed. A side section can be expanded over the center; the center's page then moves to the other side, and that
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { Store, useStore } from "./store";
-import { AR_ENGINE, closed, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, toggled, type Page, type Section, type Side, type View } from "./sections";
+import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, closed, offChat, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
 
-export { AR_ENGINE, dockInArtifacts, editorInArtifacts, osDrawsEditor, runningArtifact, sectionOf, SECTIONS, shownAt } from "./sections";
-export type { Page, Section, Side } from "./sections";
+export { AR_ENGINE, CHAT, chatFloats, chatShown, dockInArtifacts, editorInArtifacts, osDrawsEditor, runningArtifact, sectionOf, SECTIONS, shownAt } from "./sections";
+export type { Docked, Page, Section, Side } from "./sections";
 
 /** A page that can be closed: every page. */
 export type PaneName = Page;
@@ -16,8 +16,8 @@ export type Pinned = { label: string; text: string; href?: string };
 
 const ARTIFACT_KEY = "arcanus.artifact";
 
-/** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph" or "editor"); "" is the first tab.
- *  `artifactBack`: the last tab that isn't the editor, so closing the editor's place doesn't land on the Graph of Thought.
+/** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph", "chat" or "editor"); "" is the AR Engine's.
+ *  `artifactBack`: the last tab that isn't the editor or the chat, so closing the editor's place doesn't land on the Graph of Thought.
  *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows. */
 export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean };
 
@@ -25,10 +25,11 @@ export type State = View & { pinned: Pinned | null; dock: boolean; bottom: strin
  *  which a sealed frame can't). It belongs to the editor: it is drawn only with the editor, never under another artifact. */
 export const DOCKED = ["terminal"];
 
-// The chat (left sidebar), the Artifacts with the open files (center), the terminal under them, and the Operating
-// System (right) from the start; a phone shows the chat alone (app/page.tsx).
+// The Artifacts with the open files (center), the chat over the AR Engine, the terminal under the editor, and the
+// Operating System (right) from the start; a phone shows the chat alone (app/page.tsx).
 export const pane = new Store<State>({
-  left: "chat",
+  left: null,
+  chat: true,
   center: "artifacts",
   right: "os",
   expanded: null,
@@ -53,15 +54,15 @@ export function usePlace(page: Page) {
 const phone = () => globalThis.matchMedia?.("(max-width: 767px)").matches ?? false;
 
 /** Show a page: where it is if it is open, otherwise in its home section, in place of what was there. */
-export const openPane = (page: Page) => pane.set(placed(pane.state, page));
+export const openPane = (page: Page) => pane.set(page === CHAT ? chatOpened(pane.state, phone()) : placed(phone() ? offChat(pane.state) : pane.state, page));
 
-export const closePane = (page: Page) => pane.set(closed(pane.state, page));
+export const closePane = (page: Page) => pane.set(page === CHAT ? chatClosed(pane.state, phone()) : closed(pane.state, page));
 
 /** Open a page, or on a phone bring it to the front if it is open behind another. A second press there closes it. */
 export const togglePane = (page: Page) => pane.set(toggled(pane.state, page, phone()));
 
-/** Remember which artifact tab is open. The editor doesn't replace the tab the user was on. */
-export const pickArtifact = (id: string) => pane.set(picked(pane.state, id));
+/** Remember which artifact tab is open. The editor doesn't replace the tab the user was on. On a phone the chat's tab is its page. */
+export const pickArtifact = (id: string) => (id === CHAT && phone() ? openPane(CHAT) : pane.set(picked(pane.state, id)));
 
 /** Show one artifact: its tab, with the Artifacts page opened if it was closed. A docked one opens the bottom panel. */
 export function openArtifact(artifact: string) {
@@ -69,6 +70,14 @@ export function openArtifact(artifact: string) {
   if (artifact === "ar") return showAr(true); // View in AR is part of the AR Engine now
   pickArtifact(artifact);
   openPane("artifacts");
+}
+
+/** Show the artifact Arcanus answers with, as long as the chat you are reading stays in view: behind it where it floats,
+ *  and not at all from its own tab, or over it. The reply's card or links open it there. */
+export function showWork(artifact: string) {
+  const s = pane.state;
+  if (!(phone() ? s.front === CHAT : chatShown(s))) openArtifact(artifact);
+  else if (s.artifact !== CHAT && chatFloats(artifact)) pickArtifact(artifact);
 }
 
 /** Open the bottom panel on a tab (the one it had, unless told). It goes with the editor: unless the Operating System is
@@ -95,7 +104,7 @@ export function restoreArtifactTab() {
 }
 
 /** Move a page to a section. The page there takes its place, so nothing is closed. */
-export const movePane = (page: Page, to: Section) => pane.set(shifted(pane.state, page, to));
+export const movePane = (page: Docked, to: Section) => pane.set(shifted(pane.state, page, to));
 
 export const toggleExpand = (side: Side) => pane.set({ expanded: pane.state.expanded === side ? null : side });
 
@@ -118,8 +127,9 @@ if (typeof window !== "undefined") {
 }
 
 /** How much of the Artifacts' page the chat floating over it covers, in px from each edge (the AR Engine, the map),
- *  so the page keeps its own controls clear of it. */
-export const cover = new Store({ left: 0, right: 0, bottom: 0 });
+ *  so the page keeps its own controls clear of it. `middle`: the width of a chat standing in the middle of the map,
+ *  with room on both sides of it. */
+export const cover = new Store({ left: 0, right: 0, bottom: 0, middle: 0 });
 
 export const pin = (pinned: Pinned | null) => pane.set({ pinned });
 /** Send a line to the chat as if typed there; false when it wasn't taken. The chat module fills it in (conversation.ts),

@@ -178,6 +178,11 @@ try {
     await click(`.app-side [aria-label="${label}"]`);
   };
   const type = async (selector, value) => {
+    // The chat is a tab of the Artifacts: behind another artifact its composer can't take the focus.
+    if (!(await page(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`)) && selector.startsWith(".composer")) {
+      await page(`document.getElementById("artifact-tab-chat").click()`);
+      await sleep(300);
+    }
     await page(`document.querySelector(${JSON.stringify(selector)}).focus()`);
     await send("Input.insertText", { text: value });
   };
@@ -251,7 +256,7 @@ try {
     // Before the almanac this one may take a web search (and a check or two), so give it a minute and go on either way.
     const capital = await ask("what is the capital of the Philippines?", 60).catch((err) => ({ reply: `(no reply: ${err.message})`, trace: "" }));
     log(`shots: capital: ${capital.reply} · trace: ${capital.trace.replace(/\s+/g, " ").slice(0, 300)}`);
-    // The Artifacts pane opens its tabs a moment after the chat: wait for the AR Engine, or the chat is still docked in the left column.
+    // The Artifacts pane opens its tabs a moment after the chat: wait for the AR Engine, or the chat isn't drawn yet.
     await until("the AR Engine tab", () => page(`!!document.querySelector(".artifacts-pane[data-float]")`), 30).catch(() => log("shots: the AR Engine tab never showed"));
     await sleep(500);
     await shoot("desktop.png");
@@ -272,10 +277,10 @@ try {
     await shoot("menu.png");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(300);
-    // Another tab in the center docks the chat as a column on the left (a 330px one here): the narrow chat.
+    // The chat in its own tab.
     const tab = (name) => page(`[...document.querySelectorAll(".art-tab")].find((b) => b.getAttribute("aria-label") === ${JSON.stringify(name)})?.click()`);
-    await tab("Graph Engine");
-    await sleep(1200);
+    await tab("Chat");
+    await sleep(600);
     await shoot("docked.png");
     await tab("AR Engine");
     await sleep(800);
@@ -352,7 +357,8 @@ try {
         await shoot(file);
       });
     }
-    // The docked chat at its narrowest: 280px is the column's minimum, so a 1100px window shows it (330px is docked.png).
+    // The chat's tab in a narrower window.
+    await tab("Chat");
     await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 804, deviceScaleFactor: 1, mobile: false });
     await sleep(800);
     await shoot("docked-280.png");

@@ -1,7 +1,7 @@
 "use client";
 
 import { Columns3, Maximize2, Minimize2, X } from "lucide-react";
-import { closePane, movePane, toggleExpand, usePlace, type Page } from "@/shared/pane";
+import { closePane, movePane, toggleExpand, usePlace, type Docked } from "@/shared/pane";
 import { PopMenu } from "./pop-menu";
 
 const NAMES = { left: "Left section", center: "Center section", right: "Right section" } as const;
@@ -10,7 +10,7 @@ const NAMES = { left: "Left section", center: "Center section", right: "Right se
  * The buttons at the end of every page's header: move it to another section, expand it over the center (in a side
  * section only), and close it. A phone has no columns, so it shows only the close.
  */
-export function PaneControls({ page, title, close = true }: { page: Page; title: string; close?: boolean }) {
+export function PaneControls({ page, title, close = true }: { page: Docked; title: string; close?: boolean }) {
   const { home, at, wide } = usePlace(page);
   // Only a page in its own side section expands: the center's page moved aside by an expansion doesn't.
   const side = (home === "left" || home === "right") && at === home ? home : null;

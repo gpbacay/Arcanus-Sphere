@@ -11,6 +11,7 @@ import { chatLine, openArtifact, pin } from "@/shared/pane";
 import { noteMade, redirect, resolve, words, type SourceCommand } from "./command";
 import { GUARDRAILS, HOME, PC, SCRIPTS, SOURCE, changed, expand, git, list, makeFolder, onDisk, read, remove, rename, scripts, write } from "./fs";
 import { closeTab, ide, openDir, openFile } from "./ide";
+import { openNamed } from "./make";
 import { runShell, searchSource, source, sourceFiles, sourceGit } from "./source";
 
 /**
@@ -410,21 +411,12 @@ export async function complete(line: string, cwd: string): Promise<string[]> {
 
 /** What Arcanus does, and says, when a message asks for its source in plain words. */
 export async function sourceAction(command: SourceCommand): Promise<{ label: string; reply: string; results?: string[] }> {
+  if (command.kind === "open" && command.path) return openNamed({ name: command.path, what: "file", place: "" }); // mine, or the source file of that name
   if (!source.state.available) return { label: "My source isn't here", reply: NO_SOURCE };
   switch (command.kind) {
     case "open": {
-      if (!command.path) {
-        openDir(SOURCE);
-        return { label: "Opened my source", reply: `${await summary()} I opened it in the Operating System.` };
-      }
-      // A path in my files as it is; otherwise the source file of that name, wherever it is.
-      const wanted = command.path;
-      const mine = (await read(wanted).catch(() => null)) !== null ? wanted : (await read(`${HOME}/${wanted}`).catch(() => null)) !== null ? `${HOME}/${wanted}` : "";
-      const found = mine ? [mine] : (await sourceFiles()).filter((f) => f === wanted || f.endsWith(`/${wanted}`)).map((f) => `${SOURCE}/${f}`);
-      if (!found.length) return { label: "Looked through my source", reply: `I have no file called ${wanted}.` };
-      if (found.length > 1) return { label: "Looked through my source", results: found.slice(0, 6), reply: `I have ${found.length} files called ${wanted}. Say which: ${found.slice(0, 4).map((f) => f.slice(SOURCE.length + 1)).join(", ")}.` };
-      await openFile(found[0]);
-      return { label: "Opened a file of mine", results: found, reply: `Opened ${found[0].replace(`${SOURCE}/`, "")} in my editor.` };
+      openDir(SOURCE);
+      return { label: "Opened my source", reply: `${await summary()} I opened it in the Operating System.` };
     }
     case "status": {
       const { out } = await sourceGit(["status", "--porcelain"]);
