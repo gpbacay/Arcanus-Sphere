@@ -27,6 +27,7 @@ export const MODELS = {
 export type ModelSize = keyof typeof MODELS;
 const MODEL_KEY = "arcanus_model_v1";
 const CHOSE_ANOTHER = new Error("Another model was chosen");
+const STOPPED = new Error("Stopped before it was written");
 
 const PHONE_KEY = "arcanus_qwen_phone_v1"; // "on": Qwen3 asked for on a phone · "crashed": it ended the page
 const TRYING_KEY = "arcanus_qwen_trying"; // there while a phone works with Qwen3: still there next visit, the page was ended
@@ -111,6 +112,17 @@ export const chosenModel = new Store<{ size: ModelSize }>({ size: modelSize() })
 /** Choose the model that writes replies, now, without reloading (Llm.use). ARC 1 is built in and is not one of them. */
 export const setModelSize = (size: ModelSize) => llm.use(size);
 
+type Options = {
+  maxNewTokens?: number;
+  fresh?: boolean;
+  sample?: boolean;
+  prefix?: string;
+  /** Qwen3 thinks before it answers (llm.worker.ts). */
+  reason?: boolean;
+  /** Aborting it stops this reply alone: one still waiting its turn is never started. */
+  signal?: AbortSignal;
+};
+
 class Llm {
   state = new Store<LoadState>(IDLE);
   private worker: Promise<Worker> | null = null;
@@ -118,13 +130,13 @@ class Llm {
   private drop = () => {};
   private pending = new Map<number, Pending>();
   private seq = 0;
-  private stopped = 0;
+  /** Replies the model on this device is writing or has waiting. */
+  private jobs = 0;
   // Decoding is greedy (do_sample: false), so the same prompt always writes the same reply. A text prompt seen before
   // (a retry, an edit resent unchanged) is answered from here at once instead of running the model again.
   private replies = new Lru<string, Written>(32);
   // The worker writes one thing at a time: a reply asked for while the boot greeting is written waits for it.
   private turn: Promise<unknown> = Promise.resolve();
-  private aborts = new Set<AbortController>();
   private upgraded = false;
   private upgrading = false;
   /** The model in `worker`. */
@@ -240,17 +252,24 @@ class Llm {
     });
   }
 
+  /** Whether the model on this device is busy, so the next reply waits for it: one worker writes one at a time. */
+  get occupied() {
+    return this.jobs > 0;
+  }
+
   /** Write a reply, streaming each piece to `onToken`. Rejects when the model can't load: callers degrade from there. */
   async generate(
     turns: Turn[],
     onToken: (text: string) => void,
-    opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string; /** Qwen3 thinks before it answers (llm.worker.ts). */ reason?: boolean },
+    opts?: Options,
   ): Promise<Written> {
     // A cloud model of your own, when one is chosen (cloud.ts). It failing before a word: SmolLM2 writes instead.
     let fellBack: string | undefined;
     if (cloudOn()) {
       const abort = new AbortController();
-      this.aborts.add(abort);
+      const halt = () => abort.abort();
+      opts?.signal?.addEventListener("abort", halt);
+      if (opts?.signal?.aborted) halt();
       let wrote = false;
       try {
         return await cloudWrite(turns, (piece) => ((wrote = true), onToken(piece)), { signal: abort.signal, short: opts?.maxNewTokens !== undefined });
@@ -258,14 +277,14 @@ class Llm {
         fellBack = `${cloudSettings().model}: ${err instanceof Error ? err.message : String(err)}`;
         if (wrote) throw err; // half a reply is out: SmolLM2 starting over would say it twice
       } finally {
-        this.aborts.delete(abort);
+        opts?.signal?.removeEventListener("abort", halt);
       }
     }
     const local = await this.writeHere(turns, onToken, opts);
     return fellBack ? { ...local, fellBack } : local;
   }
 
-  private async writeHere(turns: Turn[], onToken: (text: string) => void, opts?: { maxNewTokens?: number; fresh?: boolean; sample?: boolean; prefix?: string; /** Qwen3 thinks before it answers (llm.worker.ts). */ reason?: boolean }): Promise<Written> {
+  private async writeHere(turns: Turn[], onToken: (text: string) => void, opts?: Options): Promise<Written> {
     const key = opts?.fresh || opts?.sample || opts?.reason ? null : JSON.stringify(turns);
     const hit = key ? this.replies.get(key) : undefined;
     if (hit) {
@@ -276,31 +295,34 @@ class Llm {
     await this.start().catch((err: unknown) => {
       if (err !== CHOSE_ANOTHER) throw err;
     });
-    let id = 0;
+    const signal = opts?.signal;
+    this.jobs++;
     const job = this.turn.then(async () => {
+      if (signal?.aborted) throw STOPPED; // stopped while it waited its turn
       // Read here, in the line, not before it: Qwen3 may have taken over from SmolLM2 meanwhile.
       const local = this.size();
       const standIn = this.standIn();
       const worker = await this.start();
-      const written = await onTrial(local, new Promise<Written>((resolve, reject) => {
-        id = ++this.seq;
-        this.pending.set(id, { onToken, resolve, reject });
-        worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix, reason: opts?.reason });
-      }));
-      return { ...written, local, standIn };
+      if (signal?.aborted) throw STOPPED;
+      // The worker writes one thing at a time, so its "stop" is this reply's: listened for only while it is written.
+      const halt = () => worker.postMessage({ type: "stop" });
+      try {
+        const written = await onTrial(local, new Promise<Written>((resolve, reject) => {
+          const id = ++this.seq;
+          this.pending.set(id, { onToken, resolve, reject });
+          worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix, reason: opts?.reason });
+          signal?.addEventListener("abort", halt);
+        }));
+        return { ...written, local, standIn };
+      } finally {
+        signal?.removeEventListener("abort", halt);
+      }
     });
     this.turn = job.catch(() => undefined);
-    const written = await job;
+    const written = await job.finally(() => this.jobs--);
     // A stopped reply is cut short: keep only replies that ran to the end.
-    if (key && this.stopped < id && written.text) this.replies.set(key, written);
+    if (key && !signal?.aborted && written.text) this.replies.set(key, written);
     return written;
-  }
-
-  /** Stop what is being written now. */
-  stop() {
-    this.stopped = this.seq;
-    for (const abort of this.aborts) abort.abort();
-    void this.worker?.then((w) => w.postMessage({ type: "stop" }), () => undefined);
   }
 }
 

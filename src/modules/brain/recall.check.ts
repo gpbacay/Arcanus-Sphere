@@ -53,4 +53,11 @@ for (const q of ["what did I ask you 3 days ago", "what did we chat about today"
 assert.equal((await decide(routerMemory(), "what time is it today")).route, "time");
 assert.equal(newTopic("what have we discussed today", [{ role: "user", content: "what are black holes?" }]), false);
 
+// Another conversation is read only when the message needs it: not to write something new, and never a question still
+// waiting for its answer, as one being written in the conversation beside this one is.
+const beside = [chat("sea", now, "Write me a poem about the sea", "Blue and wide."), { id: "open", title: "open", turns: [{ role: "user", content: "what should I cook for the dragon party", at: now }] }];
+const elsewhere = (question: string) => recallPast(question, beside, "here", now)(533);
+for (const q of ["Write me a poem about the moon", "tell me a story about the sea", "can you write a poem that rhymes about the sea", "what food suits a dragon party"]) assert.equal(elsewhere(q), "", q);
+for (const q of ["make that poem about the sea rhyme", "write the sea poem again", "what was in your poem about the sea?"]) assert.match(elsewhere(q), /Blue and wide/, q);
+
 console.log("recall ok");

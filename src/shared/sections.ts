@@ -87,6 +87,16 @@ export function onlyChat(s: View): View {
   return { ...s, ...next, expanded: null, front: openPage(next) };
 }
 
+/** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
+export const AR_ENGINE = "sphere.html";
+
+/** The artifact read with a message: the HTML one on screen. Never the AR Engine, which is Arcanus's own body and on
+ *  screen by default: nobody attached it, and a small model copied its source into unrelated replies. @ attaches it. */
+export function runningArtifact(s: View): string {
+  const id = shownAt(s, "artifacts") ? s.artifact : "";
+  return /\.html?$/i.test(id) && id !== AR_ENGINE ? id : "";
+}
+
 /** The editor doesn't replace the artifact tab the user was on. */
 export function picked(s: { artifact: string; artifactBack: string }, id: string) {
   const artifactBack = id !== "editor" ? id : s.artifactBack || (s.artifact && s.artifact !== "editor" ? s.artifact : s.artifactBack);

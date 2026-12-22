@@ -1,5 +1,5 @@
 // Public API of the brain module. Other modules import from "@/modules/brain" only.
-export { brainEngine, routeNames, teach, think, type Plan } from "./brain";
+export { brainEngine, enter, routeNames, teach, think, type Plan } from "./brain";
 export { recallPassages } from "./library";
 export { asksForExact, halfAsked, asksForFact, lookupQuery } from "./shelf";
 export { almanac, fresh, type Known } from "./almanac";

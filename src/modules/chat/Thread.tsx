@@ -5,7 +5,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useStore } from "@/shared/store";
 import { ChainOfThoughtTrace, type ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { booting, discard, live, resend, retry, speak, useBusy } from "./conversation";
+import { booting, discard, live, resend, retry, speak, useBusyHere } from "./conversation";
 import { linkMentions } from "./mention";
 import { Markdown } from "@/shared/ui/markdown";
 import { MAX, chatStore, selectCurrent, setEditing, setReplyTo, type Msg } from "./store";
@@ -37,8 +37,8 @@ export function Thread() {
   const hydrated = useStore(chatStore, (s) => s.hydrated);
   const current = useStore(chatStore, selectCurrent);
   const editingId = useStore(chatStore, (s) => s.editingId);
-  const replyingTo = useStore(live, (s) => (s.reply && s.reply.chatId === current?.id ? s.reply.to : null));
-  const busy = useBusy();
+  const replyingTo = useStore(live, (s) => s.replies[current?.id ?? ""]?.to ?? null);
+  const busy = useBusyHere();
   const threadRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true); // follow the newest text unless you scrolled up to read
   const hiding = useRef<number | undefined>(undefined);
@@ -113,7 +113,7 @@ export function Thread() {
             canRetry={message.role === "assistant" && index === lastAssistant && !message.kind}
           />
           {/* Under the message it answers, where it will stay: a command run meanwhile lands below it. */}
-          {message.id === replyingTo ? <LiveReply /> : null}
+          {message.id === replyingTo ? <LiveReply chatId={current.id} /> : null}
         </Fragment>
       ))}
     </div>
@@ -268,8 +268,8 @@ function BootTrace({ id, saved }: { id: string; saved?: ThoughtStep[] }) {
  * The reply being written. The only part of the thread that re-renders per token. The reasoning so far is one line
  * naming what Arcanus is doing, closed unless you open it, so it never pushes the response down as it is written.
  */
-function LiveReply() {
-  const reply = useStore(live, (s) => s.reply);
+function LiveReply({ chatId }: { chatId: string }) {
+  const reply = useStore(live, (s) => s.replies[chatId]);
   if (!reply) return null;
   return (
     <article className="msg" data-role="assistant" aria-busy="true">

@@ -8,7 +8,7 @@ import { closePane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { COMPOSER_ID, Composer } from "./Composer";
-import { discard, releaseHeld, useBusy } from "./conversation";
+import { discard, releaseHeld, useBusyHere } from "./conversation";
 import { Icon } from "./parts";
 import { Thread } from "./Thread";
 import { chatStore, newChat, rename, select, selectCurrent, undo } from "./store";
@@ -18,7 +18,7 @@ type Mood = "off" | "ready" | "thinking" | "speaking";
 /** The chat: each part below reads its own data, so a streamed token or a loading model re-renders only its part. */
 export function ChatPanel() {
   const [collapsed, setCollapsed] = useState(false);
-  const busy = useBusy();
+  const busy = useBusyHere();
   const on = useStore(power, (s) => s.on);
   const speaking = useStore(voice.state, (s) => s.speaking);
   const mood: Mood = !on ? "off" : busy ? "thinking" : speaking ? "speaking" : "ready";

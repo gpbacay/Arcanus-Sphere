@@ -4,9 +4,9 @@
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { Store, useStore } from "./store";
-import { closed, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, toggled, type Page, type Section, type Side, type View } from "./sections";
+import { AR_ENGINE, closed, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, toggled, type Page, type Section, type Side, type View } from "./sections";
 
-export { dockInArtifacts, editorInArtifacts, osDrawsEditor, sectionOf, SECTIONS, shownAt } from "./sections";
+export { AR_ENGINE, dockInArtifacts, editorInArtifacts, osDrawsEditor, runningArtifact, sectionOf, SECTIONS, shownAt } from "./sections";
 export type { Page, Section, Side } from "./sections";
 
 /** A page that can be closed: every page. */
@@ -126,8 +126,6 @@ export const pin = (pinned: Pinned | null) => pane.set({ pinned });
  *  so the Operating System can run a skill without importing the chat. */
 export const chatLine: { send: (line: string) => boolean } = { send: () => false };
 
-/** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
-export const AR_ENGINE = "sphere.html";
 export function showAr(open: boolean) {
   pane.set({ arOpen: open });
   if (open) openArtifact(AR_ENGINE);

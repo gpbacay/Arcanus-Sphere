@@ -13,7 +13,7 @@ import { voice } from "@/modules/voice";
 import { power } from "@/shared/power";
 import { loadingText, useStore } from "@/shared/store";
 import { Markdown } from "@/shared/ui/markdown";
-import { live, queued, send, stop, talk, useBusy } from "./conversation";
+import { live, queued, send, stop, talk, useBusyHere } from "./conversation";
 import { heardLine, Icon } from "./parts";
 import { MAX, chatStore, selectCurrent, type Msg } from "./store";
 
@@ -26,7 +26,7 @@ const never = () => () => undefined;
 const said = (m: Msg) => !!m.text.trim();
 
 export function ArChat() {
-  const busy = useBusy();
+  const busy = useBusyHere();
   const on = useStore(power, (s) => s.on);
   const speaking = useStore(voice.state, (s) => s.speaking);
   const voiceOn = !useStore(voice.state, (s) => s.off);
@@ -35,9 +35,9 @@ export function ArChat() {
   const problem = useStore(listen.state, (s) => s.problem);
   const model = useStore(llm.state, (s) => s.status);
   const progress = useStore(llm.state, loadingText);
-  const reply = useStore(live, (s) => s.reply);
-  const waiting = useStore(queued, (s) => s.items.length);
   const current = useStore(chatStore, selectCurrent);
+  const reply = useStore(live, (s) => s.replies[current?.id ?? ""]);
+  const waiting = useStore(queued, (s) => s.items.filter((w) => w.chatId === current?.id).length);
   const micOk = useSyncExternalStore(never, canListen, yes);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
@@ -47,7 +47,7 @@ export function ArChat() {
   const logRef = useRef<HTMLDivElement>(null);
 
   const messages = (current?.messages ?? []).filter(said);
-  const writingHere = !!reply && reply.chatId === current?.id;
+  const writingHere = !!reply;
   // Resting: your last message and the answer to it. History: the conversation.
   const lastAsk = messages.findLastIndex((m) => m.role === "user");
   const shown = history ? messages.slice(-HISTORY) : writingHere ? messages.slice(lastAsk >= 0 ? lastAsk : messages.length).slice(-1) : messages.slice(Math.max(0, lastAsk)).slice(-2);

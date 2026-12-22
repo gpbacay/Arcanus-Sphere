@@ -18,6 +18,19 @@ import { asksAgain, lastSubject, setSubject, withSubject } from "./context";
 
 /** The route the last message took, so a follow-up on a web search searches again. */
 let lastRoute: string | null = null;
+
+// ponytail: what a follow-up points back to ("it", "there", a waiting yes or no) is one set, held for one conversation:
+// another starts clean, so its "yes" can't answer this one's question. A set per conversation if coming back needs it.
+let talkingIn = "";
+export function enter(conversation: string) {
+  if (conversation === talkingIn) return;
+  talkingIn = conversation;
+  lastRoute = null;
+  setSubject(null);
+  rememberTrip(null);
+  movedOn();
+  madeMovedOn();
+}
 import { CHAT, SKILLS, selfNotes } from "./skills";
 
 export interface Plan {
@@ -139,7 +152,7 @@ const read = (text: string): ThoughtStep => ({ label: "Read the message", descri
  * `local`: the question is about a file or artifact already open, so the web skill is not run.
  * `stale`: this turn was stopped or replaced; the skill's guard then refuses to act (see `guard` below).
  */
-export async function think(text: string, opts?: { local?: boolean; stale?: () => boolean }): Promise<Plan> {
+export async function think(text: string, opts?: { local?: boolean; stale?: () => boolean; conversation?: string }): Promise<Plan> {
   const t0 = performance.now();
   const memory = await loadRouter();
   teachTools(memory);
@@ -211,6 +224,8 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   } catch (err) {
     trace.push({ label: `The ${skill.route} skill failed`, description: errorText(err) });
   }
+  // What the skill left to point back to is this conversation's, though another was entered while it ran.
+  if (opts?.conversation) talkingIn = opts.conversation;
   if (outcome) {
     trace.push(outcome.step);
     return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source };

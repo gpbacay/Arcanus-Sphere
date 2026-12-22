@@ -1,6 +1,6 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { closed, editorInArtifacts, onlyChat, osDrawsEditor, picked, placed, shifted, type View } from "./sections.ts";
+import { closed, editorInArtifacts, onlyChat, osDrawsEditor, picked, placed, runningArtifact, shifted, type View } from "./sections.ts";
 
 const blank = (): View => ({ left: "artifacts", center: "chat", right: "os", expanded: null, artifact: "", artifactBack: "", front: "chat" });
 
@@ -38,5 +38,11 @@ assert.equal(osDrawsEditor({ ...open, expanded: "right" }), true);
 assert.equal(editorInArtifacts({ ...open, left: "artifacts", center: "os", right: "chat" }), false);
 assert.equal(onlyChat(open).center, "chat");
 assert.equal(onlyChat(open).left, null);
+
+// The AR Engine is on screen by default, so it is not read with a message. Another artifact on screen is.
+assert.equal(runningArtifact({ ...blank(), artifact: "sphere.html" }), "");
+assert.equal(runningArtifact({ ...blank(), artifact: "game.html" }), "game.html");
+assert.equal(runningArtifact({ ...blank(), artifact: "knowledge-graph" }), "");
+assert.equal(runningArtifact({ ...closed(blank(), "artifacts"), artifact: "game.html" }), "");
 
 console.log("pane ok");

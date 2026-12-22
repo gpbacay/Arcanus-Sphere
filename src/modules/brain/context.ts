@@ -390,9 +390,14 @@ export function recallOlder(question: string, turns: { role: string; content: st
   return e ? (chars) => excerpt(e.text, question, chars) : nothing;
 }
 
+// Something new to be written needs nothing from another conversation, unless it points back to what is there: on one
+// shared word ("poem") SmolLM2 parroted the other conversation's request. ponytail: words, not meaning.
+const MAKES_NEW = /^(?:(?:can|could|would) you (?:please )?)?(?:write|compose|make|create|generate|draft|invent|tell me (?:a|an|another))\b/i;
+const POINTS_BACK = /\b(?:my|our|we|i (?:said|told|asked|mentioned)|you (?:said|told|gave|wrote|made)|remember|earlier|before|again|last time|previous|same)\b|\b(?:make|write|rewrite|create|generate|draft|compose) (?:that|those)\b/i;
+
 /**
- * What was said before that `question` is about. Asked by its words, the exchange of another conversation than `here`
- * (whose older turns recallOlder reads). Asked by time, what was said then, in any conversation, `here` too: the one
+ * What was said before that `question` is about. Asked by its words, the answered exchange of another conversation
+ * than `here` (whose older turns recallOlder reads): one still unanswered may be being written there now. Asked by time, what was said then, in any conversation, `here` too: the one
  * that names what is asked about, or else what was asked, newest first.
  * Letters (Occipital) are left out: touches() drops a match with no word in common anyway, and on 300 exchanges of
  * 2,000 characters they made the index ten times slower.
@@ -400,7 +405,10 @@ export function recallOlder(question: string, turns: { role: string; content: st
 export function recallPast(question: string, chats: Chatted[], here?: string, now = Date.now()): Recalled {
   const when = pastAsked(question, now);
   if (!when) {
-    const [e] = recallAbout(question, archive(chats.filter((c) => c.id !== here)), 1, "archive", false);
+    const asked = question.trim().replace(FILLER, "");
+    if (MAKES_NEW.test(asked) && !POINTS_BACK.test(asked)) return nothing;
+    const answered = archive(chats.filter((c) => c.id !== here)).filter((e) => e.text.includes("\nA: "));
+    const [e] = recallAbout(question, answered, 1, "archive", false);
     return e ? quoted(e, question) : nothing;
   }
   const then = archive(chats, Infinity).filter((e) => e.at >= when.from && e.at < when.to).reverse();

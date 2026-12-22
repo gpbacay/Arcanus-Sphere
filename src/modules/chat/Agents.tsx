@@ -8,14 +8,14 @@ import { useState } from "react";
 import { HOME, openFile, workspace } from "@/modules/workspace";
 import { openPane } from "@/shared/pane";
 import { useStore } from "@/shared/store";
-import { send, useBusy } from "./conversation";
+import { send, useBusyHere } from "./conversation";
 import { chatStore, newChat, select } from "./store";
 
 export function Agents() {
   const roles = useStore(workspace, (s) => s.agents);
   const chats = useStore(chatStore, (s) => s.chats);
   const current = useStore(chatStore, (s) => s.currentId);
-  const busy = useBusy();
+  const busy = useBusyHere();
   const [task, setTask] = useState("");
   const agents = chats.filter((c) => c.role);
   const open = (id: string) => {
