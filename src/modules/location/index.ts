@@ -6,6 +6,7 @@
 // fix is kept per account so a later visit still knows it, and places are named from public/geo/places.json.
 import { scopedKey } from "@/modules/account";
 import { openArtifact } from "@/shared/pane";
+import { Lru } from "@/shared/lru";
 import { Store } from "@/shared/store";
 import {
   airportFor,
@@ -21,6 +22,7 @@ import {
   placeLine,
   simplify,
   steady,
+  suggestions,
   wayProgress,
   wayReply,
   whereLine,
@@ -29,6 +31,7 @@ import {
   type Direction,
   type Fix,
   type Ground,
+  type Hit,
   type Leg,
   type Mode,
   type Near,
@@ -360,6 +363,29 @@ async function resolvePlace(query: string, at: At | null, route: boolean, mode: 
   return localFound(query, at);
 }
 
+const completed = new Lru<string, Hit[]>(60);
+let heard: Hit[] = []; // the place search's last answer: while you type on, what still fits stays in the list
+/**
+ * What the map's search box offers for a name begun (geo suggestions). By itself, at once, from what is on this device:
+ * the cities Arcanus ships and the place search's last answer. With `ask`, its answer to these letters, asked once for
+ * each. It is told where you are to about a kilometre, to look there first.
+ */
+export async function suggestPlaces(begun: string, ask: boolean) {
+  const at = gps.state.fix;
+  const cities = await loadPlaces().catch(() => [] as Place[]);
+  let answer: Hit[] | undefined;
+  if (ask && navigator.onLine) {
+    const params = new URLSearchParams({ suggest: begun, ...(at ? { lat: at.lat.toFixed(2), lon: at.lon.toFixed(2) } : {}) }).toString();
+    answer = completed.get(params);
+    if (!answer) {
+      const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } }).catch(() => null);
+      if (res?.ok) completed.set(params, (answer = (await res.json()) as Hit[]));
+    }
+    if (answer) heard = answer;
+  }
+  return suggestions(begun, cities, answer ?? heard, at, !!answer);
+}
+
 /** The router's answer for the way between two points, found or not (`road`, `why`); null offline or when it fails. */
 async function wayAt(a: At, b: At, name: string, mode: Mode): Promise<Found | null> {
   if (!navigator.onLine) return null;
@@ -540,12 +566,12 @@ export function clearWay() {
 /**
  * Where a place in the world is: its region, country and coordinates, and how far it is from you when your position
  * is known (it isn't waited for: the question is about the place). Pins it on the world map. Null when no place has
- * that name, so the question goes to the chat instead.
+ * that name, so the question goes to the chat instead. `known`: the very place, picked from the suggestions.
  */
-export async function showPlace(name: string): Promise<string | null> {
+export async function showPlace(name: string, known?: Spot & { detail: string }): Promise<string | null> {
   const mine = ++latest;
   const fix = gps.state.fix;
-  const found = await resolvePlace(name, fix, false, "driving");
+  const found: Found | null = known ?? (await resolvePlace(name, fix, false, "driving"));
   if (!found) return null;
   const km = fix ? distanceKm(fix.lat, fix.lon, found.lat, found.lon) : null;
   const reply = placeLine({ ...found, km, also: found.also });

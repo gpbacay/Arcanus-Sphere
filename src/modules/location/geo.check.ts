@@ -5,6 +5,7 @@ import {
   airportFor,
   choosePlace,
   closestCalled,
+  completions,
   decodePolyline,
   directions,
   distanceKm,
@@ -20,6 +21,7 @@ import {
   simplify,
   splitFerries,
   stillMap,
+  suggestions,
   wayProgress,
   steady,
   stepsLine,
@@ -176,6 +178,50 @@ const parks: Hit[] = [
 assert.equal(choosePlace("park", parks, [], 7.07, 125.61)?.hit.name, "People's Park");
 assert.equal(choosePlace("park", parks, [{ name: "Park", lat: 37.6, lon: 74.9, kind: "village", detail: "Gilgit-Baltistan, Pakistan" }], 7.07, 125.61)?.hit.name, "People's Park"); // not a village called Park abroad
 assert.equal(choosePlace("Atlantis", [], []), null);
+
+// As you type: what the geocoder completes it to, and the shipped cities, which are all there is offline.
+const shipped: Place[] = [...places, ["London", "Westminster", "United Kingdom", 51.5, -0.1167, 8567000], ["London", "Ontario", "Canada", 42.97, -81.25, 346765], ["Longyan", "Fujian", "China", 25.18, 117.03, 263304], ["São Paulo", "São Paulo", "Brazil", -23.5587, -46.625, 18845000], ["Paris", "Texas", "United States", 33.6625, -95.5477, 25171], ["Paris", "Île-de-France", "France", 48.8667, 2.3333, 9904000]];
+const inDavao = { lat: 7.07, lon: 125.61 };
+const offered = (q: string, found: Hit[] = [], answered = false, at: typeof inDavao | null = inDavao) => suggestions(q, shipped, found, at, answered).map((s) => placeLabel(s, true));
+assert.deepEqual(offered("dav"), ["Davao, Davao del Sur, Philippines"]);
+assert.deepEqual(offered("sao"), ["São Paulo, Brazil"]); // typed without its accent
+assert.deepEqual(offered("paris tex"), ["Paris, Texas, United States"]);
+assert.deepEqual(offered("ondon"), []); // the start of a word, not its middle
+assert.deepEqual(offered(" "), []);
+const davao: Hit = { name: "Davao City", lat: 7.0649, lon: 125.6079, kind: "city", detail: "Davao Region, Philippines" };
+const river: Hit = { name: "Davao River", lat: 7.39, lon: 125.35, kind: "river", detail: "Davao Region, Philippines" };
+assert.deepEqual(offered("davao", [river, davao], true), ["Davao City, Davao Region, Philippines", "Davao River, Davao Region, Philippines"]); // the shipped Davao is that city: once, as the geocoder names it
+// The geocoder, asked round Davao, has only shops for "lon": the city everyone knows leads them.
+const street: Hit = { name: "London Street", lat: 7.1, lon: 125.6, kind: "residential", detail: "Davao City, Philippines" };
+assert.deepEqual(offered("lon", [street, { ...street, lat: 7.101 }], true).slice(0, 2), ["London, Westminster, United Kingdom", "London Street, Davao City, Philippines"]);
+assert.equal(offered("lon", [street, { ...street, lat: 7.101 }], true).filter((s) => s.startsWith("London Street")).length, 1); // one street in two pieces
+// A small one far off doesn't: the barangay down the road is first.
+const isidro: Hit = { name: "San Isidro", lat: 7.2, lon: 125.63, kind: "village", detail: "Davao City, Philippines" };
+assert.equal(suggestions("san isi", [["San Isidro", "Ciudad de Buenos Aires", "Argentina", -34.47, -58.53, 45190]], [isidro], inDavao, true)[0].detail, "Davao City, Philippines");
+// Its best answer stands though it is spelt otherwise; the shops inside the mall you typed don't.
+assert.deepEqual(offered("sm la", [mall, { ...mall, name: "Happy Lemon" }], true), ["SM Lanang, Davao City, Philippines"]);
+assert.deepEqual(offered("wien", [{ name: "Vienna", lat: 48.2, lon: 16.37, kind: "city", detail: "Austria" }], true), ["Vienna, Austria"]);
+assert.deepEqual(offered("wienx", [{ name: "Vienna", lat: 48.2, lon: 16.37, kind: "city", detail: "Austria" }]), []); // an answer to what you typed before: only while it still fits
+assert.deepEqual(offered("davao city"), ["Davao, Davao del Sur, Philippines"]); // however a city is called
+assert.deepEqual(offered("davao ci", [{ ...davao, name: "Davao" }]), ["Davao, Davao Region, Philippines"]); // the place search's too, kept as you type on
+// What Transitous completes a name to: its areas by how high they are, bus stops left out.
+const area = (adminLevel: number, name: string, isDefault = false) => ({ adminLevel, name, default: isDefault });
+const ph = [area(2, "Philippines"), area(3, "Davao Region")];
+const labels = completions([
+  { type: "PLACE", name: "Davao", category: "place_6", lat: 7.06, lon: 125.61, country: "PH", areas: [...ph, area(6, "Davao City"), area(8, "Poblacion District", true)] },
+  { type: "PLACE", name: "Davao del Sur", category: "state", lat: 6.7, lon: 125.36, country: "PH", areas: [...ph, area(4, "Davao del Sur"), area(6, "Hagonoy", true)] },
+  { type: "PLACE", name: "SM Lanang", category: "shop_other_16", lat: 7.1, lon: 125.63, country: "PH", areas: [...ph, area(6, "Davao City"), area(8, "Agdao District", true)] },
+  { type: "ADDRESS", name: "Rue de Rivoli", lat: 48.86, lon: 2.34, country: "FR", areas: [area(2, "France"), area(3, "Metropolitan France"), area(4, "Ile-de-France"), area(6, "Paris"), area(8, "Paris", true)] },
+  { type: "STOP", name: "Toril", lat: 40.25, lon: -1.49, country: "ES", areas: [] },
+  { type: "PLACE", name: "São Paulo ,  - ", category: "place_6", lat: -23.55, lon: -46.63, country: "BR", areas: [area(2, "Brazil"), area(4, "São Paulo"), area(8, "São Paulo", true)] },
+  { type: "PLACE", name: "Japan", category: "country", lat: 36.57, lon: 139.24, country: "JP", areas: [area(2, "Japan"), area(4, "Gunma Prefecture"), area(7, "Kiryu", true)] },
+]);
+assert.deepEqual(labels.map((h) => placeLabel(h, true)), ["Davao, Davao Region, Philippines", "Davao del Sur, Philippines", "SM Lanang, Davao City, Davao Region, Philippines", "Rue de Rivoli, Paris, Ile-de-France, France", "São Paulo, Brazil", "Japan"]);
+assert.equal(labels[0].kind, "city");
+assert.equal(suggestions("l", shipped, [], null).length, 3);
+assert.equal(suggestions("dav", shipped, [], null)[0].km, null);
+assert.ok(suggestions("dav", shipped, [], inDavao)[0].km! < 6);
+assert.equal(suggestions("a", Array.from({ length: 20 }, (_, i): Place => [`A${i}`, "", "X", i, i, i]), [], null).length, 6);
 
 assert.equal(placeLabel({ name: "Toril", detail: "Davao City, Philippines" }, false), "Toril, Davao City");
 assert.equal(placeLabel({ name: "Toledo", detail: "Castile-La Mancha, Spain" }, true), "Toledo, Castile-La Mancha, Spain");

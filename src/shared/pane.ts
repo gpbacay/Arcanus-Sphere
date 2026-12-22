@@ -137,6 +137,9 @@ if (typeof window !== "undefined") {
  *  with room on both sides of it. */
 export const cover = new Store({ left: 0, right: 0, bottom: 0, middle: 0 });
 
+/** The map's search is offering places. On a phone its list opens where the chat lies over the map, so the chat steps back. */
+export const choosing = new Store({ on: false });
+
 /** What the world map must credit for what it draws (its tiles' makers), as text and links in a row. */
 export type Credit = { text: string; href?: string };
 export const credits = new Store<{ row: Credit[] }>({ row: [] });

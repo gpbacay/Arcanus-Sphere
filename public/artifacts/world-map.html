@@ -17,7 +17,10 @@
                                    kind "road": a routed way (car, foot, bike, sea, public transport or air), its
                                    stretches in legs ([{ mode, line, color? }]) and its steps ([{ text, km, at, turn }]);
                                    "straight": the great circle where no way is known; "place": a pin, no line.
-    arcanus.call("map.search", name)              pins the place found; null when there is none
+    arcanus.call("map.search", name, place?)      pins the place found, or the very one suggested; null when there is none
+    arcanus.call("map.suggest", begun, ask?)      [{ name, detail, lat, lon, km }]: what a name begun may be, from this
+                                                  device at once; with ask, from the place search too
+    arcanus.call("map.choosing", open)            the suggestions are open: on a phone the chat over them steps back
     arcanus.call("map.pin", lat, lon)             drops a pin
     arcanus.call("map.route", to, mode, from?)    the way to { name, lat, lon }; null when drawn, else why not
     arcanus.call("map.progress", fromStep)        { next, toNext, left, gap }: where you are along the way
@@ -156,19 +159,17 @@
   .dock > * {
     pointer-events: auto;
   }
+  /* The field, and under it on the same surface what the letters typed may be. */
   .search {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
-    min-height: 48px;
-    padding: 0 4px;
-    border-radius: var(--shape-full);
+    gap: 0 4px;
+    padding: 4px;
+    border-radius: 24px; /* half the field's height: a pill, and with the list open a card */
     background: var(--surface-container-high);
     box-shadow: var(--elevation-2);
-  }
-  .search:focus-within {
-    box-shadow: inset 0 0 0 2px var(--primary), var(--elevation-2);
   }
   .search input {
     flex: 1;
@@ -185,6 +186,51 @@
     color: var(--on-surface-variant);
   }
   .search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .hints {
+    flex: 1 0 100%;
+    max-height: min(344px, 50vh);
+    margin: 4px -4px -4px; /* its rows reach the surface's edges */
+    padding: 4px 0 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--outline-variant);
+    border-radius: 0 0 24px 24px;
+    list-style: none;
+  }
+  .hints li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 52px;
+    padding: 6px 16px 6px 15px;
+    color: var(--on-surface-variant);
+    cursor: pointer;
+  }
+  .hints li:is(:hover, [aria-selected="true"]) {
+    background: var(--fill-2);
+  }
+  .hints p {
+    overflow: hidden;
+    font: var(--body-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hints b {
+    font-weight: 600;
+    color: var(--on-surface);
+  }
+  .hints .sub {
+    font: var(--body-small);
+  }
+  .hints .far {
+    flex: none;
+    font: var(--body-small);
+    font-variant-numeric: tabular-nums;
+  }
+  /* While you choose, the list has the card's place. */
+  .dock:has(#hints:not([hidden])) .card {
     display: none;
   }
   .card {
@@ -685,8 +731,9 @@
   <!-- Not a form: a sealed page can't submit one. -->
   <div class="search" role="search">
     <button type="button" class="icon-btn" id="go" aria-label="Search" title="Search" data-icon="search"></button>
-    <input id="q" type="search" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" maxlength="80" enterkeyhint="search" />
+    <input id="q" type="search" role="combobox" aria-expanded="false" aria-controls="hints" aria-autocomplete="list" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" spellcheck="false" maxlength="80" enterkeyhint="search" />
     <button type="button" class="icon-btn" id="clear" aria-label="Clear the search and the map" title="Clear" data-icon="x" hidden></button>
+    <ul class="hints" id="hints" role="listbox" aria-label="Suggestions" hidden></ul>
   </div>
   <section class="card" id="card" aria-label="Place and directions" aria-live="polite" hidden></section>
 </div>
@@ -948,6 +995,7 @@
 
   /** Forget what was asked: a pin pressed, or everything cleared. */
   function reset() {
+    closeHints();
     asked++;
     pending = null;
     working = problem = "";
@@ -1007,7 +1055,64 @@
     else if (act.startsWith("mode-")) route(trip.to, trip.from, act.slice(5));
   });
 
-  async function search() {
+  // —— What the letters typed may be ——
+
+  let hints = []; // the places offered
+  let on = -1; // the one the arrow keys are at; -1, your own words
+  let begun = 0; // the newest letters: an answer to older ones is dropped
+  let asking; // the place search is asked once you pause, not at every key
+
+  const words = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+  /** A name with the letters you typed standing out. */
+  function lettered(name, typed) {
+    return name.split(/(\s+)/).map((word) => {
+      const n = Math.max(0, ...typed.filter((t) => words(word)[0]?.startsWith(t)).map((t) => t.length));
+      return n ? `<b>${esc(word.slice(0, n))}</b>${esc(word.slice(n))}` : esc(word);
+    }).join("");
+  }
+  function showHints(found) {
+    const typed = words($("q").value);
+    hints = found;
+    on = -1;
+    $("hints").innerHTML = found.map((h, i) => `<li role="option" id="hint-${i}" aria-selected="false">${icon("map-pin")}<div class="grow"><p>${lettered(h.name, typed)}</p><p class="sub">${esc(h.detail)}</p></div>${h.km === null ? "" : `<span class="far">${km(h.km)}</span>`}</li>`).join("");
+    if ($("hints").hidden === !!found.length) arcanus.call("map.choosing", !!found.length).catch(() => {});
+    $("hints").hidden = !found.length;
+    $("hints").scrollTop = 0;
+    $("q").setAttribute("aria-expanded", String(!!found.length));
+    $("q").removeAttribute("aria-activedescendant");
+  }
+  function closeHints() {
+    begun++;
+    clearTimeout(asking);
+    if (hints.length) showHints([]);
+  }
+  function suggest() {
+    const q = $("q").value.trim();
+    const mine = ++begun;
+    clearTimeout(asking);
+    moveTo(-1); // typing on: back to your own words
+    if (q.length < 2) return showHints([]);
+    // Once the arrow keys are in the list it holds still.
+    const offer = (ask) => arcanus.call("map.suggest", q, ask).then((found) => mine === begun && on < 0 && showHints(found), () => {});
+    offer(false);
+    asking = setTimeout(offer, 300, true);
+  }
+  function moveTo(i) {
+    $("hints").children[on]?.setAttribute("aria-selected", "false");
+    on = i;
+    const row = $("hints").children[on];
+    row?.setAttribute("aria-selected", "true");
+    row?.scrollIntoView({ block: "nearest" });
+    if (row) $("q").setAttribute("aria-activedescendant", row.id);
+    else $("q").removeAttribute("aria-activedescendant");
+  }
+
+  /** Find what's typed, or go to the very place `hint` offers. */
+  async function search(hint) {
+    if (hint) {
+      $("q").value = hint.name;
+      $("q").blur(); // a phone's keyboard makes way for the place
+    }
     const q = $("q").value.trim();
     if (!q) return $("q").focus();
     reset();
@@ -1015,7 +1120,7 @@
     working = "Searching…";
     searched = true;
     render();
-    const found = await arcanus.call("map.search", q).catch(() => undefined);
+    const found = await arcanus.call("map.search", q, hint).catch(() => undefined);
     if (mine !== asked) return;
     working = "";
     if (!found) {
@@ -1024,9 +1129,31 @@
     }
     render();
   }
-  $("go").addEventListener("click", search);
-  $("q").addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && search());
-  $("q").addEventListener("input", () => ($("clear").hidden = !way && !pending && !$("q").value));
+  $("go").addEventListener("click", () => search());
+  $("q").addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (e.key === "Enter") search(hints[on]);
+    else if (step && hints.length) {
+      e.preventDefault();
+      const rows = hints.length + 1; // and your own words, past either end
+      moveTo(((on + 1 + step + rows) % rows) - 1);
+    } else if (e.key === "Escape" && hints.length) {
+      e.preventDefault(); // closes the list; a second one clears the field
+      closeHints();
+    }
+  });
+  $("q").addEventListener("input", () => {
+    $("clear").hidden = !way && !pending && !$("q").value;
+    suggest();
+  });
+  $("q").addEventListener("click", () => hints.length || suggest());
+  $("q").addEventListener("blur", closeHints);
+  $("hints").addEventListener("mousedown", (e) => e.preventDefault()); // the field keeps the focus, so a press isn't a blur first
+  $("hints").addEventListener("click", (e) => {
+    const row = e.target.closest("li");
+    if (row) search(hints[[...$("hints").children].indexOf(row)]);
+  });
   $("clear").addEventListener("click", () => {
     clear();
     $("q").focus();

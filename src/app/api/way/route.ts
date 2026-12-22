@@ -4,6 +4,7 @@
 //   GET /api/way?q=Digos&lat=6.95&lon=125.47&route=0          the place only, so a second call can start the way there
 //   GET /api/way?q=Kyoto&route=0                              anywhere in the world, with no point to start from
 //   GET /api/way?to=7.12,125.64&name=DVO&lat=…&lon=…          the way to a point (an airport), no place search
+//   GET /api/way?suggest=dav&lat=7.07&lon=125.61              what a name begun may be, best first
 //   &profile=driving|foot|cycling|sea|transit                 how it is travelled; &via=SUBWAY,METRO the transit kind
 // Photon is asked twice: around the point and with no point (Nominatim when Photon doesn't answer). A place with that
 // very name close to the point wins, otherwise the best known in the world (geo choosePlace). The road and its turns are OSRM's, on the FOSSGIS servers
@@ -13,7 +14,7 @@
 // timetables), leaving now; where it has no timetable, the drive, said so. Flights are the browser's own (airports.json).
 // Same gate as the web relay: only Arcanus's own page, via the x-arcanus header.
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
-import { choosePlace, directions, distanceKm, placeLabel, simplify, splitFerries, stepsLine, transitWay, VIA_WORD, type Hit, type Itinerary, type RouteStep } from "@/modules/location/geo";
+import { choosePlace, completions, directions, distanceKm, placeLabel, simplify, splitFerries, stepsLine, transitWay, VIA_WORD, type Hit, type Itinerary, type RouteStep } from "@/modules/location/geo";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,17 @@ async function photon(q: string, at: { lat: number; lon: number } | null): Promi
   const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}${near}&limit=10&lang=en`, { headers: UA, signal: AbortSignal.timeout(5_000) });
   if (!res.ok) throw new Error("The place search failed.");
   return hits(await res.json());
+}
+
+/**
+ * What a name half typed may be, the places round `at` first: Transitous's search, which is made for it. Not Photon's,
+ * which shuts out a computer that asks every second (the pin search needs it), nor Nominatim's, whose policy forbids it.
+ */
+async function complete(begun: string, at: At | null): Promise<Hit[]> {
+  const near = at ? `&place=${at.lat},${at.lon}&placeBias=1` : "";
+  const res = await fetch(`https://api.transitous.org/api/v1/geocode?text=${encodeURIComponent(begun)}&language=en&numResults=20${near}`, { headers: UA, signal: AbortSignal.timeout(5_000) });
+  if (!res.ok) throw new Error("The place search failed.");
+  return completions(await res.json());
 }
 
 type Found = { name?: string; display_name?: string; lat: string; lon: string; addresstype?: string; type?: string; address?: Record<string, string> };
@@ -141,6 +153,8 @@ export async function GET(request: Request) {
   const asked = params.get("profile");
   const profile: Profile = asked === "foot" || asked === "cycling" || asked === "sea" || asked === "transit" ? asked : "driving";
   const route = params.get("route") !== "0" && !!at;
+  const begun = params.get("suggest")?.trim().slice(0, 80);
+  if (begun) return complete(begun, at).then((found) => reply(found), () => reply({ error: "The place search didn't answer." }, 502));
   if (!q && !to) return reply({ error: "Pass q, or to=lat,lon." }, 400);
   try {
     let place: { name: string; detail: string; kind: string; lat: number; lon: number; also: string[] };

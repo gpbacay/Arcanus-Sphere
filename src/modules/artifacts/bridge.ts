@@ -23,13 +23,13 @@
 // needs neither: it reaches no file but its own.
 import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
-import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, setMyLocation, forgetMyLocation, showPlace, trip, type Spot } from "@/modules/location";
+import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, setMyLocation, forgetMyLocation, showPlace, suggestPlaces, trip, type Spot } from "@/modules/location";
 import { clearMind, mind, pickThought, processes } from "@/modules/mind";
 import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
-import { cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
+import { choosing, cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { linkModules } from "./modules";
@@ -179,7 +179,9 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "map.forget": onGesture(() => forgetMyLocation()),
   // The map's search, pins and directions. A search or a route reaches the geocoder or the router, so it waits for a
   // press. A dropped pin and a step's progress stay on this device, and a reroute sends only where this device is.
-  "map.search": onGesture((name: string) => showPlace(String(name).slice(0, 80))),
+  "map.search": onGesture((name: string, place?: { detail?: string }) => showPlace(String(name).slice(0, 80), place ? { ...spot(place), detail: String(place.detail ?? "").slice(0, 160) } : undefined)),
+  // As you type: from this device alone, and with `ask` from the geocoder too.
+  "map.suggest": (begun: string, ask?: boolean) => (ask ? onGesture(suggestPlaces) : suggestPlaces)(String(begun).slice(0, 80), !!ask),
   "map.pin": (lat: number, lon: number) => {
     const at = spot({ lat, lon });
     return dropPin(at.lat, at.lon);
@@ -188,6 +190,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "map.reroute": () => reroute(),
   "map.progress": (from: number) => progress(Math.max(0, Math.trunc(Number(from)) || 0)),
   "map.clear": () => clearWay(),
+  "map.choosing": (on: boolean) => choosing.set({ on: on === true }),
   // The map's credits, in the status bar instead of over the map: text, and links to the web only.
   "map.credits": (row: Credit[]) =>
     creditMap((Array.isArray(row) ? row : []).slice(0, 20).map(({ text, href }) => ({ text: String(text).slice(0, 200), ...(href ? { href: webAddress(href) } : {}) }))),
@@ -335,6 +338,7 @@ export function connect(frame: () => Window | null | undefined, artifact: string
   return {
     sendAll,
     off() {
+      choosing.set({ on: false }); // a list open as the map goes
       offs.forEach((off) => off());
       asked.forEach((stop) => stop());
       queued.forEach((frameId) => cancelAnimationFrame(frameId));

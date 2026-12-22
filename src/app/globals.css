@@ -4738,10 +4738,10 @@ button.md-wiki:hover {
     border-radius: var(--shape-lg);
     background: var(--surface-container);
   }
-  /* The map is bright and busy, and you pan it: there the chat is narrower, its words on cards. In the middle, as over
-     the sphere, unless the window is too narrow for the map's search and directions beside it (below). */
+  /* The map is bright and busy: there the chat's words are on cards. In the middle and as wide as over the sphere, less
+     what the map's search and directions need beside it: 320px a side, and in a small pane they share what there is. */
   .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel {
-    --chat-w: min(380px, 45%);
+    --chat-w: min(620px, max(min(380px, 45%), 100% - 640px));
     --msg-shadow: none;
     --msg-backing: color-mix(in srgb, var(--surface-container-low) 90%, transparent);
     --msg-user-bg: var(--surface-container-high);
@@ -5175,6 +5175,10 @@ button.md-wiki:hover {
     z-index: 20;
     background: none;
     pointer-events: none;
+  }
+  /* The map's search is offering places, where the chat lies: it steps back until you have chosen. */
+  .app-shell:has(> .artifacts-pane[data-choosing]) > .panel {
+    visibility: hidden;
   }
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > *,
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] .thread > * {

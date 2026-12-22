@@ -10,7 +10,7 @@ import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { AR_ENGINE, CHAT, chatFloats, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, THOUGHTS, usePlace, type Section } from "@/shared/pane";
+import { choosing, AR_ENGINE, CHAT, chatFloats, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, THOUGHTS, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -113,11 +113,14 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   // that covers, measured from where the composer is drawn: across the foot on a phone, else down one side, or (the map,
   // on a wide window) down the middle.
   const floats = !!file && chatFloats(file.name);
+  const finding = useStore(choosing, (s) => s.on);
   const main = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = main.current;
     if (!el) return;
+    let live = true; // the tab this measures for: the frames it asked for still come after another is chosen
     const measure = () => {
+      if (!live) return;
       const page = el.getBoundingClientRect();
       const composer = document.querySelector(".panel[data-at] > .composer");
       const chat = composer && getComputedStyle(composer).visibility !== "hidden" ? composer.getBoundingClientRect() : null;
@@ -142,6 +145,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     // A page moved, closed or brought to the front can move the chat without resizing either: once it has drawn.
     const off = pane.subscribe(() => requestAnimationFrame(() => requestAnimationFrame(measure)));
     return () => {
+      live = false;
       observer.disconnect();
       off();
     };
@@ -180,7 +184,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     : [];
 
   return (
-    <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-map={file?.name === MAP || undefined} data-chat={active?.id === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
+    <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-choosing={finding || undefined} data-map={file?.name === MAP || undefined} data-chat={active?.id === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
         <div className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
           {tabs.map((tab) => {

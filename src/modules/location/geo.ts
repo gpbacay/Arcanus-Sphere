@@ -257,6 +257,67 @@ export function choosePlace(query: string, near: Hit[], world: Hit[], lat?: numb
   return { hit, also: also.slice(0, 2) };
 }
 
+/** A place as Transitous's search gives it: `areas`, all it lies in, the country at level 2 and smaller ones above. */
+export type Match = { type: string; name: string; category?: string; lat: number; lon: number; country?: string; areas?: { name: string; adminLevel: number; default?: boolean }[] };
+
+/** What Transitous completes a name to. Its stops are left out: nearly all are a bus's. */
+export function completions(matches: Match[]): Hit[] {
+  return matches.flatMap((m) => {
+    const name = m.name.replace(/\s*,\s*-\s*$/, "").trim(); // "São Paulo ,  - "
+    if (m.type === "STOP" || !name || !Number.isFinite(m.lat) || !Number.isFinite(m.lon)) return [];
+    const level = (n: number) => m.areas?.find((a) => a.adminLevel === n)?.name;
+    const icon = (m.category ?? "street").replace(/_\d+$/, "");
+    const kind = icon === "place" ? "city" : icon === "place_capital" ? "town" : icon;
+    // A town is level 8 in most countries. In the Philippines that is a city's district, and the city is level 6.
+    const town = (m.country === "PH" && level(6)) || m.areas?.find((a) => a.default)?.name;
+    const parts = kind === "country" ? [] : [["city", "state"].includes(kind) ? "" : town, level(4) ?? level(3), level(2)];
+    return [{ name, lat: m.lat, lon: m.lon, kind, detail: [...new Set(parts)].filter((p) => p && p !== name).join(", ") }];
+  });
+}
+
+/** A place offered while you type its name. `km`: from where you are, when that is known. */
+export type Suggestion = Hit & { km: number | null };
+const OFFERED = 6;
+const BIG = 500_000; // people: a city everyone may mean, wherever they are
+const wordsOf = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * What the map's search box offers for the letters typed so far. `found` is what the geocoder completes them to, asked
+ * round where you are (`answered`: to these very letters, not to fewer of them); `cities` the places Arcanus ships,
+ * which answer at once and offline. A place fits when every word typed starts one of its own, the first of them in its
+ * name. The big city of that name leads, since round you the geocoder may know only shops called after it; then the
+ * geocoder's, in its order; then the other cities.
+ */
+export function suggestions(query: string, cities: Place[], found: Hit[], at: { lat: number; lon: number } | null, answered = false): Suggestion[] {
+  const typed = wordsOf(query);
+  if (!typed.length) return [];
+  const fits = (h: Hit) => {
+    const own = wordsOf(h.name);
+    if (!own.some((w) => w.startsWith(typed[0]))) return false; // nearly every city, at every key: no more work for it
+    const all = [...own, ...wordsOf(h.detail), ...(h.kind === "city" ? ["city"] : [])]; // "davao city" is Davao
+    return typed.every((t) => all.some((w) => w.startsWith(t)));
+  };
+  const km = (p: { lat: number; lon: number }) => (at ? distanceKm(at.lat, at.lon, p.lat, p.lon) : null);
+  const known = cities
+    .flatMap(([name, region, country, lat, lon, people]) => {
+      const hit = { name, lat, lon, kind: "city", detail: [region !== name ? region : "", country].filter(Boolean).join(", ") };
+      return fits(hit) ? [{ hit, people, weight: people / ((km(hit) ?? 0) + 100) }] : [];
+    })
+    .sort((a, b) => b.weight - a.weight);
+  // Its first answer stands even when it is spelt otherwise ("wien", Vienna). The rest must fit: for "sm la" it adds every shop in the mall.
+  const heard = found.filter((h, i) => (answered && i === 0) || fits(h));
+  const same = (a: Hit, b: Hit) => {
+    const apart = distanceKm(a.lat, a.lon, b.lat, b.lon);
+    if (a.name === b.name && a.detail === b.detail) return apart < 2;
+    const [p, q] = [a.name.toLowerCase(), b.name.toLowerCase()];
+    return PLACE_KIND.has(a.kind) && PLACE_KIND.has(b.kind) && apart < 25 && (p.startsWith(q) || q.startsWith(p)); // Davao, Davao City
+  };
+  const lead = known.slice(0, 1).filter((c) => c.people >= BIG).map(({ hit }) => heard.find((h) => same(h, hit)) ?? hit);
+  const offered: Hit[] = [];
+  for (const h of [...lead, ...heard, ...known.map((c) => c.hit)]) if (offered.length < OFFERED && !offered.some((o) => same(o, h))) offered.push(h);
+  return offered.map((h) => ({ ...h, km: km(h) }));
+}
+
 /** "Toril, Davao City" for a place near the start; "Toledo, Castile-La Mancha, Spain" for one far off, where the region and country say which. */
 export function placeLabel(hit: Pick<Hit, "name" | "detail">, far: boolean) {
   const parts = hit.detail.split(",").map((p) => p.trim()).filter((p) => p && p.toLowerCase() !== hit.name.toLowerCase());
