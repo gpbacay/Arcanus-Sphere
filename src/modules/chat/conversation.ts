@@ -1309,7 +1309,7 @@ export const COMMANDS = [
   { name: "/stop", hint: "Stop this conversation's reply, or the voice" },
   { name: "/clear", hint: "Start a new conversation" },
   { name: "/browse", hint: "Open a page or search the web: /browse <address or words>" },
-  { name: "/files", hint: "Open the Operating System: its files (.arcanus), editor, git and terminal" },
+  { name: "/files", hint: "Open the File System: its files (.arcanus), editor, git and terminal" },
   { name: "/remember", hint: "Keep a note in .arcanus/memory: /remember <note>" },
   { name: "/teach", hint: "Teach Arcanus what your last message needed: /teach <route>" },
   { name: "/skill", hint: "Make a skill: /skill <name> <instructions>" },
@@ -1371,8 +1371,8 @@ function command(chatId: string, input: string) {
     return out([...COMMANDS, ...skills].map((c) => `${c.name.padEnd(10)} ${c.hint}`).join("\n"));
   }
   if (name === "/files") {
-    openPane("os");
-    return out(`The Operating System is open. Arcanus keeps its own in ${HOME}/, in ${workspace.state.name || "its home"}.`);
+    openPane("files");
+    return out(`The File System is open. Arcanus keeps its own in ${HOME}/, in ${workspace.state.name || "its home"}.`);
   }
   // Its own files, source and git (workspace/terminal.ts).
   const file = fileCommand(name, arg);
@@ -1410,7 +1410,7 @@ function command(chatId: string, input: string) {
     if (!skillName || !words.length) return out("/skill <name> <instructions> makes a skill. Run it with /<name> <message>.");
     return later(async () => {
       const made = await createSkill(skillName, words.join(" "));
-      return `Made /${made.name}. Its instructions are in ${made.path}: edit them in the Operating System.`;
+      return `Made /${made.name}. Its instructions are in ${made.path}: edit them in the File System.`;
     });
   }
   if (name === "/save") {
@@ -1498,7 +1498,7 @@ export function send(text: string) {
   return true;
 }
 
-chatLine.send = send; // the Operating System's terminal and Run menu hand lines to the chat through this
+chatLine.send = send; // the File System's terminal and Run menu hand lines to the chat through this
 
 /** Replace a user message with `text` and answer it again; everything after it is dropped. */
 export function resend(id: string, text: string) {

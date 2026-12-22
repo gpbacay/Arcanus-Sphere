@@ -16,12 +16,12 @@ import { source, sourceGit } from "./source";
 import { exec } from "./TerminalView";
 import { Tree } from "./Tree";
 
-/** The Operating System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, use
+/** The File System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, use
  *  git, and manage the agents. `agents`: that view, handed in by the composition root (it is the chat's). `dock`: the
  *  bottom panel (the terminal, the Graph of Thought), drawn here only while this pane draws the editor too. */
-export function OperatingSystem({ agents, dock }: { agents?: ReactNode; dock?: ReactNode }) {
-  const { home, at, wide, front } = usePlace("os");
-  return home ? <OperatingSystemPane at={at} wide={wide} front={front} agents={agents} dock={dock} /> : null;
+export function FileSystem({ agents, dock }: { agents?: ReactNode; dock?: ReactNode }) {
+  const { home, at, wide, front } = usePlace("files");
+  return home ? <FileSystemPane at={at} wide={wide} front={front} agents={agents} dock={dock} /> : null;
 }
 
 const baseName = (path: string) => path.split("/").pop() ?? path;
@@ -43,9 +43,9 @@ function MenuBar({ menus }: { menus: [string, Item[]][] }) {
   }, [open]);
 
   return (
-    <div className="os-menubar" ref={ref} onKeyDown={(e) => e.key === "Escape" && setOpen(null)}>
+    <div className="fs-menubar" ref={ref} onKeyDown={(e) => e.key === "Escape" && setOpen(null)}>
       {menus.map(([name, items]) => (
-        <div key={name} className="os-menu">
+        <div key={name} className="fs-menu">
           <button type="button" aria-haspopup="menu" aria-expanded={open === name} onClick={() => setOpen(open === name ? null : name)} onPointerEnter={() => open && setOpen(name)}>
             {name}
           </button>
@@ -80,7 +80,7 @@ function MenuBar({ menus }: { menus: [string, Item[]][] }) {
   );
 }
 
-function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | null; wide: boolean; front: boolean; agents?: ReactNode; dock?: ReactNode }) {
+function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null; wide: boolean; front: boolean; agents?: ReactNode; dock?: ReactNode }) {
   const kind = useStore(workspace, (s) => s.kind);
   const name = useStore(workspace, (s) => s.name);
   const lost = useStore(workspace, (s) => s.reconnect);
@@ -200,7 +200,7 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
         null,
         { label: "Save", kbd: "Ctrl+S", off: !tab || tab.text === tab.saved, run: act(() => saveTab(active)) },
         { label: "Close file", off: !tab, run: () => closeFile(active) },
-        { label: "Close Operating System", run: () => closePane("os") },
+        { label: "Close File System", run: () => closePane("files") },
       ],
     ],
     [
@@ -301,8 +301,8 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
 
   return (
     <section
-      className="side-pane os-pane"
-      aria-label="Operating System"
+      className="side-pane fs-pane"
+      aria-label="File System"
       data-at={at ?? undefined}
       data-wide={wide || undefined}
       data-front={front || undefined}
@@ -315,11 +315,11 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
         step();
       }}
     >
-      <header className="pane-head os-head">
-        <h2 className="sr-only">Operating System</h2>
-        <div className="os-views" role="tablist" aria-label="Operating System views">
+      <header className="pane-head fs-head">
+        <h2 className="sr-only">File System</h2>
+        <div className="fs-views" role="tablist" aria-label="File System views">
           {views.map(([id, label, Icon]) => (
-            <button key={id} type="button" role="tab" className="os-view" aria-selected={view === id} aria-label={label.split(":")[0]} title={label} onClick={() => ide.set({ view: id })}>
+            <button key={id} type="button" role="tab" className="fs-view" aria-selected={view === id} aria-label={label.split(":")[0]} title={label} onClick={() => ide.set({ view: id })}>
               <Icon size={15} aria-hidden />
             </button>
           ))}
@@ -327,12 +327,12 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
         <span className="pane-sub truncate" title={kind === "home" ? "Arcanus's private folder in this browser" : "A folder on this device"}>
           {name || "…"}
         </span>
-        <PaneControls page="os" title="Operating System" />
+        <PaneControls page="files" title="File System" />
       </header>
 
       <MenuBar menus={menus} />
       {view === "files" ? (
-        <div className="os-nav">
+        <div className="fs-nav">
           <button type="button" className="icon-btn" aria-label="Back" title="Back (Alt+←)" disabled={!canBack} onClick={() => travel(-1)}>
             <ArrowLeft size={15} />
           </button>
@@ -403,10 +403,10 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
         </p>
       ) : null}
 
-      <div className="os-body">
-        <div className="os-work">
-          <div className="os-main">
-            <div className="os-files" role="tabpanel" aria-label={views.find(([id]) => id === view)?.[1].split(":")[0]}>
+      <div className="fs-body">
+        <div className="fs-work">
+          <div className="fs-main">
+            <div className="fs-files" role="tabpanel" aria-label={views.find(([id]) => id === view)?.[1].split(":")[0]}>
               {view === "files" ? explorer : view === "agents" ? agents : <Git changes={view === "changes"} graph={view === "graph"} />}
             </div>
             {split ? <Center /> : null}
@@ -414,7 +414,7 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
           {dockOpen && !dockAway ? dock : null}
         </div>
       </div>
-      <footer className="os-status">
+      <footer className="fs-status">
         <span className="truncate">/{dir}</span>
         <button
           type="button"

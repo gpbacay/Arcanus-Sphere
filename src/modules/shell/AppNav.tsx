@@ -5,16 +5,16 @@ import { useRef, useState, type ButtonHTMLAttributes, type MouseEvent } from "re
 import { account } from "@/modules/account";
 import { Conversations, startNew, useFresh } from "@/modules/chat";
 import { mind } from "@/modules/mind";
-import { chatShown, openPane, pane, sectionOf, togglePane, type Page } from "@/shared/pane";
+import { chatShown, openPane, pane, sectionOf, SETTINGS, shownAt, togglePane, type Page } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
 import { InstallButton } from "./Install";
-import { Settings, type SectionId } from "./Settings";
+import { openSettings } from "./Settings";
 
 const PAGES: { page: Page; label: string; title: string; icon: LucideIcon }[] = [
   { page: "chat", label: "Chat", title: "Chat", icon: MessageSquare },
   { page: "artifacts", label: "Artifacts", title: "Artifacts: the sphere, the Graph Engine (your files and Arcanus's thoughts), the search engine, the world map, AR and your open files", icon: Shapes },
-  { page: "os", label: "Operating System", title: "Operating System: files, version control, git graph, agents and terminal", icon: FolderOpen },
+  { page: "files", label: "File System", title: "File System: files, version control, git graph, agents and terminal", icon: FolderOpen },
 ];
 
 const RAIL_KEY = "arcanus_side_v1";
@@ -48,18 +48,18 @@ function Avatar({ name }: { name: string }) {
 }
 
 /**
- * The left sidebar: a new conversation, the three pages (the chat, the Artifacts with the open files, the Operating
+ * The left sidebar: a new conversation, the three pages (the chat, the Artifacts with the open files, the File
  * System), your conversations, then you and Settings, side by side. A phone has no room
  * for it: there the same sidebar is a drawer (a popover, so Esc or a tap beside it closes it) behind the menu button of
  * a bar that holds only that button, the mark and you. Arcanus's power switch is on the sphere's own toolbar.
  */
 export function AppNav() {
-  const [open, setOpen] = useState<SectionId | "settings" | null>(null);
   const [rail, setRail] = useState(startsAsRail);
   const side = useRef<HTMLElement>(null);
   // Which pages are open, in whatever section: one string, so the selector returns a primitive.
   const shown = useStore(pane, (s) => PAGES.map((p) => p.page).filter((p) => (p === "chat" ? chatShown(s) : sectionOf(s, p))).join(" "));
   const front = useStore(pane, (s) => s.front);
+  const inSettings = useStore(pane, (s) => s.artifact === SETTINGS && !!shownAt(s, "artifacts"));
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active"));
   const fresh = useFresh();
   const name = useStore(account, (s) => s.user?.name || s.user?.username || "");
@@ -90,7 +90,7 @@ export function AppNav() {
           <Logo size={20} />
           Arcanus
         </span>
-        <button type="button" className="app-nav-btn" aria-label="Account" title={name} aria-haspopup="dialog" onClick={() => setOpen("account")}>
+        <button type="button" className="app-nav-btn" aria-label="Account" title={name} onClick={() => openSettings("account")}>
           <Avatar name={name} />
         </button>
       </header>
@@ -120,16 +120,15 @@ export function AppNav() {
         <Conversations />
         <div className="app-side-foot">
           <InstallButton />
-          <button type="button" className="side-item side-you" aria-label="Account" title={`${name} · your account`} aria-haspopup="dialog" onClick={() => setOpen("account")}>
+          <button type="button" className="side-item side-you" aria-label="Account" title={`${name} · your account`} onClick={() => openSettings("account")}>
             <Avatar name={name} />
             <span className="truncate">{name}</span>
           </button>
-          <button type="button" className="icon-btn" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setOpen("settings")}>
+          <button type="button" className="icon-btn" aria-label="Settings" title="Settings" aria-current={inSettings || undefined} onClick={() => openSettings()}>
             <SettingsIcon size={18} aria-hidden />
           </button>
         </div>
       </nav>
-      {open ? <Settings section={open === "settings" ? undefined : open} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }

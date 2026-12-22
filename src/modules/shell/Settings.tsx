@@ -1,21 +1,21 @@
 "use client";
 
-// Settings, a page over the workbench in the manner of Lendbook's: the categories down the left, the open one on the
-// right, each setting a card. A phone lists the categories first and opens one at a time (globals.css, .settings). It is
-// a full-window dialog rather than a route, so the models loaded behind it stay loaded.
-// To add a category, append it to SECTIONS; to add a setting, a Card or a Toggle in its category.
-import { ArrowLeft, Bot, ChevronRight, Cloud as CloudIcon, Cpu, Info, KeyRound, LogOut, MonitorSmartphone, SlidersHorizontal, User, Volume2, Waypoints, X, type LucideIcon } from "lucide-react";
+// Settings, a tab of the Artifacts while it is open (shared/sections.ts, SETTINGS). A page built into Arcanus, not a file:
+// it takes passwords and keys. The categories stand down the left where the pane is wide and in a row above where it is
+// not, a phone included (globals.css, .settings), and the open one's settings are rows in boxes.
+// To add a category, append it to SECTIONS; to add a setting, a Group or a Toggle in its category.
+import { Cpu, Info, LogOut, Settings as SettingsIcon, SlidersHorizontal, User, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } from "@/modules/account";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { listen } from "@/modules/listen";
-import { canAskQwen, chosenModel, CLAUDE_MODELS, cloudSettings, llm, MODELS, OPENAI_BASES, phoneQwen, runsQwen, saveCloud, setModelSize, setPhoneQwen, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
+import { canAskQwen, chosenModel, CLAUDE_MODELS, cloudModel, cloudSaved, cloudSettings, llm, llmEngine, MODELS, OPENAI_BASES, phoneQwen, runsQwen, saveCloud, setModelSize, setPhoneQwen, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { voice } from "@/modules/voice";
 import { graphNames, hideGraphNames } from "@/modules/workspace";
-import { useStore, type LoadState, type Store } from "@/shared/store";
-import { Logo } from "@/shared/ui/logo";
+import { openArtifact, SETTINGS } from "@/shared/pane";
+import { loadingText, Store, useStore, type LoadState } from "@/shared/store";
 
-export type SectionId = "preferences" | "models" | "account" | "about";
+type SectionId = "preferences" | "models" | "account" | "about";
 const SECTIONS: { id: SectionId; label: string; note: string; icon: LucideIcon; view: ComponentType }[] = [
   { id: "preferences", label: "Preferences", note: "How Arcanus sounds, and what it shows on this device.", icon: SlidersHorizontal, view: Preferences },
   { id: "models", label: "Models", note: "What writes the replies, and where it runs.", icon: Cpu, view: Models },
@@ -23,92 +23,66 @@ const SECTIONS: { id: SectionId; label: string; note: string; icon: LucideIcon; 
   { id: "about", label: "About", note: "What Arcanus is, and what each part of it does.", icon: Info, view: About },
 ];
 
-/** `section`: the category to open on. None: the first, or on a phone the list of them. */
-export function Settings({ section, onClose }: { section?: SectionId; onClose: () => void }) {
-  const [at, setAt] = useState<SectionId | null>(section ?? null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const nav = useRef<HTMLElement>(null);
+/** The category in view. It outlives the tab: Settings opens again where you left it. */
+const at = new Store<{ id: SectionId }>({ id: "preferences" });
+
+/** Open Settings in its tab, on a category or on the one last read. */
+export function openSettings(id: SectionId = at.state.id) {
+  at.set({ id });
+  openArtifact(SETTINGS);
+}
+
+export const SETTINGS_PAGE = { id: SETTINGS, label: "Settings", icon: SettingsIcon, view: <SettingsPage /> };
+
+function SettingsPage() {
+  const open = useStore(at, (s) => SECTIONS.find((c) => c.id === s.id)!);
   const body = useRef<HTMLElement>(null);
   const id = useId();
-  const open = SECTIONS.find((s) => s.id === at) ?? SECTIONS[0];
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  // On a phone the list and the category take each other's place: the focus follows, or it would be lost with the one hidden.
-  useEffect(() => {
-    body.current?.scrollTo({ top: 0 });
-    if (at && !nav.current?.offsetParent) body.current?.focus();
-    else if (!at) nav.current?.querySelector("button")?.focus();
-  }, [at]);
-
+  useEffect(() => void body.current?.scrollTo({ top: 0 }), [open]); // void: Chrome's scrollTo gives a promise, which React would take for a cleanup
   return (
-    <dialog ref={dialog} className="settings" aria-labelledby={`${id}-title`} data-menu={at ? undefined : true} onClose={onClose}>
-      <header className="settings-bar">
-        <button type="button" className="icon-btn settings-back" aria-label="Back to the categories" onClick={() => setAt(null)}>
-          <ArrowLeft size={18} aria-hidden />
-        </button>
-        <span className="settings-mark">
-          <Logo size={20} />
-        </span>
-        <h1 id={`${id}-title`}>Settings</h1>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={() => dialog.current?.close()}>
-          <X size={18} aria-hidden />
-        </button>
-      </header>
-      <nav ref={nav} className="settings-nav" aria-label="Settings categories">
-        <ul>
+    <div className="settings">
+      <div className="settings-room">
+        <nav className="settings-nav" aria-label="Settings categories">
           {SECTIONS.map(({ id: key, label, icon: Icon }) => (
-            <li key={key}>
-              <button type="button" className="side-item" aria-current={key === open.id ? "page" : undefined} onClick={() => setAt(key)}>
-                <Icon size={18} aria-hidden />
-                <span>{label}</span>
-                <ChevronRight size={16} className="settings-more" aria-hidden />
-              </button>
-            </li>
+            <button key={key} type="button" className="side-item" aria-current={key === open.id ? "page" : undefined} onClick={() => at.set({ id: key })}>
+              <Icon size={16} aria-hidden />
+              <span>{label}</span>
+            </button>
           ))}
-        </ul>
-        <button type="button" className="side-item" data-danger onClick={signOut}>
-          <LogOut size={18} aria-hidden />
-          <span>Sign out</span>
-        </button>
-      </nav>
-      <section ref={body} className="settings-body" aria-labelledby={`${id}-section`} tabIndex={-1}>
-        <div className="settings-page">
-          <div>
-            <h2 id={`${id}-section`}>{open.label}</h2>
-            <p>{open.note}</p>
+        </nav>
+        <section ref={body} className="settings-body" aria-labelledby={id}>
+          <div className="settings-page">
+            <div>
+              <h2 id={id}>{open.label}</h2>
+              <p>{open.note}</p>
+            </div>
+            <open.view />
           </div>
-          <open.view />
-        </div>
-      </section>
-    </dialog>
+        </section>
+      </div>
+    </div>
   );
 }
 
-function Card({ icon: Icon, title, note, children }: { icon: LucideIcon; title: string; note?: ReactNode; children?: ReactNode }) {
+/** Settings that belong together: a heading, and a box with a row for each. */
+function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
+  const id = useId();
   return (
-    <section className="settings-card">
-      <div>
-        <h3 className="settings-title">
-          <Icon size={16} aria-hidden />
-          {title}
-        </h3>
-        {note ? <p className="setting-note">{note}</p> : null}
-      </div>
-      {children}
+    <section className="settings-group" aria-labelledby={title ? id : undefined}>
+      {title ? <h3 id={id}>{title}</h3> : null}
+      {note ? <p className="setting-note">{note}</p> : null}
+      <div className="settings-box">{children}</div>
     </section>
   );
 }
 
-/** A setting that is on or off: the whole card is its switch. */
-function Toggle({ icon: Icon, title, note, on, set }: { icon: LucideIcon; title: string; note: string; on: boolean; set: (on: boolean) => void }) {
+/** A setting that is on or off: the whole row is its switch. */
+function Toggle({ title, note, on, set }: { title: string; note: string; on: boolean; set: (on: boolean) => void }) {
   const id = useId();
   return (
-    <label className="settings-card voice-row">
+    <label className="settings-row voice-row">
       <span>
-        <span id={id} className="settings-title">
-          <Icon size={16} aria-hidden />
+        <span id={id} className="setting-label">
           {title}
         </span>
         <span id={`${id}-note`} className="setting-note">
@@ -120,149 +94,150 @@ function Toggle({ icon: Icon, title, note, on, set }: { icon: LucideIcon; title:
   );
 }
 
+/** The foot of a form: what came of the last save, and the button. */
+function Save({ note, bad, label, disabled }: { note: string; bad?: boolean; label: string; disabled?: boolean }) {
+  return (
+    <div className="settings-save">
+      <span className="setting-note" role={bad ? "alert" : "status"} data-bad={bad || undefined}>
+        {note}
+      </span>
+      <button type="submit" className="btn btn-primary" disabled={disabled}>
+        {label}
+      </button>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ preferences
 
 function Preferences() {
   const speak = useStore(voice.state, (s) => !s.off);
   const hide = useStore(graphNames, (s) => s.hide);
   return (
-    <>
-      <Toggle icon={Volume2} title="Speak replies" note="Paradee reads each answer aloud." on={speak} set={(on) => voice.setEnabled(on)} />
-      <Toggle
-        icon={Waypoints}
-        title="Auto-hide file names"
-        note="In the Graph Engine, a file's name shows only when you point at it, find it or open it. Folder names always show."
-        on={hide}
-        set={hideGraphNames}
-      />
-    </>
+    <Group>
+      <Toggle title="Speak replies" note="Paradee reads each answer aloud." on={speak} set={(on) => voice.setEnabled(on)} />
+      <Toggle title="Auto-hide file names" note="In the Graph Engine, a file's name shows only when you point at it, find it or open it. Folder names always show." on={hide} set={hideGraphNames} />
+    </Group>
   );
 }
 
 // ------------------------------------------------------------------ models
 
 const CHOICES: { size: ModelSize; note: string; weight: string }[] = [
-  { size: "qwen", note: "Best answers, on your graphics chip", weight: "570 MB" },
-  { size: "small", note: "Starts fastest", weight: "180 MB" },
-  { size: "large", note: "Better answers, but slow", weight: "390 MB" },
+  { size: "qwen", note: "Best answers. Runs on your graphics chip, and takes a minute or two to start.", weight: "570 MB" },
+  { size: "small", note: "Starts fastest, with the simplest answers.", weight: "180 MB" },
+  { size: "large", note: "Better answers than the 135M, but slow.", weight: "390 MB" },
 ];
 
 function Models() {
-  const model = useStore(chosenModel, (s) => s.size);
+  const chosen = useStore(chosenModel, (s) => s.size);
   const phone = useStore(phoneQwen, (s) => s.choice); // asked for on a phone, Qwen3 joins the choices
+  const cloud = useStore(cloudSaved, cloudModel);
+  // The one writing now, which Qwen3 takes over from once it is ready: either load ending can change it.
+  useStore(llm.next, () => llm.size());
+  const writer = useStore(llm.state, () => llm.size());
+  const ready = cloud ? "Ready, in case the cloud can't answer" : writer === chosen ? "Writes the replies" : `Answers until ${MODELS[chosen].label} is ready`;
   return (
     <>
-      <Card
-        icon={Bot}
-        title="Language model"
-        note={
-          <>
-            {runsQwen()
-              ? "Qwen3 follows your instructions, your books and the conversation far better. It takes a minute or two to start, so SmolLM2-135M answers until it is ready."
-              : "SmolLM2 runs on this device. Qwen3 needs a recent graphics chip and a lot of memory."}{" "}
-            A change takes effect from the next reply. ARC 1, which decides what each message needs, is built in.
-          </>
-        }
-      >
-        <div className="choices" role="radiogroup" aria-label="Language model">
+      <Group title="Language model" note={`It writes the replies on this device. A change takes effect from the next reply.${runsQwen() ? "" : " Qwen3 isn't offered here: it needs a recent graphics chip and a lot of memory."}`}>
+        <div role="radiogroup" aria-label="Language model">
           {CHOICES.filter((c) => c.size !== "qwen" || runsQwen()).map(({ size, note, weight }) => (
-            <label key={size} className="choice">
-              <input type="radio" name="language-model" checked={model === size} onChange={() => setModelSize(size)} />
-              <span>
-                <span className="setting-label">{MODELS[size].label}</span>
-                <span className="setting-note">{note}</span>
-                <span className="setting-note">{weight}</span>
-              </span>
-            </label>
+            <div key={size} className="model" data-on={size === chosen || undefined}>
+              <label className="settings-row">
+                <input type="radio" name="language-model" checked={size === chosen} onChange={() => setModelSize(size)} />
+                <span>
+                  <span className="setting-label">{MODELS[size].label}</span>
+                  <span className="setting-note">{note}</span>
+                </span>
+                <span className="model-weight">{weight}</span>
+              </label>
+              {size === writer ? <ModelState store={llm.state} ready={ready} retry={llmEngine.start} /> : size === chosen ? <ModelState store={llm.next} waits retry={() => setModelSize("qwen")} /> : null}
+            </div>
           ))}
         </div>
-        <ModelDownloads />
-      </Card>
-      {canAskQwen() ? (
-        <Toggle
-          icon={Cpu}
-          title="Load Qwen3 anyway"
-          note={
-            phone === "crashed"
-              ? "The page was closed while Qwen3 was working last time, so this was switched off. You can try again."
-              : "It needs gigabytes of memory and may close the page on a phone. If it does, this switches itself off. Replies wait until it is ready."
-          }
-          on={phone === "on"}
-          set={setPhoneQwen}
-        />
-      ) : null}
+        {canAskQwen() ? (
+          <Toggle
+            title="Load Qwen3 anyway"
+            note={
+              phone === "crashed"
+                ? "The page was closed while Qwen3 was working last time, so this was switched off. You can try again."
+                : "It needs gigabytes of memory and may close the page on a phone. If it does, this switches itself off. Replies wait until it is ready."
+            }
+            on={phone === "on"}
+            set={setPhoneQwen}
+          />
+        ) : null}
+        <SpeechDownload />
+      </Group>
       <CloudModel />
     </>
   );
 }
 
-/** A model on its way to this device, as it arrives. Nothing when it isn't downloading. */
-function Download<T extends LoadState>({ store, name }: { store: Store<T>; name: string }) {
-  const { status, downloading, loaded, total } = useStore(store);
-  if (status !== "loading" || !downloading || !total || loaded >= total) return null; // all here: the note below says what is next
+/** How a model in use is doing, under its name. `ready`: what it does once loaded. `waits`: it loads behind another. */
+function ModelState({ store, ready, waits, retry }: { store: Store<LoadState>; ready?: string; waits?: boolean; retry: () => void }) {
+  const state = useStore(store);
+  if (state.status === "error")
+    return (
+      <div className="model-state" role="alert" data-bad>
+        <span>It didn&apos;t load: {state.error}</span>
+        <button type="button" className="btn" onClick={retry}>
+          Try again
+        </button>
+      </div>
+    );
+  if (state.status === "loading") return <Loading state={state} />;
+  const text = state.status === "ready" ? ready : waits ? "Waiting its turn" : "";
+  return text ? (
+    <div className="model-state" role="status" data-ready={state.status === "ready" || undefined}>
+      {text}
+    </div>
+  ) : null;
+}
+
+/** A model on its way: from its server, with how much is here, or from this device into memory. */
+function Loading({ state: { loaded, total, downloading }, name }: { state: LoadState; name?: string }) {
+  const arriving = downloading && total > 0 && loaded < total;
   return (
-    <label className="model-download">
-      <span className="setting-note">
-        Downloading {name} · {Math.floor((loaded / total) * 100)}% ({Math.round(loaded / 1e6)} of {Math.round(total / 1e6)} MB)
-      </span>
-      <progress max={total} value={loaded} />
+    <label className="model-state">
+      <span>{arriving ? `Downloading${name ? ` ${name}` : ""} · ${Math.floor((loaded / total) * 100)}% (${Math.round(loaded / 1e6)} of ${Math.round(total / 1e6)} MB)` : `Loading · ${loadingText({ loaded, total })}`}</span>
+      {arriving ? <progress max={total} value={loaded} /> : null}
     </label>
   );
 }
 
-/** What is downloading now, and, once it isn't, why SmolLM2 is still standing in for Qwen3. */
-function ModelDownloads() {
-  const writing = useStore(llm.state, () => MODELS[llm.size()].label);
-  useStore(llm.state, () => llm.standIn());
-  const standIn = useStore(llm.next, () => llm.standIn());
-  const arriving = useStore(llm.next, (s) => s.status === "loading" && !!s.downloading && s.loaded < s.total);
-  const failed = useStore(llm.next, (s) => s.status === "error");
-  return (
-    <>
-      <Download store={llm.state} name={writing} />
-      <Download store={llm.next} name={MODELS.qwen.label} />
-      <Download store={listen.state} name="speech to text" />
-      {standIn && !arriving ? (
-        <div className="model-download">
-          <span className="setting-note" role="status">
-            {standIn}.
-          </span>
-          {failed ? (
-            <button type="button" className="btn" onClick={() => setModelSize("qwen")}>
-              Try again
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </>
-  );
+/** Speech to text on its way to this device. Nothing once it is here. */
+function SpeechDownload() {
+  const state = useStore(listen.state);
+  return state.status === "loading" && state.downloading && state.loaded < state.total ? <Loading state={state} name="speech to text" /> : null;
 }
 
 /** Optional: your own cloud model (Claude, ChatGPT, or any OpenAI-compatible service) writes the replies. */
 function CloudModel() {
-  const [cloud, setCloud] = useState<Cloud>(cloudSettings);
-  const [saved, setSaved] = useState("");
-  const set = (patch: Partial<Cloud>) => (setCloud((c) => ({ ...c, ...patch })), setSaved(""));
+  const writer = useStore(cloudSaved, cloudModel);
+  const [saved, setSaved] = useState<Cloud>(cloudSettings);
+  const [cloud, setCloud] = useState(saved);
+  const set = (patch: Partial<Cloud>) => setCloud((c) => ({ ...c, ...patch }));
+  // Back on the provider in use, it is as it was saved, its key included.
   const pick = (provider: Provider) =>
-    set({ provider, model: provider === "anthropic" ? CLAUDE_MODELS[0] : "", base: provider === "openai" ? OPENAI_BASES[0].url : "", key: "" });
+    setCloud(provider === saved.provider ? saved : { provider, model: provider === "anthropic" ? CLAUDE_MODELS[0] : "", base: provider === "openai" ? OPENAI_BASES[0].url : "", key: "" });
+  const changed = JSON.stringify(cloud) !== JSON.stringify(saved);
+  const off = cloud.provider === "off";
   const save = (event: FormEvent) => {
     event.preventDefault();
     saveCloud(cloud);
-    setSaved(cloud.provider === "off" ? "Replies are written on this device." : `Replies are written by ${cloud.model}.`);
+    const now = cloudSettings(); // as it was kept: trimmed
+    setCloud(now);
+    setSaved(now);
   };
   const id = useId();
   return (
-    <Card
-      icon={CloudIcon}
-      title="Cloud model (optional)"
-      note={
-        <>
-          Bring your own: a model of yours writes the replies instead of SmolLM2. Your key stays in this browser and goes only to that provider. Everything else stays on this device, and if the cloud can&apos;t answer, SmolLM2 does.
-        </>
-      }
+    <Group
+      title="Cloud model"
+      note="Optional: a model of your own writes the replies instead. Your key stays in this browser and goes only to that provider. Everything else stays on this device, and if the cloud can't answer, the model above does."
     >
-      <form className="settings-fields" onSubmit={save}>
-        <label data-wide>
+      <form onSubmit={save}>
+        <label className="settings-row">
           <span className="setting-label">Provider</span>
           <select className="field" value={cloud.provider} onChange={(event) => pick(event.target.value as Provider)}>
             <option value="off">Off · on this device only</option>
@@ -270,8 +245,8 @@ function CloudModel() {
             <option value="openai">OpenAI-compatible · ChatGPT, Gemini, OpenRouter, Groq, Ollama</option>
           </select>
         </label>
-        {cloud.provider === "off" ? null : (
-          <>
+        {off ? null : (
+          <div className="settings-fields">
             {cloud.provider === "openai" ? (
               <label data-wide>
                 <span className="setting-label">Base URL</span>
@@ -287,7 +262,7 @@ function CloudModel() {
             ) : null}
             <label>
               <span className="setting-label">Model</span>
-              <input className="field" placeholder={cloud.provider === "anthropic" ? "claude-opus-5-5" : "As the provider names it"} list={`${id}-models`} value={cloud.model} onChange={(event) => set({ model: event.target.value })} required />
+              <input className="field" placeholder={cloud.provider === "anthropic" ? CLAUDE_MODELS[0] : "As the provider names it"} list={`${id}-models`} value={cloud.model} onChange={(event) => set({ model: event.target.value })} required />
               <datalist id={`${id}-models`}>{cloud.provider === "anthropic" ? CLAUDE_MODELS.map((m) => <option key={m} value={m} />) : null}</datalist>
             </label>
             <label>
@@ -302,18 +277,17 @@ function CloudModel() {
                 required={cloud.provider === "anthropic"}
               />
             </label>
-          </>
+          </div>
         )}
-        <div className="settings-save">
-          <span className="setting-note" role="status">
-            {saved}
-          </span>
-          <button type="submit" className="btn btn-primary">
-            Save
-          </button>
-        </div>
+        {changed ? (
+          <Save note={off ? "Turning it off also removes your key from this browser." : ""} label={off ? "Turn off" : "Save"} />
+        ) : writer ? (
+          <div className="model-state" role="status" data-ready>
+            Replies are written by {writer}
+          </div>
+        ) : null}
       </form>
-    </Card>
+    </Group>
   );
 }
 
@@ -322,79 +296,107 @@ function CloudModel() {
 /** Who is signed in: the name Arcanus greets, the password, and the device this account lives on. */
 function Account() {
   const user = useStore(account, (s) => s.user);
-  const [name, setName] = useState(user?.name ?? "");
-  const [gender, setGender] = useState<Gender>(user?.gender ?? "");
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
-  const [pending, setPending] = useState(false);
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    const bad = next ? passwordError(next) : "";
-    if (bad) return setNote({ text: bad, bad: true });
-    setPending(true);
-    const error = await saveAccount({ name, gender, current, next: next || undefined }).catch(() => "This browser could not save the change.");
-    setPending(false);
-    setNote(error ? { text: error, bad: true } : { text: next ? "Saved. The new password works from now on." : "Saved." });
-    if (!error) {
-      setCurrent("");
-      setNext("");
-    }
-  }
   return (
     <>
-      <form className="settings-form" onSubmit={save}>
-        <Card
-          icon={User}
-          title="Profile"
-          note={
-            <>
-              Signed in as <strong>{user?.username}</strong>. This account&apos;s conversations, memory, skills and files are its own, and stay in this browser.
-            </>
-          }
-        >
-          <div className="settings-fields">
-            <label>
-              <span className="setting-label">Name</span>
-              <input className="field" value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />
-              <span className="setting-note">Arcanus greets you by its first word.</span>
-            </label>
-            <label>
-              <span className="setting-label">Gender</span>
-              <select className="field" value={gender || "unsaid"} autoComplete="sex" onChange={(e) => setGender(e.target.value === "unsaid" ? "" : (e.target.value as Gender))}>
-                {GENDERS.map((g) => (
-                  <option key={g.label} value={g.value || "unsaid"}>
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-              <span className="setting-note">Arcanus calls you Sir or Ma&apos;am. Prefer not to say and it uses neither.</span>
-            </label>
-          </div>
-        </Card>
-        <Card icon={KeyRound} title="Password" note="Leave both empty to keep the one you have.">
-          <div className="settings-fields">
-            <label>
-              <span className="setting-label">Current password</span>
-              <input className="field" type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
-            </label>
-            <label>
-              <span className="setting-label">New password</span>
-              <input className="field" type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
-            </label>
-          </div>
-        </Card>
-        <div className="settings-save">
-          <span className="setting-note" role={note?.bad ? "alert" : "status"} data-bad={note?.bad || undefined}>
-            {note?.text}
+      <Group>
+        <div className="settings-row">
+          <span>
+            <span className="setting-label">Signed in as {user?.username}</span>
+            <span className="setting-note">This account&apos;s conversations, memory, skills and files are its own, and stay in this browser.</span>
           </span>
-          <button type="submit" className="btn btn-primary" disabled={pending}>
-            Save changes
+          <button type="button" className="btn" onClick={signOut}>
+            <LogOut size={16} aria-hidden />
+            Sign out
           </button>
         </div>
-      </form>
+      </Group>
+      <Profile />
+      <Password />
       <DeviceDetails />
     </>
+  );
+}
+
+/** Saving a form of the account: what came of it, and whether it is still at it. `save` says if it was kept. */
+function useSave() {
+  const [note, setNote] = useState<{ text: string; bad?: boolean }>({ text: "" });
+  const [pending, setPending] = useState(false);
+  async function save(body: Parameters<typeof saveAccount>[0], done: string) {
+    setPending(true);
+    const error = await saveAccount(body).catch(() => "This browser could not save the change.");
+    setPending(false);
+    setNote(error ? { text: error, bad: true } : { text: done });
+    return !error;
+  }
+  return { note, setNote, pending, save };
+}
+
+function Profile() {
+  const user = useStore(account, (s) => s.user);
+  const [name, setName] = useState(user?.name ?? "");
+  const [gender, setGender] = useState<Gender>(user?.gender ?? "");
+  const { note, setNote, pending, save } = useSave();
+  const changed = name.trim() !== user?.name || gender !== user?.gender;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void save({ name, gender }, "Saved.");
+  };
+  return (
+    <Group title="Profile">
+      <form onSubmit={submit} onChange={() => setNote({ text: "" })}>
+        <div className="settings-fields">
+          <label>
+            <span className="setting-label">Name</span>
+            <input className="field" value={name} maxLength={60} autoComplete="name" onChange={(e) => setName(e.target.value)} />
+            <span className="setting-note">Arcanus greets you by its first word.</span>
+          </label>
+          <label>
+            <span className="setting-label">Gender</span>
+            <select className="field" value={gender || "unsaid"} autoComplete="sex" onChange={(e) => setGender(e.target.value === "unsaid" ? "" : (e.target.value as Gender))}>
+              {GENDERS.map((g) => (
+                <option key={g.label} value={g.value || "unsaid"}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+            <span className="setting-note">Arcanus calls you Sir or Ma&apos;am. Prefer not to say and it uses neither.</span>
+          </label>
+        </div>
+        <Save note={note.text} bad={note.bad} label="Save" disabled={pending || !changed} />
+      </form>
+    </Group>
+  );
+}
+
+function Password() {
+  const user = useStore(account, (s) => s.user);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const { note, setNote, pending, save } = useSave();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const bad = passwordError(next);
+    if (bad) return setNote({ text: bad, bad: true });
+    if (!(await save({ name: user?.name ?? "", current, next }, "Changed. The new password works from now on."))) return;
+    setCurrent("");
+    setNext("");
+  }
+  return (
+    <Group title="Password">
+      <form onSubmit={submit} onChange={() => setNote({ text: "" })}>
+        <div className="settings-fields">
+          <label>
+            <span className="setting-label">Current password</span>
+            <input className="field" type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
+          </label>
+          <label>
+            <span className="setting-label">New password</span>
+            <input className="field" type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
+          </label>
+        </div>
+        <Save note={note.text} bad={note.bad} label="Change password" disabled={pending || !current || !next} />
+      </form>
+    </Group>
   );
 }
 
@@ -431,34 +433,42 @@ function DeviceDetails() {
     return () => void (live = false);
   }, []);
   return (
-    <Card icon={MonitorSmartphone} title="This device" note={found && !found.full ? "Arcanus's device service isn't running, so this is only what the browser says." : "This account is kept on this device."}>
-      <dl className="settings-facts" aria-busy={!found}>
-        {(found?.rows ?? [["Device", "Reading…"]]).map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </Card>
+    <Group title="This device" note={found && !found.full ? "Arcanus's device service isn't running, so this is only what the browser says." : "This account is kept on this device."}>
+      <Facts rows={found?.rows ?? [["Device", "Reading…"]]} busy={!found} />
+    </Group>
+  );
+}
+
+function Facts({ rows, busy }: { rows: Row[]; busy?: boolean }) {
+  return (
+    <dl className="settings-facts" aria-busy={busy}>
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
 // ------------------------------------------------------------------ about
 
+const PARTS: Row[] = [
+  ["Decides", "Hippocampus, with the built-in ARC 1 model, works out what each message needs."],
+  ["Writes", "Qwen3 or SmolLM2, on this device, unless you choose a cloud model."],
+  ["Speaks", "Paradee, on this device. The sphere moves with that audio."],
+  ["Body", "The sphere, one of its artifacts: a page Arcanus can read, edit and run like the others."],
+  ["Thinks", "The Graph Engine shows your files as a 3D graph with its thoughts round them, and the Graph of Thought beside it lists them, live."],
+  ["Files", "Arcanus keeps its own in .arcanus/: instructions, skills, memory and artifacts."],
+  ["Web", "Read when you browse, ask it to look something up, or ask a fact that isn't in your books. It says an answer from the web only when independent sites agree on it, and otherwise says it doesn't know."],
+  ["Privacy", "Messages stay on this device, unless a cloud model writes the replies. Models download once and are kept."],
+];
+
 function About() {
   return (
-    <Card icon={Info} title="Arcanus" note="Arcanus is a local assistant created by Gianne Bacay. It answers in this browser, speaks the reply, and the sphere moves with the voice.">
-      <ul className="settings-list">
-        <li>Hippocampus decides what a message needs.</li>
-        <li>The sphere is its body, and one of its artifacts: a page Arcanus can read, edit and run like the others.</li>
-        <li>The Graph Engine shows your folders and files as a 3D graph, the root at the center, with what Arcanus is thinking as a web round them, reaching for the files it reads. The Graph of Thought beside it is the same thinking as a list, live. Pick a thought in either and both show it.</li>
-        <li>SmolLM2 writes the reply on this device.</li>
-        <li>Paradee speaks it. The sphere reacts to that audio.</li>
-        <li>Messages stay here. Models download once and are cached.</li>
-        <li>Its own files live in .arcanus/: instructions, skills, memory and artifacts.</li>
-        <li>Its browser reads the web when you browse or ask it to look something up, and when you ask a fact that isn&apos;t in your books. It says an answer from the web only when independent sites agree on it, and otherwise says it doesn&apos;t know.</li>
-      </ul>
-    </Card>
+    <Group note="Arcanus is a local assistant created by Gianne Bacay. It answers in this browser, speaks the reply, and the sphere moves with the voice.">
+      <Facts rows={PARTS} />
+    </Group>
   );
 }

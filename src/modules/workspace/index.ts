@@ -1,5 +1,5 @@
-// Public API of the workspace module: Arcanus's own files (.arcanus/), its source code and git, and the Operating System pane.
-export { OperatingSystem } from "./OperatingSystem";
+// Public API of the workspace module: Arcanus's own files (.arcanus/), its source code and git, and the File System pane.
+export { FileSystem } from "./FileSystem";
 export { TerminalActions, TerminalBody } from "./TerminalView";
 export { EDITOR_PAGE } from "./Center";
 export { centerAway } from "./ide";

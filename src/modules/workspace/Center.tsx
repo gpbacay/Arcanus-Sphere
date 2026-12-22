@@ -1,8 +1,8 @@
 "use client";
 
-// The Operating System's center: the open files as tabs, and the editor, split in two groups side by side like VS
+// The File System's center: the open files as tabs, and the editor, split in two groups side by side like VS
 // Code's once a file is opened to the right. A tab drags to a new place. The knowledge graph is its own artifact.
-// In the Operating System when it has the room (expanded, or in the window's center); otherwise an Artifacts tab.
+// In the File System when it has the room (expanded, or in the window's center); otherwise an Artifacts tab.
 import { Code, Columns2, Eye, FileCode, Globe, MessageSquareText, Play, Save, Trash2, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type DragEvent } from "react";
@@ -66,15 +66,15 @@ function commentText(body: string) {
   return [first, ...rest.map((l) => l.slice(Number.isFinite(indent) ? indent : 0))].map((l) => (/^\s+\S/.test(l) ? `> ${l.trim()}` : l)).join("\n");
 }
 
-/** The center. With nothing open it is left out of the Operating System, and says how to open something as an artifact. */
+/** The center. With nothing open it is left out of the File System, and says how to open something as an artifact. */
 export function Center({ away = false }: { away?: boolean }) {
   const tabs = useStore(ide, (s) => s.tabs);
 
   if (!tabs.length)
-    return away ? <p className="pane-note">Open a file in the Operating System. The Graph Engine is its own artifact.</p> : null;
+    return away ? <p className="pane-note">Open a file in the File System. The Graph Engine is its own artifact.</p> : null;
 
   return (
-    <div className="os-center">
+    <div className="fs-center">
       {/* As an Artifacts tab, its files are tabs of that strip: the group shows no strip of its own. */}
       <EditorGroup g={0} bare={away} />
       {tabs.some((t) => t.in.includes(1)) ? <EditorGroup g={1} /> : null}
@@ -138,7 +138,7 @@ function EditorGroup({ g, bare = false }: { g: Group; bare?: boolean }) {
 
   return (
     <section
-      className="os-group"
+      className="fs-group"
       data-focused={focused || undefined}
       aria-label={g ? "Right editor" : "Editor"}
       onFocus={() => focused || ide.set({ focus: g })}
@@ -245,5 +245,5 @@ function EditorGroup({ g, bare = false }: { g: Group; bare?: boolean }) {
   );
 }
 
-/** The center as an Artifacts tab, while the Operating System is a side section, not expanded. */
+/** The center as an Artifacts tab, while the File System is a side section, not expanded. */
 export const EDITOR_PAGE = { id: "editor", label: "Editor", icon: FileCode, view: <Center away /> };

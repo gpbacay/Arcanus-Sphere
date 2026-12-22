@@ -156,7 +156,7 @@ async function github<T>(token: string, route: string, init: { method?: string; 
 type Repo = { full_name: string; clone_url: string; html_url: string; private: boolean };
 const repo = (r: Repo) => ({ name: r.full_name, url: r.clone_url, page: r.html_url, private: r.private });
 
-/** GitHub, for the Operating System's source control: who this computer's git is signed in as, and its repositories. The
+/** GitHub, for the File System's source control: who this computer's git is signed in as, and its repositories. The
  *  token stays on this computer, in git's credential store: it never goes back to the page. */
 async function githubOp(body: { op?: unknown; token?: unknown; name?: unknown; private?: unknown }) {
   switch (body.op) {

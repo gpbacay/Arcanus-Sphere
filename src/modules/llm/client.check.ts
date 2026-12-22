@@ -16,6 +16,7 @@ for (const [from, to] of [["./client.ts", "client"], ["../../shared/store.ts", "
 writeFileSync(join(out, "cloud.mjs"), "export const cloudOn = () => false, cloudSettings = () => ({}), cloudWrite = null;");
 
 let qwenFails = true;
+let largeFails = false;
 let qwenLoads = 0;
 const made: FakeWorker[] = [];
 class FakeWorker {
@@ -31,7 +32,7 @@ class FakeWorker {
     this.terminated = true;
   }
   postMessage(m: { type: string; id?: number }) {
-    const failed = qwenFails && this.name.includes("Qwen3");
+    const failed = (qwenFails && this.name.includes("Qwen3")) || (largeFails && this.name.includes("360M"));
     const slow = m.type === "load" && /Qwen3|360M/.test(this.name) ? 20 : 0;
     setTimeout(() => {
       if (this.terminated) return;
@@ -88,6 +89,15 @@ const waiting = ask();
 llm.use("small");
 assert.equal((await waiting).local, "small");
 assert.equal(made.find((w) => w.name.includes("360M"))?.terminated, true);
+assert.equal(llm.state.state.status, "ready");
+
+// A model that didn't load leaves nothing running: another one picked then is loaded, not left with the first one's error.
+largeFails = true;
+llm.use("large");
+await wait();
+assert.equal(llm.state.state.status, "error");
+llm.use("small");
+await wait();
 assert.equal(llm.state.state.status, "ready");
 
 // A phone never loads Qwen3, whatever was chosen before: the tab would be ended for the memory it takes.

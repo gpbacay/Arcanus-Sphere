@@ -1,6 +1,6 @@
 // Where each page sits. Pure, so sections are checked from Node (sections.check.ts) without the React store.
 /** A page that sits in a section. The chat doesn't: it is a tab of the Artifacts (CHAT), or floats over one of them. */
-export type Docked = "artifacts" | "os";
+export type Docked = "artifacts" | "files";
 export type Page = "chat" | Docked;
 export type Section = "left" | "center" | "right";
 export type Side = "left" | "right";
@@ -8,10 +8,10 @@ export const SECTIONS: Section[] = ["left", "center", "right"];
 
 export type Layout = Record<Section, Docked | null>;
 /** The part of the window the layout functions read and write. */
-export type View = Layout & { /** the chat is open over the artifacts it floats on, and on a phone */ chat: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null };
+export type View = Layout & { /** the chat is open over the artifacts it floats on, and on a phone */ chat: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null; /** Settings has a tab: the tab and the front page it was opened over. Null: it is closed */ settings: { tab: string; front: Page | null } | null };
 
-// The workbench: the chat, the artifacts and the open files are the center's tabs, the Operating System is on the right.
-const HOME: Record<Docked, Section> = { artifacts: "center", os: "right" };
+// The workbench: the chat, the artifacts and the open files are the center's tabs, the File System is on the right.
+const HOME: Record<Docked, Section> = { artifacts: "center", files: "right" };
 
 /** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
 export const AR_ENGINE = "sphere.html";
@@ -21,6 +21,8 @@ export const GRAPH = "knowledge-graph";
 export const THOUGHTS = "graph-of-thought.html";
 /** The chat's own tab in the Artifacts' strip. */
 export const CHAT = "chat";
+/** Settings, a tab only while it is open: a page built into Arcanus (it takes passwords and keys, which a sealed file must not see). */
+export const SETTINGS = "settings";
 /** The artifacts an open chat floats over: the AR Engine ("" is the tab shown at the start, the same one) and the map. */
 export const chatFloats = (artifact: string) => ["", AR_ENGINE, "world-map.html"].includes(artifact);
 
@@ -45,15 +47,15 @@ export function shownAt(s: View, page: Page): Section | null {
 /** A wide window shows the chat: its tab is the one in use, or it is open over the artifact that is. */
 export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || (s.chat && chatFloats(s.artifact)));
 
-/** The Operating System is drawing the editor itself: that section is expanded, or the Operating System sits in the center. */
-export const osDrawsEditor = (s: View) => (s.expanded !== null && s[s.expanded] === "os") || shownAt(s, "os") === "center";
-/** The editor is an Artifacts tab: the Operating System isn't drawing it, and that pane is open or the editor is the tab in use.
- *  Closing the Operating System leaves the editor tab when it was the one open. */
-export const editorInArtifacts = (s: View) => !osDrawsEditor(s) && (shownAt(s, "os") != null || s.artifact === "editor");
+/** The File System is drawing the editor itself: that section is expanded, or the File System sits in the center. */
+export const filesDrawEditor = (s: View) => (s.expanded !== null && s[s.expanded] === "files") || shownAt(s, "files") === "center";
+/** The editor is an Artifacts tab: the File System isn't drawing it, and that pane is open or the editor is the tab in use.
+ *  Closing the File System leaves the editor tab when it was the one open. */
+export const editorInArtifacts = (s: View) => !filesDrawEditor(s) && (shownAt(s, "files") != null || s.artifact === "editor");
 
-/** The bottom panel (the terminal) belongs to the editor: at the foot of the Operating System while it draws the editor,
+/** The bottom panel (the terminal) belongs to the editor: at the foot of the File System while it draws the editor,
  *  otherwise at the foot of the Artifacts, on the Editor tab only. */
-export const dockInArtifacts = (s: View) => !osDrawsEditor(s);
+export const dockInArtifacts = (s: View) => !filesDrawEditor(s);
 
 const openPage = (s: Layout & { chat: boolean }): Page | null => (s.chat ? CHAT : (SECTIONS.map((k) => s[k]).find((p) => !!p) ?? null));
 
@@ -127,10 +129,19 @@ export function runningArtifact(s: View): string {
   return /\.html?$/i.test(id) && id !== AR_ENGINE ? id : "";
 }
 
-/** The editor and the chat don't replace the artifact tab the user was on. Choosing the chat's tab opens the chat: it
- *  floats again over the AR Engine and the map, where it may have been closed. */
-export function picked(s: { artifact: string; artifactBack: string }, id: string) {
-  const passing = (tab: string) => tab === "editor" || tab === CHAT;
+/** Close Settings: back to the tab it was opened over, and on a phone to the page. From another tab, only its tab goes. */
+export function settingsClosed(s: View, narrow: boolean): View {
+  const from = s.settings;
+  if (!from || s.artifact !== SETTINGS) return { ...s, settings: null };
+  const next = { ...s, artifact: from.tab, settings: null };
+  return { ...next, front: narrow && from.front && sectionOf(next, from.front) ? from.front : s.front };
+}
+
+/** The editor, the chat and Settings don't replace the artifact tab the user was on. Choosing the chat's tab opens the
+ *  chat: it floats again over the AR Engine and the map, where it may have been closed. Choosing Settings' opens it. */
+export function picked(s: Pick<View, "artifact" | "artifactBack" | "front">, id: string) {
+  const passing = (tab: string) => tab === "editor" || tab === CHAT || tab === SETTINGS;
   const artifactBack = !passing(id) ? id : s.artifactBack || (passing(s.artifact) ? "" : s.artifact);
-  return { artifact: id, artifactBack, ...(id === CHAT ? { chat: true } : {}) };
+  const opened = id === SETTINGS && s.artifact !== SETTINGS ? { settings: { tab: s.artifact, front: s.front } } : {};
+  return { artifact: id, artifactBack, ...(id === CHAT ? { chat: true } : {}), ...opened };
 }

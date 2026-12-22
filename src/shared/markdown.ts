@@ -1,4 +1,4 @@
-// Markdown as a small tree: assistant replies, and the files previewed in the Operating System. Pure data, no React,
+// Markdown as a small tree: assistant replies, and the files previewed in the File System. Pure data, no React,
 // so markdown.check.ts can run it in Node.
 // ponytail: a scanner, not a markdown library. Covers what replies and notes use: links and [[links]], emphasis,
 // strikethrough, code, headings, lists and task lists, quotes, rules and tables. Nested lists come out flat; images stay

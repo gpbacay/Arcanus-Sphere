@@ -1,6 +1,6 @@
 "use client";
 
-// The Operating System's explorer, as an editor's: the folder as a tree, folders opening in place with a chevron, a
+// The File System's explorer, as an editor's: the folder as a tree, folders opening in place with a chevron, a
 // guide line for each level, an icon for each kind of file, and git's marks on what changed in Arcanus's source (the
 // letter on a file, a dot on each folder above it).
 import { ChevronRight, EllipsisVertical, File, FileCode, FileImage, FileJson, FileText, Folder, FolderOpen, HardDrive, Monitor, Pencil, Trash2, type LucideIcon } from "lucide-react";

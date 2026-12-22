@@ -4,11 +4,11 @@ A fully local AI assistant embodied as an audio-reactive 3D sphere. Every model 
 
 ## The workbench
 
-Arcanus is laid out like a code workbench. A sidebar on the left holds + for a new conversation, the three pages (chat, Artifacts, Operating System), your conversations (the ⋮ of each pins, renames or deletes it) and Settings, a page of its own over the workbench (Preferences, Models, Account, About); it folds to its icons. On a phone it is a drawer behind the menu button. Beside it are three sections:
+Arcanus is laid out like a code workbench. A sidebar on the left holds + for a new conversation, the three pages (chat, Artifacts, File System), your conversations (the ⋮ of each pins, renames or deletes it) and Settings, which opens as a tab of the center (Preferences, Models, Account, About); it folds to its icons. On a phone it is a drawer behind the menu button. Beside it are three sections:
 
-- **Center: the chat, the Artifacts and your open files**, one strip of tabs. The chat is the first tab, and it also floats over the AR Engine (the orb, shown at the start) and in the middle of the world map while it is open. A new conversation starts with the message field in the middle and a few things to try under it; the field moves to the foot with your first message. The **Graph Engine** tab is your files as a 3D graph with Arcanus's thoughts in a web round them, and beside it the **Graph of Thought**, the list of every thought ("open the graph of thought" opens it here): a thought picked in either is picked in both. A reply that searched the web or found a place stays in the chat, with a card or links that open the artifact. A file opened from the Operating System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
-- **Bottom of the center: the panel**, VS Code's: the **Terminal**, dragged taller or shorter by its top edge, closed with its ×. It is a page built into Arcanus, not an artifact file (it runs the shell, which a sealed page can't). While the Operating System draws the editor itself (expanded, or in the center), the panel moves to its foot.
-- **Right: the Operating System**, with a view strip at its head: **Files**, **Source control** (what changed, commit, pull, push), **Git graph** and **Agents** (put the team in `AGENTS.md` to work, start a conversation with a role, open the agents' conversations). The menu bar stays with every view.
+- **Center: the chat, the Artifacts and your open files**, one strip of tabs. The chat is the first tab, and it also floats over the AR Engine (the orb, shown at the start) and in the middle of the world map while it is open. A new conversation starts with the message field in the middle and a few things to try under it; the field moves to the foot with your first message. The **Graph Engine** tab is your files as a 3D graph with Arcanus's thoughts in a web round them, and beside it the **Graph of Thought**, the list of every thought ("open the graph of thought" opens it here): a thought picked in either is picked in both. A reply that searched the web or found a place stays in the chat, with a card or links that open the artifact. A file opened from the File System or the chat is a tab beside the artifacts, with its own close button and a dot while it has unsaved changes.
+- **Bottom of the center: the panel**, VS Code's: the **Terminal**, dragged taller or shorter by its top edge, closed with its ×. It is a page built into Arcanus, not an artifact file (it runs the shell, which a sealed page can't). While the File System draws the editor itself (expanded, or in the center), the panel moves to its foot.
+- **Right: the File System**, with a view strip at its head: **Files**, **Source control** (what changed, commit, pull, push), **Git graph** and **Agents** (put the team in `AGENTS.md` to work, start a conversation with a role, open the agents' conversations). The menu bar stays with every view.
 
 **Split terminals.** The terminal's split button (or Ctrl+Shift+5 in it) opens a terminal beside the one in use, in the same folder, and shows them side by side; + opens one on its own. With more than one open, the list down the right joins a split group's members (┌ ├ └), and picking one shows its group.
 
@@ -49,7 +49,7 @@ Accounts keep people on a shared device apart. They do not encrypt anything: som
 
 ## Files: `.arcanus/`
 
-Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.arcanus/` folder (the Operating System, or `/files`):
+Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.arcanus/` folder (the File System, or `/files`):
 
 ```
 .arcanus/
@@ -66,7 +66,7 @@ Like `.claude/` or `.cursor/` in a project, Arcanus keeps its own files in a `.a
 
 Ask for a file or folder by name and Arcanus opens it: "open my downloads", "open the memory folder", "open resume.pdf in my documents", "open C:\Projects". It looks in its own files first, then (at localhost) in your Desktop, Documents and the like and in its source; when several have the name, it asks which.
 
-By default the folder lives privately in the browser (the Origin Private File System). **Open a folder** in the Operating System (Chrome and Edge) and Arcanus works in that folder on your device instead, creating `<folder>/.arcanus/`; it asks for access again after a reload. You can open and edit any file there, and **Ask Arcanus** hands a file to the model to read with your messages.
+By default the folder lives privately in the browser (the Origin Private File System). **Open a folder** in the File System (Chrome and Edge) and Arcanus works in that folder on your device instead, creating `<folder>/.arcanus/`; it asks for access again after a reload. You can open and edit any file there, and **Ask Arcanus** hands a file to the model to read with your messages.
 
 From the chat: `/skill <name> <instructions>` makes a skill, `/remember <note>` keeps a note, `/save` saves the last reply, `/context` shows what the last reply read, `/teach <route>` corrects where your last message was routed (kept in `.arcanus/routing.json`). `/ls`, `/open`, `/read`, `/write`, `/replace`, `/mkdir`, `/mv` and `/rm` manage any file.
 
@@ -119,7 +119,7 @@ Add, remove or reorder roles by editing `AGENTS.md`. There is one language model
 
 ### Its own source, editor and git
 
-Opened at `localhost` on the computer it runs from, Arcanus has its own source code in its files, at `.arcanus/source/` (the **Source** button in the Operating System). The browser can't reach the disk, so the files come through `/api/source`, a route that answers only this machine, never leaves the project folder, and never opens `.git`, `node_modules`, `.next` or a `.env` file. On a deployed copy the route refuses, and `source/` is not there.
+Opened at `localhost` on the computer it runs from, Arcanus has its own source code in its files, at `.arcanus/source/` (the **Source** button in the File System). The browser can't reach the disk, so the files come through `/api/source`, a route that answers only this machine, never leaves the project folder, and never opens `.git`, `node_modules`, `.next` or a `.env` file. On a deployed copy the route refuses, and `source/` is not there.
 
 Opened the same way, Arcanus has its own web browser: a Chromium-based browser already installed on this computer (Chromium first, then Brave, Chrome or Edge; `ARCANUS_BROWSER` names another), run without a window and driven over the Chrome DevTools Protocol by `/api/browser`, with no added dependency. The search engine shows it live and sends it your mouse and keys; the ↗ button opens the page in your own browser. It keeps its own profile in `~/.arcanus-browser`. Where it can't run, pages open as text in the reader.
 
@@ -191,7 +191,7 @@ src/
   modules/
     brain/        routing (routes.ts, measured by routing.check.ts), skills (skills.ts), ARC 1 arguments (arc1.ts), knowledge.ts, ARCANE from `gpbacay-arcane`
     harness/      personality, tools, MCP, and context engineering (skill files, the context budget)
-    workspace/    Arcanus's own files: .arcanus/ in the browser's private storage or a folder you open, its source mounted at .arcanus/source (through src/pages/api/source.ts), the Operating System with its code editor and git
+    workspace/    Arcanus's own files: .arcanus/ in the browser's private storage or a folder you open, its source mounted at .arcanus/source (through src/pages/api/source.ts), the File System with its code editor and git
     web/          Arcanus's browser: history, reader view, the Browser pane (pages come through src/app/api/web)
     llm/          SmolLM2: worker + client, with a cache of finished replies
     voice/        Paradee: worker + playback through the analyser, with a cache of spoken sentences

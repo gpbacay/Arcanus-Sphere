@@ -101,7 +101,7 @@ async function put(want: Want, place: string, answered: boolean, guard: () => vo
   if (to === "unreachable") {
     held = { ...want, base: mine() };
     awaitReply("yes");
-    return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the Operating System. Shall I make it in my own files instead?` };
+    return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the File System. Shall I make it in my own files instead?` };
   }
   const at = target(to.base, want.name);
   const disk = onDisk(at);
@@ -204,11 +204,11 @@ export async function openNamed({ name, what, place }: { name: string; what: Wha
   if (!name && place) {
     const to = await folderFor(place);
     if (to === "which" && !source.state.available) await connectSource();
-    if (to === "unreachable" || (to === "which" && !source.state.available)) return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the Operating System.` };
+    if (to === "unreachable" || (to === "which" && !source.state.available)) return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the File System.` };
     path = to === "which" ? PC : to.base;
   } else {
     const found = await seek(name, what, place);
-    if (found === "unreachable") return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the Operating System.` };
+    if (found === "unreachable") return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the File System.` };
     if (!found.length) return { label: "Didn't find it", reply: name ? `I don't see a ${thing} called ${name}${place ? ` in ${place}` : ""}. Say which folder it is in, or its whole path.` : `Which ${thing}? Say open, then its name.` };
     if (found.length > 1) return { label: "Asked which", results: found.slice(0, 6), reply: `There are ${found.length} called ${name}: ${found.slice(0, 4).map((p) => located(p, true)).join("; ")}${found.length > 4 ? ", and more" : ""}. Say which folder it is in.` };
     path = found[0];

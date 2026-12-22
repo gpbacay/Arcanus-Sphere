@@ -569,7 +569,7 @@ select.field option {
 .icon-btn:disabled {
   opacity: var(--disabled);
 }
-.icon-btn[aria-pressed="true"] {
+.icon-btn:is([aria-pressed="true"], [aria-current]) {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
@@ -1910,18 +1910,18 @@ img.site-icon {
   display: flex;
   flex-direction: column;
 }
-/* Operating System: a desktop menu bar under the title, and a status line at the foot. */
-.os-menubar {
+/* File System: a desktop menu bar under the title, and a status line at the foot. */
+.fs-menubar {
   display: flex;
   flex-wrap: wrap;
   gap: 0;
   padding: 4px 8px;
   border-bottom: 1px solid var(--outline-variant);
 }
-.os-menu {
+.fs-menu {
   position: relative;
 }
-.os-menu > button {
+.fs-menu > button {
   min-height: 28px;
   padding: 0 8px;
   border-radius: var(--shape-sm);
@@ -1929,24 +1929,24 @@ img.site-icon {
   color: var(--on-surface-variant);
   transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
 }
-.os-menu > button:hover {
+.fs-menu > button:hover {
   background: var(--fill-1);
   color: var(--on-surface);
 }
-.os-menu > button[aria-expanded="true"] {
+.fs-menu > button[aria-expanded="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.os-menu .menu {
+.fs-menu .menu {
   top: calc(100% + 4px);
   left: 0;
   width: 230px;
 }
-.os-menu .menu-item:disabled {
+.fs-menu .menu-item:disabled {
   opacity: var(--disabled);
   pointer-events: none;
 }
-.os-menu .menu-item svg {
+.fs-menu .menu-item svg {
   color: var(--on-surface-variant);
 }
 /* A row's ⋮ list: a popover, so it is placed in the top layer from the button (RowMenu). */
@@ -2017,27 +2017,27 @@ img.site-icon {
 .pop-menu:not(:popover-open) {
   display: none;
 }
-.os-menu kbd,
+.fs-menu kbd,
 .pop-menu kbd {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--on-surface-variant);
 }
 /* Back, Forward, Up and Refresh, then the folder's path as the address. */
-.os-nav {
+.fs-nav {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--outline-variant);
 }
-.os-nav > .icon-btn {
+.fs-nav > .icon-btn {
   flex: none;
   width: 28px;
   height: 28px;
 }
 /* The path stays on one line and scrolls sideways, so it never runs under the buttons after it. */
-.os-nav .crumbs {
+.fs-nav .crumbs {
   flex: 1;
   flex-wrap: nowrap;
   min-width: 0;
@@ -2046,30 +2046,30 @@ img.site-icon {
   white-space: nowrap;
   scrollbar-width: none;
 }
-.os-nav .crumbs > * {
+.fs-nav .crumbs > * {
   flex: none;
 }
 /* A narrow pane (a phone, or a slim section): the buttons in one row, the path on its own row under them. */
-.os-pane {
+.fs-pane {
   container-type: inline-size;
 }
 @container (max-width: 520px) {
-  .os-nav {
+  .fs-nav {
     flex-wrap: wrap;
   }
-  .os-nav .crumbs {
+  .fs-nav .crumbs {
     order: 1;
     flex-basis: 100%;
     margin: 2px 0 0;
     padding: 2px 4px;
     border-top: 1px solid var(--outline-variant);
   }
-  .os-nav > .crumbs + .icon-btn {
+  .fs-nav > .crumbs + .icon-btn {
     margin-left: auto; /* New file onward to the right, Back/Forward/Home on the left */
   }
 }
 /* The foot of the pane, as a status bar: label-small, with states and paths in Plex Mono. */
-.os-status {
+.fs-status {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2081,18 +2081,18 @@ img.site-icon {
   font-family: var(--font-mono);
   color: var(--on-surface-variant);
 }
-.os-status span:first-child {
+.fs-status span:first-child {
   flex: 1;
   min-width: 0;
 }
-.os-status .icon-btn {
+.fs-status .icon-btn {
   width: auto;
   height: 24px;
   padding: 0 6px;
   font: inherit;
   color: inherit;
 }
-.os-status .icon-btn[aria-pressed="true"] {
+.fs-status .icon-btn[aria-pressed="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
@@ -2101,21 +2101,21 @@ img.site-icon {
    it took), and, with several terminals open, a list of them down the right. */
 /* Four regions: the files on the left, the open file or the knowledge graph in the center, Changes and Git Graph down
    the right from top to foot, and the terminal under the left and center only. */
-.os-body,
-.os-main {
+.fs-body,
+.fs-main {
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.os-work,
-.os-center {
+.fs-work,
+.fs-center {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.os-files {
+.fs-files {
   display: flex;
   flex: 1;
   min-width: 0;
@@ -2123,35 +2123,35 @@ img.site-icon {
   overflow: hidden;
 }
 /* Beside the center, the files are as wide as their tree. */
-.os-files:not(:only-child) {
+.fs-files:not(:only-child) {
   flex: none;
   width: max-content;
   min-width: 200px;
   max-width: 40%;
   border-right: 1px solid var(--outline-variant);
 }
-.os-files > .explorer {
+.fs-files > .explorer {
   flex: 1;
 }
 /* The editor groups side by side (VS Code's split), each as wide as the other. */
-.os-center {
+.fs-center {
   flex-direction: row;
 }
-.os-group {
+.fs-group {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.os-group + .os-group {
+.fs-group + .fs-group {
   border-left: 1px solid var(--outline-variant);
 }
 /* Split, only the group in use marks its tab with the primary bar: that is where the next file opens. */
-.os-group:not([data-focused]):not(:only-child) .tab[data-active]::after {
+.fs-group:not([data-focused]):not(:only-child) .tab[data-active]::after {
   background: var(--outline);
 }
-.os-group > .editor {
+.fs-group > .editor {
   flex: 1;
   min-height: 0;
 }
@@ -2159,11 +2159,11 @@ img.site-icon {
   flex: none;
 }
 @container (max-width: 520px) {
-  .os-body,
-  .os-main {
+  .fs-body,
+  .fs-main {
     flex-direction: column;
   }
-  .os-files:not(:only-child) {
+  .fs-files:not(:only-child) {
     width: auto;
     max-width: none;
     max-height: 35%;
@@ -2845,70 +2845,43 @@ img.site-icon {
   flex: 1;
   margin-left: 4px;
 }
-/* —— Settings: a page over the workbench. A bar, the categories down the left, and the open one on the right, each
-   setting a --surface-container-low card. Controls are the standard density: 48px fields, 40px buttons. A phone shows
-   the categories or one of them, not both (at the foot of this file). —— */
-@keyframes dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
+/* —— Settings: a tab of the Artifacts while it is open. The categories are a row over the page, or a list down its left
+   where the pane is wide enough: the pane's width decides, not the window's. Settings that belong together are the rows
+   of one box, a line between them. —— */
+/* It stays drawn, hidden, behind another tab. */
+.art-kept {
+  display: contents;
+}
+.art-kept[hidden] {
+  display: none;
 }
 .settings {
-  width: 100vw;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: var(--surface);
-  color: var(--on-surface);
-}
-.settings[open] {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / 272px minmax(0, 1fr);
-  animation: dialog-in var(--t-medium) var(--ease);
-}
-.settings :is(h1, h2, p, ul) {
-  margin: 0;
-}
-.settings-bar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 56px;
-  padding: 0 12px 0 28px;
-  border-bottom: 1px solid var(--outline-variant);
-  background: var(--surface-container);
-}
-.settings-bar h1 {
   flex: 1;
-  font: var(--title-medium);
+  min-height: 0;
+  container: settings / inline-size;
 }
-.settings-bar .icon-btn {
-  width: 40px;
-  height: 40px;
+.settings-room {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
 }
-.settings-back {
-  display: none;
+.settings :is(h2, h3, p) {
+  margin: 0;
 }
 .settings-nav {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 16px 12px;
-  border-right: 1px solid var(--outline-variant);
-  overflow-y: auto;
-}
-.settings-nav ul {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
-  padding: 0;
-  list-style: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--outline-variant);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.settings-nav .side-item {
+  flex: none;
+  gap: 8px;
+  width: auto;
+  min-height: 36px;
+  padding: 0 12px;
 }
 .side-item {
   display: flex;
@@ -2934,152 +2907,182 @@ img.site-icon {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.side-item[data-danger]:hover {
-  background: color-mix(in srgb, var(--error) var(--state-hover), transparent);
-  color: var(--error);
-}
 .side-item:focus-visible {
   outline-offset: -2px;
 }
-.settings-more {
-  display: none;
-}
 .settings-body {
   overflow-y: auto;
+  scrollbar-gutter: stable; /* a short category and a long one keep the same width */
   overscroll-behavior: contain;
-  outline: none;
 }
 .settings-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: min(760px, 100% - 48px);
-  margin: 32px auto 48px;
+  gap: 24px;
+  width: min(720px, 100% - 32px);
+  margin: 20px auto 40px;
 }
 .settings-page h2 {
   font: var(--title-large);
 }
 .settings-page h2 + p {
-  margin: 4px 0 8px;
+  margin-top: 4px;
   color: var(--on-surface-variant);
   font: var(--body-medium);
 }
-.settings-card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px 24px;
+.settings-group h3 {
+  font: var(--title-small);
+}
+.settings-group > .setting-note {
+  max-width: 72ch;
+  margin-top: 4px;
+}
+.settings-box {
+  overflow: clip;
   border-radius: var(--shape-lg);
   background: var(--surface-container-low);
 }
-.settings-card.voice-row {
-  flex-direction: row;
-  gap: 24px;
+.settings-group > * + .settings-box {
+  margin-top: 12px;
 }
-.settings-title {
+.settings-box > * + *,
+.settings-box .model + .model,
+.settings-facts > * + * {
+  border-top: 1px solid var(--outline-variant);
+}
+/* One setting: its name and what it does, then its control. */
+.settings-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0;
-  font: var(--title-medium);
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 16px;
 }
-.settings-title svg {
+.settings-row > .btn {
   flex: none;
-  color: var(--on-surface-variant);
 }
-.settings-card .settings-title + .setting-note {
-  max-width: 68ch;
-  margin-top: 4px;
-  font: var(--body-medium);
+.settings-row > .field {
+  flex: 0 1 340px;
+  min-width: 0;
 }
-.settings-card strong {
-  color: var(--on-surface);
-  font-weight: 600;
-}
-/* One of a few: each choice a row with its radio, side by side where there is room. */
-.choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 12px;
-}
-.choice {
-  display: flex;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--outline-variant);
-  border-radius: var(--shape-md);
+label.settings-row:has(> input) {
   cursor: pointer;
-  transition: background var(--t-short) var(--ease), border-color var(--t-short) var(--ease);
+  transition: background var(--t-short) var(--ease);
 }
-.choice:hover {
+label.settings-row:has(> input):hover {
   background: var(--fill-1);
 }
-.choice input {
+/* One of a few models: its radio, its name, its size, and under them how it is doing. */
+.model[data-on] {
+  background: var(--secondary-container);
+}
+.model[data-on] :is(.setting-label, .setting-note, .model-weight, .model-state) {
+  color: var(--on-secondary-container);
+}
+.model input {
   flex: none;
   width: 18px;
   height: 18px;
-  margin: 1px 0 0;
+  margin: 0;
   accent-color: var(--primary);
 }
-.choice:has(:checked) {
-  border-color: transparent;
-  background: var(--secondary-container);
+.model input + span {
+  flex: 1;
 }
-.choice:has(:checked) :is(.setting-label, .setting-note) {
-  color: var(--on-secondary-container);
-}
-.choice:has(:focus-visible) {
+.model:has(input:focus-visible) {
   outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.choice input:focus-visible {
+.model input:focus-visible {
   outline: none;
 }
-.settings-form {
+.model-weight {
+  flex: none;
+  color: var(--on-surface-variant);
+  font: 12px/16px var(--font-mono);
+}
+.model-state {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 0 16px 12px;
+  color: var(--on-surface-variant);
+  font: var(--label-medium);
+}
+.model .model-state {
+  padding-left: 50px; /* under the name: the radio and its gap */
+}
+.model-state[data-ready]::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--shape-full);
+  background: var(--ok);
+}
+.model-state[data-bad] {
+  justify-content: space-between;
+}
+.settings-box > .model-state {
+  padding-top: 12px;
+}
+/* Drawn here: the border reset turns the native bar into the browser's green one. */
+.model-state progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-highest);
+}
+.model-state progress::-webkit-progress-bar {
+  background: var(--surface-container-highest);
+}
+.model-state progress::-webkit-progress-value {
+  background: var(--primary);
+}
+.model-state progress::-moz-progress-bar {
+  background: var(--primary);
 }
 .settings-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 16px;
+  padding: 16px;
+}
+.settings-row + .settings-fields {
+  padding-top: 4px;
 }
 .settings-fields label {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.settings-fields > [data-wide],
-.settings-fields > .settings-save {
+.settings-fields > [data-wide] {
   grid-column: 1 / -1;
-}
-.settings .field {
-  height: 48px;
-}
-.settings .btn {
-  height: 40px;
-  padding: 0 24px;
 }
 .settings-save {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  padding: 0 16px 16px;
 }
 .settings-save [data-bad] {
   color: var(--error);
 }
 .settings-facts {
-  display: grid;
-  gap: 8px;
   margin: 0;
   font: var(--body-medium);
 }
 .settings-facts div {
   display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr);
+  grid-template-columns: 6rem minmax(0, 1fr);
   gap: 12px;
+  padding: 10px 16px;
 }
 .settings-facts dt {
   color: var(--on-surface-variant);
@@ -3088,17 +3091,37 @@ img.site-icon {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.settings-list {
-  padding: 0;
-  list-style: none;
-  font: var(--body-medium);
+@container settings (min-width: 680px) {
+  .settings-room {
+    grid-template: minmax(0, 1fr) / 192px minmax(0, 1fr);
+  }
+  .settings-nav {
+    flex-direction: column;
+    padding: 16px 8px;
+    border-right: 1px solid var(--outline-variant);
+    border-bottom: 0;
+  }
+  .settings-nav .side-item {
+    gap: 12px;
+    width: 100%;
+  }
+  .settings-page {
+    width: min(720px, 100% - 48px);
+    margin: 24px auto 48px;
+  }
 }
-.settings-list li {
-  padding: 12px 0;
-  border-top: 1px solid var(--outline-variant);
-}
-.settings-list li:last-child {
-  padding-bottom: 0;
+@container settings (max-width: 479px) {
+  .settings-nav svg {
+    display: none; /* the four names fit a phone without them */
+  }
+  .settings-row:has(> .field) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .settings-row > .field {
+    flex: none;
+  }
 }
 .setting-label {
   display: block;
@@ -3111,36 +3134,9 @@ img.site-icon {
   color: var(--on-surface-variant);
   font: var(--body-small);
 }
-/* A model on its way to this device. Drawn here: the border reset turns the native bar into the browser's green one. */
-.model-download progress {
-  appearance: none;
-  display: block;
-  width: 100%;
-  height: 8px;
-  margin-top: 4px;
-  overflow: hidden;
-  border-radius: var(--shape-full);
-  background: var(--surface-container-highest);
-}
-.model-download progress::-webkit-progress-bar {
-  background: var(--surface-container-highest);
-}
-.model-download progress::-webkit-progress-value {
-  background: var(--primary);
-}
-.model-download progress::-moz-progress-bar {
-  background: var(--primary);
-}
 
 /* A switch: a 52 x 32 track, --surface-container-highest with a 2px --outline ring when off, --primary when on. The
    thumb is 16px and --outline when off, 24px and --on-primary when on. */
-.voice-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  cursor: pointer;
-}
 .voice-row input {
   appearance: none;
   position: relative;
@@ -3180,6 +3176,12 @@ img.site-icon {
 
 /* —— Sign in: one --surface-container-low card with a 28px corner, 400px at most, 48px fields and one filled button.
    Arcanus boots once you are in. —— */
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
 .signin {
   position: relative;
   display: grid;
@@ -4099,7 +4101,7 @@ button.md-wiki:hover {
   white-space: nowrap;
 }
 
-/* A markdown file previewed in the Operating System, in the editor's place: the chat's markdown, at the pane's size. */
+/* A markdown file previewed in the File System, in the editor's place: the chat's markdown, at the pane's size. */
 .md-preview {
   display: block;
   flex: 1;
@@ -4260,7 +4262,7 @@ button.md-wiki:hover {
 }
 
 /* —— Workbench. A slim bar on top, three docked sections side by side, a slim status bar at the foot: the Artifacts in
-   the center, with the chat and the open files among their tabs, the Operating System (files, version control, git
+   the center, with the chat and the open files among their tabs, the File System (files, version control, git
    graph, agents) on the right. Every page shows in the section it was put in (data-at), and a
    side section with no page takes no room. A side page expanded (data-wide) spans its column and the center's; the
    center's page shows on the other side meanwhile, and the page it covers there is hidden, not closed. Docked panes
@@ -4792,20 +4794,20 @@ button.md-wiki:hover {
   margin-left: -2px;
 }
 
-/* The Operating System's views, as the icons of a tab strip at its head. */
-.os-head {
+/* The File System's views, as the icons of a tab strip at its head. */
+.fs-head {
   gap: 6px;
   min-height: 40px;
   padding: 0 8px 0 4px;
   background: var(--surface-container);
 }
-.os-views {
+.fs-views {
   display: flex;
   align-self: stretch;
   gap: 2px;
 }
 /* The same M3 primary tab as the Artifacts', an icon wide. */
-.os-view {
+.fs-view {
   position: relative;
   display: grid;
   place-items: center;
@@ -4813,14 +4815,14 @@ button.md-wiki:hover {
   color: var(--on-surface-variant);
   transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
 }
-.os-view:hover {
+.fs-view:hover {
   background: var(--fill-1);
   color: var(--on-surface);
 }
-.os-view[aria-selected="true"] {
+.fs-view[aria-selected="true"] {
   color: var(--on-surface);
 }
-.os-view[aria-selected="true"]::after {
+.fs-view[aria-selected="true"]::after {
   content: "";
   position: absolute;
   right: 8px;
@@ -4830,29 +4832,29 @@ button.md-wiki:hover {
   border-radius: 3px 3px 0 0;
   background: var(--primary);
 }
-.os-view:focus-visible {
+.fs-view:focus-visible {
   outline-offset: -2px;
 }
-.os-head .pane-sub {
+.fs-head .pane-sub {
   flex: 1;
   text-align: right;
 }
 /* The folder's name is in the address row under it too: in a narrow pane it would be cut to a letter. */
 @container (max-width: 520px) {
-  .os-head .pane-sub {
+  .fs-head .pane-sub {
     display: none;
   }
 }
 /* A pane near its minimum width: slimmer view tabs so the last control is not cut. */
 @container (max-width: 300px) {
-  .os-head {
+  .fs-head {
     gap: 0;
   }
-  .os-view {
+  .fs-view {
     width: 32px;
   }
 }
-.os-files > :is(.agents, .scm) {
+.fs-files > :is(.agents, .scm) {
   flex: 1;
 }
 
@@ -5065,7 +5067,7 @@ button.md-wiki:hover {
     padding-left: 10px;
     overflow: visible;
   }
-  /* One page at a time: the others stay open underneath, so closing the Operating System leaves the editor. */
+  /* One page at a time: the others stay open underneath, so closing the File System leaves the editor. */
   .side-pane[data-at]:not([data-front]),
   .panel[data-at]:not([data-front]) {
     visibility: hidden;
@@ -5075,59 +5077,6 @@ button.md-wiki:hover {
   }
   .msg[data-role="user"] {
     max-width: 90%;
-  }
-
-  /* Settings: the categories as a list, then the one you open in its place, with the way back in the bar. */
-  .settings[open] {
-    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-  }
-  .settings[data-menu] .settings-body,
-  .settings:not([data-menu]) :is(.settings-nav, .settings-mark) {
-    display: none;
-  }
-  .settings:not([data-menu]) .settings-back {
-    display: inline-flex;
-  }
-  .settings-bar {
-    padding: 0 8px 0 20px;
-  }
-  .settings:not([data-menu]) .settings-bar {
-    padding-left: 8px;
-  }
-  .settings-nav {
-    padding: 8px 0 16px;
-    border-right: 0;
-  }
-  .settings-nav ul {
-    gap: 0;
-  }
-  .settings-nav .side-item {
-    min-height: 56px;
-    padding: 0 20px;
-    border-radius: 0;
-    color: var(--on-surface);
-  }
-  .settings-nav li {
-    border-bottom: 1px solid var(--outline-variant);
-  }
-  .settings-nav .side-item[aria-current]:not(:hover) {
-    background: transparent;
-    color: var(--on-surface);
-  }
-  .settings-more {
-    display: block;
-    color: var(--on-surface-variant);
-  }
-  .settings-page {
-    width: calc(100% - 24px);
-    margin: 20px auto 32px;
-  }
-  .settings-page > div:first-child {
-    padding: 0 8px;
-  }
-  .settings-card {
-    padding: 16px;
   }
 
   /* A phone: one column, the page in front fills it (the others wait, hidden), under a bar with the menu
@@ -5338,16 +5287,16 @@ button.md-wiki:hover {
   }
   .art-head,
   .dock-head,
-  .os-head {
+  .fs-head {
     min-height: 48px;
   }
   .art-tab,
   .dock-tab,
-  .os-view {
+  .fs-view {
     min-height: 48px;
   }
 
-  /* Rows of the Operating System and the lists in it: 48px. */
+  /* Rows of the File System and the lists in it: 48px. */
   .tree-row,
   .scm-graph button {
     height: 48px;
@@ -5359,20 +5308,20 @@ button.md-wiki:hover {
   .graph-search li {
     min-height: 48px;
   }
-  .os-menu > button {
+  .fs-menu > button {
     min-height: 40px;
   }
   .tab {
     min-height: 48px;
   }
   .tree-more,
-  .os-nav > .icon-btn,
+  .fs-nav > .icon-btn,
   .term-list .icon-btn {
     width: 40px;
     height: 40px;
   }
   .tab .icon-btn,
-  .os-status .icon-btn {
+  .fs-status .icon-btn {
     width: 32px;
     height: 32px;
   }

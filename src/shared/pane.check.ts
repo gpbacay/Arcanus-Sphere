@@ -1,8 +1,8 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { AR_ENGINE, CHAT, chatClosed, chatOpened, chatShown, closed, editorInArtifacts, onlyChat, osDrawsEditor, picked, placed, runningArtifact, shifted, shownAt, type View } from "./sections.ts";
+import { AR_ENGINE, CHAT, chatClosed, chatOpened, chatShown, closed, editorInArtifacts, onlyChat, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, type View } from "./sections.ts";
 
-const blank = (): View => ({ left: null, center: "artifacts", right: "os", chat: true, expanded: null, artifact: "", artifactBack: "", front: "chat" });
+const blank = (): View => ({ left: null, center: "artifacts", right: "files", chat: true, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
 
 // The chat floats over the AR Engine and the map while it is open, and is closed there without leaving them.
 let s = blank();
@@ -46,25 +46,25 @@ assert.equal(chatClosed(s, true).front, "artifacts");
 assert.equal(closed({ ...blank(), front: "artifacts" }, "artifacts").front, CHAT);
 
 // Opening a page into a taken section replaces what was there. The Artifacts' home is the center.
-s = placed({ ...blank(), center: "os", right: null }, "artifacts");
+s = placed({ ...blank(), center: "files", right: null }, "artifacts");
 assert.deepEqual([s.left, s.center, s.right], [null, "artifacts", null]);
 
-// Opening a file switches to the editor and remembers the artifact. Closing the Operating System keeps the editor tab.
+// Opening a file switches to the editor and remembers the artifact. Closing the File System keeps the editor tab.
 s = { ...blank(), ...picked(blank(), "search-engine.html") };
 s = { ...s, ...picked(s, "editor") };
 assert.equal(s.artifact, "editor");
 assert.equal(s.artifactBack, "search-engine.html");
-s = closed(s, "os");
+s = closed(s, "files");
 assert.equal(s.artifact, "editor");
 assert.equal(s.right, null);
 assert.equal(editorInArtifacts(s), true);
 
 const open = blank();
-assert.equal(osDrawsEditor(open), false);
+assert.equal(filesDrawEditor(open), false);
 assert.equal(editorInArtifacts(open), true);
 assert.equal(editorInArtifacts({ ...open, right: null, artifact: "search-engine.html" }), false);
-assert.equal(osDrawsEditor({ ...open, expanded: "right" }), true);
-assert.equal(editorInArtifacts({ ...open, left: "artifacts", center: "os", right: null }), false);
+assert.equal(filesDrawEditor({ ...open, expanded: "right" }), true);
+assert.equal(editorInArtifacts({ ...open, left: "artifacts", center: "files", right: null }), false);
 assert.deepEqual([onlyChat(open).center, onlyChat(open).right, onlyChat(open).front], [null, null, CHAT]);
 
 // The AR Engine is on screen by default, so it is not read with a message. Another artifact on screen is.
@@ -72,5 +72,27 @@ assert.equal(runningArtifact({ ...blank(), artifact: "sphere.html" }), "");
 assert.equal(runningArtifact({ ...blank(), artifact: "game.html" }), "game.html");
 assert.equal(runningArtifact({ ...blank(), artifact: "knowledge-graph" }), "");
 assert.equal(runningArtifact({ ...closed(blank(), "artifacts"), artifact: "game.html" }), "");
+
+// Settings is a tab while it is open. Closing it goes back to the tab it was opened over, the chat's and the editor's
+// too, and leaves you where you are if that is another tab by then. It is never the artifact read with a message.
+for (const from of ["world-map.html", CHAT, "editor", ""]) {
+  s = { ...blank(), ...picked(blank(), "search-engine.html") };
+  s = { ...s, ...picked(s, from) };
+  s = { ...s, ...picked(s, SETTINGS) };
+  assert.deepEqual([s.artifact, !!s.settings, runningArtifact(s)], [SETTINGS, true, ""]);
+  s = { ...s, ...picked(s, SETTINGS) }; // asked for again while it is in front
+  assert.notEqual(s.artifactBack, SETTINGS);
+  s = settingsClosed(s, false);
+  assert.deepEqual([s.artifact, s.settings], [from, null]);
+}
+s = { ...blank(), ...picked(blank(), SETTINGS) };
+s = settingsClosed({ ...s, ...picked(s, "world-map.html") }, false);
+assert.deepEqual([s.artifact, s.settings], ["world-map.html", null]);
+// On a phone the page it was opened from comes back to the front, unless that was closed meanwhile.
+const phone: View = { ...blank(), right: null, artifact: AR_ENGINE, front: CHAT };
+s = placed({ ...phone, ...picked(phone, SETTINGS) }, "artifacts");
+assert.equal(s.front, "artifacts");
+assert.deepEqual([settingsClosed(s, true).front, settingsClosed(s, true).artifact], [CHAT, AR_ENGINE]);
+assert.equal(settingsClosed({ ...s, chat: false }, true).front, "artifacts");
 
 console.log("pane ok");

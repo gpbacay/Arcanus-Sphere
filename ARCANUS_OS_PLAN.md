@@ -6,7 +6,7 @@ Status: proposed, nothing built yet.
 
 **Goal:** Arcanus works like an OS of its own. The orb is the desktop, apps run in windows around it, idle apps and models give their memory back, storage is visible, and all of it can be run by talking.
 
-**Architecture:** The Artifacts pane (the center section) becomes the desktop. Every caller already opens an app through `openArtifact()` in [pane.ts](src/shared/pane.ts), so the list of windows lives there and those callers don't change. The window rules are a pure file that Node can check. The chat and the Operating System pane stay docked at the sides.
+**Architecture:** The Artifacts pane (the center section) becomes the desktop. Every caller already opens an app through `openArtifact()` in [pane.ts](src/shared/pane.ts), so the list of windows lives there and those callers don't change. The window rules are a pure file that Node can check. The chat and the File System pane stay docked at the sides.
 
 **Tech stack:** What is here now: React 19, the `Store` in `src/shared/store.ts`, lucide icons, plain CSS. No new dependency.
 
@@ -76,7 +76,7 @@ A throwaway page in headless Chrome on this laptop, with a worker holding 200 MB
 - **Models are kept in the browser's private storage on your device** (the Origin Private File System, where `.arcanus/` lives by default), in one folder shared by every account. Not in `.arcanus/` itself: models load before anyone signs in, and an opened folder needs permission again after a reload.
 - **The limit on what one app keeps stays at 1 MB.** The System app shows it. It is not a setting.
 - **On a phone every window fills the screen**, one at a time.
-- **The Operating System pane keeps its name**, though "Files" would now fit it better. Say so if you want it renamed.
+- **The files pane is called the File System** (it was the Operating System until 2026-12-23), so that name is free for Arcanus OS itself.
 
 ### Not in this plan
 

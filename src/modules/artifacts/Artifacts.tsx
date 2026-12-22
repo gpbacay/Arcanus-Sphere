@@ -1,6 +1,6 @@
 "use client";
 
-// The Artifacts pane: the window's center, a tab for the chat, each artifact and each file open in the editor. An artifact is
+// The Artifacts pane: the window's center, a tab for the chat, each artifact, each file open in the editor, and Settings while it is open. An artifact is
 // either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (AR: app/page.tsx hands it in; the
 // camera can't work sealed). The sphere, the search engine and the world map are files, so their
 // code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. The Graph Engine is
@@ -10,7 +10,7 @@ import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { choosing, AR_ENGINE, CHAT, chatFloats, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, THOUGHTS, usePlace, type Section } from "@/shared/pane";
+import { choosing, AR_ENGINE, CHAT, chatFloats, closeSettings, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -22,7 +22,7 @@ import { seal } from "./seal";
 /** A page built into Arcanus, shown as an artifact. `view` is the page itself: its header, then its body. */
 export type ArtifactPage = { id: string; label: string; icon: LucideIcon; view: ReactNode };
 /** `key`: unique in the strip. A file open in the editor is a tab of the editor page (id "editor"), with its `path`. */
-type Tab = Omit<ArtifactPage, "view"> & { key: string; hint?: string; view?: ReactNode; file?: Artifact; path?: string; dirty?: boolean };
+type Tab = Omit<ArtifactPage, "view"> & { key: string; hint?: string; view?: ReactNode; file?: Artifact; path?: string; dirty?: boolean; close?: () => void };
 
 const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "search-engine.html": Search, "world-map.html": MapPin };
 /** The chat's tab. The chat itself is drawn over this pane (chat/ChatPanel.tsx), so what you were typing outlives a change of tab. */
@@ -74,24 +74,26 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   // The files open in the editor's first group, one line each ("*" first when unsaved), and the one it shows.
   const open = useStore(ide, (s) => s.tabs.filter((t) => t.in.includes(0)).map((t) => (t.text !== t.saved ? "*" : "") + t.path).join("\n"));
   const editing = useStore(ide, (s) => s.active);
+  const settingsOpen = useStore(pane, (s) => !!s.settings);
   const dockOpen = useStore(pane, (s) => s.dock && dockInArtifacts(s));
   // The chat comes first, then what Arcanus ships, then its built-in pages, then the artifacts you or Arcanus added, then the open
-  // files: the editor page is a tab per file, and none while no file is open.
+  // files (the editor page is a tab per file, and none while no file is open), then Settings, while it is open.
   const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name) && f.name !== THOUGHTS).map(fileTab);
-  const built: Tab[] = pages.filter((p) => p.id !== "editor").map((p) => ({ ...p, key: p.id }));
+  const built: Tab[] = pages.filter((p) => p.id !== "editor" && p.id !== SETTINGS).map((p) => ({ ...p, key: p.id }));
   const editor = pages.find((p) => p.id === "editor");
   const opened: Tab[] =
     editor && open
       ? open.split("\n").map((line) => {
           const path = line.replace(/^\*/, "");
-          return { key: `file:${path}`, id: "editor", label: path.split("/").pop() ?? path, icon: FileCode, view: editor.view, path, dirty: line.startsWith("*") };
+          return { key: `file:${path}`, id: "editor", label: path.split("/").pop() ?? path, icon: FileCode, view: editor.view, path, dirty: line.startsWith("*"), close: () => closeFile(path, 0) };
         })
       : [];
+  const settings: Tab[] = settingsOpen ? pages.filter((p) => p.id === SETTINGS).map((p) => ({ ...p, key: p.id, close: closeSettings })) : [];
   // The shipped ones in the order Arcanus ships them (the AR Engine first), not the order the folder lists them in.
   const ships = mine.filter((t) => shipped(t.file!)).sort((a, b) => BUILT_IN_ARTIFACTS.indexOf(a.id) - BUILT_IN_ARTIFACTS.indexOf(b.id));
-  const tabs: Tab[] = [CHAT_TAB, ...ships, ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened];
+  const tabs: Tab[] = [CHAT_TAB, ...ships, ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened, ...settings];
   // Until the files are read the first artifact isn't known, so nothing is shown in its place.
-  // A tab that left (the editor, once the Operating System draws it) returns to the previous artifact, not the first tab.
+  // A tab that left (the editor, once the File System draws it) returns to the previous artifact, not the first tab.
   const pick = (id: string) => (id === "editor" ? (opened.find((t) => t.path === editing) ?? opened[0]) : tabs.find((t) => t.id === id));
   const active = pick(chosen) ?? pick(back) ?? (ready && files ? tabs[1] : undefined);
   const ids = tabs.map((t) => t.id).join("\n");
@@ -105,6 +107,11 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   useEffect(() => {
     if (current && shown && shown !== pane.state.artifact) pickArtifact(shown);
   }, [current, shown]);
+  // The open tab is in view in the strip, its close button too: a file's or Settings' is at the far end, past a phone's edge.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    void strip.current?.querySelector(".art-file[data-on], .art-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active?.key, front]);
   const file = active?.file;
   // The Graph of Thought, beside the Graph Engine's 3D graph. None while it is turned off.
   const thoughtsOpen = useStore(pane, (s) => s.thoughts);
@@ -186,9 +193,9 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   return (
     <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-choosing={finding || undefined} data-map={file?.name === MAP || undefined} data-chat={active?.id === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
-        <div className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
+        <div ref={strip} className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
           {tabs.map((tab) => {
-            const { key, label, hint, path, dirty, icon: Icon } = tab;
+            const { key, label, hint, path, dirty, close, icon: Icon } = tab;
             const on = tab === active;
             const button = (
               <button
@@ -209,11 +216,11 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
                 {dirty ? <i className="tab-dirty" aria-hidden /> : null}
               </button>
             );
-            // A file's tab closes; an artifact is turned off from the chat instead.
-            return path ? (
+            // A file's tab closes, and Settings'; an artifact is turned off from the chat instead.
+            return close ? (
               <div key={key} className="art-file" role="presentation" data-on={on || undefined}>
                 {button}
-                <button type="button" className="art-close" aria-label={`Close ${label}`} title="Close" onClick={() => closeFile(path, 0)}>
+                <button type="button" className="art-close" aria-label={`Close ${label}`} title="Close" onClick={close}>
                   <X size={12} />
                 </button>
               </div>
@@ -260,11 +267,17 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
               ) : null}
             </div>
           </div>
-        ) : (
+        ) : active?.id === SETTINGS ? null : (
           active?.view
         )}
+        {/* Settings stays while its tab does, so what you typed there outlives a look at another tab. */}
+        {settings.map((tab) => (
+          <div key={tab.key} className="art-kept" hidden={active !== tab}>
+            {tab.view}
+          </div>
+        ))}
       </div>
-      {/* The bottom panel (the terminal), at the foot of the Editor tab: the Operating System draws it while it draws the
+      {/* The bottom panel (the terminal), at the foot of the Editor tab: the File System draws it while it draws the
           editor itself. */}
       {dock ? <Dock /> : null}
     </section>

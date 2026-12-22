@@ -241,7 +241,11 @@ class Llm {
     chosenModel.set({ size });
     this.upgraded = false;
     if (this.next.state.status === "error") this.next.set({ ...IDLE, error: undefined });
-    if (!this.worker) return; // not started yet: start() loads the one chosen
+    if (!this.worker) {
+      // Not started yet: start() loads the one chosen. The last one didn't load: this one does now, or its error would stay.
+      if (this.state.state.status === "error") void this.start().catch(() => undefined);
+      return;
+    }
     this.turn = this.turn.then(() => {
       this.replies.clear(); // another model's words
       if (this.running !== this.size()) {

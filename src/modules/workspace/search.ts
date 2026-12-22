@@ -64,7 +64,7 @@ const results = (files: FileHit[], more: boolean): FileResults => {
 };
 
 /**
- * Search Arcanus's file system for `query`: its files in the browser (or the folder opened from the Operating System), and its
+ * Search Arcanus's file system for `query`: its files in the browser (or the folder opened from the File System), and its
  * own source code when it is reachable. Files whose name matches come first, then those with the most matching lines.
  * `onLocal` gets the browser's files as soon as they are read (milliseconds), before the source answers.
  */

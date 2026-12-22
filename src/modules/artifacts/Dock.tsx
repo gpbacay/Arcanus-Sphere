@@ -1,6 +1,6 @@
 "use client";
 
-// The bottom panel, VS Code's: the terminal, at the foot of the editor (the Editor tab, or the Operating System while it
+// The bottom panel, VS Code's: the terminal, at the foot of the editor (the Editor tab, or the File System while it
 // draws the editor), a third of its height to start and dragged by its top edge. The terminal is a page built into
 // Arcanus: it runs the shell, which a sealed frame can't.
 import { SquareTerminal, X } from "lucide-react";

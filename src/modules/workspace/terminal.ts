@@ -98,7 +98,7 @@ export function fileCommand(name: string, arg: string, cwd = ""): (() => Promise
       return async () => {
         needSource();
         openDir(SOURCE);
-        return `${await summary()} It is open in the Operating System, at ${SOURCE}/.`;
+        return `${await summary()} It is open in the File System, at ${SOURCE}/.`;
       };
     case "/ls":
       return async () => (await list(path)).map((e) => (e.kind === "directory" ? `${e.name}/` : e.name)).join("\n") || "That folder is empty.";
@@ -253,7 +253,7 @@ async function builtin(name: string, arg: string, cwd: string): Promise<Result |
     case "exit":
       return { out: "", exit: true };
     case "ver":
-      return { out: "Arcanus Operating System" };
+      return { out: "Arcanus terminal" };
     case "date":
       return { out: `${flags.has("/t") ? "" : "The current date is: "}${new Date().toLocaleDateString()}` };
     case "time":
@@ -354,7 +354,7 @@ async function builtin(name: string, arg: string, cwd: string): Promise<Result |
 }
 
 /**
- * A line typed in the Operating System's terminal, run as cmd would on Arcanus's files, in the folder `cwd`. A line
+ * A line typed in the File System's terminal, run as cmd would on Arcanus's files, in the folder `cwd`. A line
  * starting with / is the chat's: a file command like /ls runs here, anything else (a /skill, /remember) goes to the chat.
  * Under the source, a line no command here takes runs in the computer's shell, its output going to `out` as it comes.
  */
@@ -416,7 +416,7 @@ export async function sourceAction(command: SourceCommand): Promise<{ label: str
   switch (command.kind) {
     case "open": {
       openDir(SOURCE);
-      return { label: "Opened my source", reply: `${await summary()} I opened it in the Operating System.` };
+      return { label: "Opened my source", reply: `${await summary()} I opened it in the File System.` };
     }
     case "status": {
       const { out } = await sourceGit(["status", "--porcelain"]);

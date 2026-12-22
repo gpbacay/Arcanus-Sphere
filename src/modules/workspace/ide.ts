@@ -1,9 +1,9 @@
 "use client";
 
-// What the Operating System has open: the folder being browsed, the files open in the editor as tabs, and which panels are
+// What the File System has open: the folder being browsed, the files open in the editor as tabs, and which panels are
 // open beside them. Kept outside React so the chat's commands (/open, /source) and Arcanus's own skills can open a
 // file in the editor, and so open tabs survive closing the pane.
-import { closeDock, openArtifact, openDock, openPane, osDrawsEditor, pane, type State } from "@/shared/pane";
+import { closeDock, openArtifact, openDock, openPane, filesDrawEditor, pane, type State } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import { read, remove, SOURCE, write } from "./fs";
 import { splitInto } from "./split";
@@ -18,9 +18,9 @@ export type Line = { kind: "in"; text: string; at: string } | { kind: "out" | "e
 /** A terminal: what was typed and answered, the line being typed, the folder it is in, and whether a command is running.
  *  `group`: the terminals split side by side share one (split.ts); a terminal opened with + starts its own. */
 export type Term = { id: number; group: number; log: Line[]; line: string; cwd: string; busy: boolean };
-const blank = (id: number, cwd = ""): Term => ({ id, group: id, log: [{ kind: "out", text: "Arcanus Operating System terminal\nType help for the commands.\n" }], line: "", cwd, busy: false });
+const blank = (id: number, cwd = ""): Term => ({ id, group: id, log: [{ kind: "out", text: "Arcanus terminal\nType help for the commands.\n" }], line: "", cwd, busy: false });
 
-/** What the Operating System shows: the files, git's changes, its graph, or the agents. */
+/** What the File System shows: the files, git's changes, its graph, or the agents. */
 export type OsView = "files" | "changes" | "graph" | "agents";
 
 export const ide = new Store({
@@ -65,9 +65,9 @@ ide.subscribe(() => {
   if (!travelling) ide.set({ back: [...back, from].slice(-50), forward: [] });
 });
 
-/** The editor is an Artifacts tab whenever the Operating System is not drawing it. Closing the Operating System leaves it there. */
-export const centerAway = (s: State = pane.state) => !osDrawsEditor(s);
-/** Bring the center into view: the Artifacts' Editor tab, while it is away from the Operating System. */
+/** The editor is an Artifacts tab whenever the File System is not drawing it. Closing the File System leaves it there. */
+export const centerAway = (s: State = pane.state) => !filesDrawEditor(s);
+/** Bring the center into view: the Artifacts' Editor tab, while it is away from the File System. */
 export const showCenter = () => centerAway() && openArtifact("editor");
 
 /** Go Back (-1) or Forward (1) a folder. Narrow, the folder list comes back over the editor. */
@@ -153,7 +153,7 @@ export function moveTab(g: Group, id: string, before: string | null) {
 const patch = (path: string, change: Partial<Tab>) => ide.set({ tabs: ide.state.tabs.map((t) => (t.path === path ? { ...t, ...change } : t)) });
 
 /**
- * Open a file in the editor, in the Operating System, in the group last used. A tab with unsaved edits keeps them;
+ * Open a file in the editor, in the File System, in the group last used. A tab with unsaved edits keeps them;
  * otherwise it shows the file as it is now.
  */
 export async function openFile(at: string) {
@@ -166,11 +166,11 @@ export async function openFile(at: string) {
   else if (open.text === open.saved) patch(path, { text, saved: text });
   openIn(g, path);
   ide.set({ dir: path.split("/").slice(0, -1).join("/") });
-  openPane("os");
+  openPane("files");
   showCenter();
 }
 
-/** Select a file in the Operating System and open it. A missing file still shows its folder. */
+/** Select a file in the File System and open it. A missing file still shows its folder. */
 export function showFile(at: string) {
   const path = tidy(at);
   const folder = path.split("/").slice(0, -1).join("/");
@@ -178,10 +178,10 @@ export function showFile(at: string) {
   void openFile(path).catch(() => openDir(folder));
 }
 
-/** Show a folder in the Operating System. */
+/** Show a folder in the File System. */
 export function openDir(dir: string) {
   ide.set({ dir: tidy(dir), active: "", view: "files" });
-  openPane("os");
+  openPane("files");
 }
 
 export const editTab = (path: string, text: string) => patch(path, { text });

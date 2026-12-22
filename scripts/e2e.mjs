@@ -3,7 +3,7 @@
 // Run: npm run build && npm run e2e      (add `-- --offline` to prove a boot with every outside host blocked;
 //                                         run it online once first, so the models are in the profile's cache)
 //      npm run e2e -- --smollm            SmolLM2-135M writes the replies, not Qwen3 (with --voice too)
-//      npm run e2e -- --shots <dir>       pictures (desktop, trace, web-trace, settings, os, editor, terminal, scm, agents, the center's tabs,
+//      npm run e2e -- --shots <dir>       pictures (desktop, trace, web-trace, settings, files, editor, terminal, scm, agents, the center's tabs,
 //                                         docked chats, phone, long-phone, ar) saved into <dir>, then stop
 //      npm run e2e -- --voice             live voice instead, through a fake microphone (Windows: System.Speech says
 //                                         the lines). Add --control to block Smart Turn and see the pause alone decide.
@@ -239,8 +239,9 @@ try {
   // The models: a first run downloads them unless `npm run models` put them on this server.
   // The heading is the first button of the trace; its rows are buttons too.
   const heading = () => page(`document.querySelector(".msg[data-kind=boot] .msg-trace button")?.textContent ?? ""`);
+  // Three, or four when speech to text, which loads after them, is already here.
   const boot = await until("the models to load", async () => ((await heading()).startsWith("Boot log") ? heading() : ""), offline && smollm ? 60 : offline ? 300 : 900);
-  if (!/3\/4 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
+  if (!/[34]\/4 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
   log(`models ready ${since()}: ${boot}`);
 
   if (shots) {
@@ -307,7 +308,7 @@ try {
       await sleep(300);
       await shoot("web-trace.png");
     }
-    // The Operating System and the artifacts, one picture each: files, an open file, the terminal, version control, the git
+    // The File System and the artifacts, one picture each: files, an open file, the terminal, version control, the git
     // graph, the agents, and the tabs of the center. Each step is allowed to fail: the picture is taken either way.
     const clickWhere = async (selector, re) => {
       const found = await page(`(() => { document.querySelector("[data-shot]")?.removeAttribute("data-shot"); const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => ${re}.test(x.textContent + " " + (x.getAttribute("aria-label") ?? ""))); b?.scrollIntoView({ block: "center" }); b?.setAttribute("data-shot", ""); return !!b; })()`);
@@ -318,7 +319,7 @@ try {
     await step("the file tree", async () => {
       await clickWhere(".tree-row", /\.arcanus/);
       await sleep(600);
-      await shoot("os.png");
+      await shoot("files.png");
     });
     await step("a file open in the editor", async () => {
       // Under .arcanus: ARCANUS.md, then self.md.
@@ -337,18 +338,18 @@ try {
       await click('[aria-label="Hide the terminal"]');
     });
     await step("version control", async () => {
-      await click('.os-view[aria-label="Source control"]');
+      await click('.fs-view[aria-label="Source control"]');
       await sleep(2000);
       await shoot("scm.png");
-      await click('.os-view[aria-label="Git graph"]');
+      await click('.fs-view[aria-label="Git graph"]');
       await sleep(1500);
       await shoot("scm-graph.png");
     });
     await step("the agents", async () => {
-      await click('.os-view[aria-label="Agents"]');
+      await click('.fs-view[aria-label="Agents"]');
       await sleep(800);
       await shoot("agents.png");
-      await click('.os-view[aria-label="Files"]');
+      await click('.fs-view[aria-label="Files"]');
     });
     for (const [name, file] of [["Search engine", "search.png"], ["World map", "map.png"], ["Graph Engine", "graph-engine.png"]]) {
       await step(name, async () => {
@@ -366,18 +367,18 @@ try {
     await tab("AR Engine");
     await sleep(800);
     await nav("Settings");
-    await until("the Settings dialog", () => page(`!!document.querySelector("dialog.settings[open]")`), 5);
+    await until("the Settings tab", () => page(`!!document.querySelector(".settings")?.checkVisibility()`), 5);
     await sleep(500);
     await shoot("settings.png");
-    await click('.settings [aria-label="Close"]');
-    await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.settings[open]")`), 5);
+    await click('[aria-label="Close Settings"]');
+    await until("the Settings tab closed", () => page(`!document.querySelector(".settings")`), 5);
     // Settings on its Account category: text fields and a filled button.
     await click('[aria-label="Account"]');
-    await until("the Account dialog", () => page(`!!document.querySelector("dialog.settings[open]")`), 5);
+    await until("the Account category", () => page(`document.querySelector(".settings-page h2")?.textContent === "Account"`), 5);
     await sleep(500);
     await shoot("account.png");
-    await click('.settings [aria-label="Close"]');
-    await until("the Account dialog closed", () => page(`!document.querySelector("dialog.settings[open]")`), 5);
+    await click('[aria-label="Close Settings"]');
+    await until("the Settings tab closed", () => page(`!document.querySelector(".settings")`), 5);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     // A phone has a finger, not a mouse: the touch sizes are under (hover: none), which a phone-sized window doesn't match until touch is emulated.
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -391,20 +392,20 @@ try {
     log(`shots: touch emulated: ${await page(`matchMedia("(hover: none)").matches + " · actions opacity " + getComputedStyle([...document.querySelectorAll(".msg-actions")].at(-1)).opacity + " · icon button " + (document.querySelector(".panel-head .icon-btn")?.getBoundingClientRect().width)`)}`);
     await shoot("phone.png");
     log(`shots: sideways scroll on the phone: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
-    // The phone's two other faces: Settings as a list of its categories, and the Operating System page (touch sizes).
+    // The phone's two other faces: Settings, its categories in a row, and the File System page (touch sizes).
     await step("Settings on the phone", async () => {
       await nav("Settings");
-      await until("the Settings dialog", () => page(`!!document.querySelector("dialog.settings[open]")`), 5);
+      await until("the Settings tab", () => page(`!!document.querySelector(".settings")?.checkVisibility()`), 5);
       await sleep(600);
       await shoot("phone-settings.png");
-      await click('.settings [aria-label="Close"]');
-      await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.settings[open]")`), 5);
+      await click('[aria-label="Close Settings"]');
+      await until("the Settings tab closed", () => page(`!document.querySelector(".settings")`), 5);
     });
-    await step("the Operating System on the phone", async () => {
-      await nav("Operating System");
+    await step("the File System on the phone", async () => {
+      await nav("File System");
       await sleep(900);
-      await shoot("phone-os.png");
-      log(`shots: sideways scroll on the phone's Operating System: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
+      await shoot("phone-files.png");
+      log(`shots: sideways scroll on the phone's File System: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
       for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
         await nav("Chat");
         await sleep(800);
@@ -616,10 +617,10 @@ try {
     if (await page(`!!document.querySelector('[aria-label="Close ${file}"]')`)) await click(`[aria-label="Close ${file}"]`);
   }
   await until("the files the artifacts opened closed", async () => !(await tabOpen(".arcanus/SKILL.md")) && !(await tabOpen(".arcanus/lore.md")));
-  for (const pane of ["Artifacts", "Operating System"]) {
+  for (const pane of ["Artifacts", "File System"]) {
     if (await page(`!!document.querySelector('[aria-label="Close ${pane}"]')`)) await click(`[aria-label="Close ${pane}"]`);
   }
-  await until("the Artifacts and Operating System panes closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"], [aria-label="Close Operating System"]')`));
+  await until("the Artifacts and File System panes closed", () => page(`!document.querySelector('[aria-label="Close Artifacts"], [aria-label="Close File System"]')`));
   log("artifacts: a script's calls refused until allowed, then answered");
 
   // The web (modules/web): a page is read for its content, not its chrome, and a check that asks for a person is

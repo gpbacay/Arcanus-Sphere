@@ -18,7 +18,7 @@
 // .arcanus/source is not in either: it is mounted from the server Arcanus runs from, at localhost only, so the same
 // list, read, write, rename and remove work on the code that is running. So is This PC, beside .arcanus: the
 // computer's own drives (C:, D: …), every folder on them, from the same server.
-// ponytail: OPFS writes use createWritable(), which older Safari lacks; Safari then shows the error in the Operating System.
+// ponytail: OPFS writes use createWritable(), which older Safari lacks; Safari then shows the error in the File System.
 import { scopedHome, scopedKey } from "@/modules/account";
 import { BUILT_IN_GUARDRAILS, parseAgents, parseScript, parseSkill, slug, stripComments, type ScriptInfo, type SkillFile } from "@/modules/harness";
 import { kept } from "@/shared/idb";
@@ -216,7 +216,7 @@ export async function readBytes(path: string): Promise<Uint8Array | null> {
   }
 }
 
-/** Write bytes into a browser folder. `notify`: the Operating System reads the files again. */
+/** Write bytes into a browser folder. `notify`: the File System reads the files again. */
 export async function writeBytes(path: string, bytes: Uint8Array, notify = true) {
   const names = parts(path);
   const name = names.pop();
@@ -601,7 +601,7 @@ export async function saveArtifact(title: string, text: string) {
 export const artifactTitle = (a: { name: string; text: string }) => a.text.match(/<title>([^<]*)<\/title>/i)?.[1].trim() || a.name.replace(/\.html?(?:\.off)?$/i, "");
 
 // What each artifact keeps (arcanus.call("store.set", key, value)), one JSON file each in .arcanus/artifacts/data/:
-// on this device, in Arcanus's own files, readable and editable in the Operating System. No permission is asked: an
+// on this device, in Arcanus's own files, readable and editable in the File System. No permission is asked: an
 // artifact reaches only its own file. ponytail: 1 MB per artifact. Raise it if a real artifact needs more.
 const MAX_DATA = 1_000_000;
 const dataPath = (artifact: string) => `${ARTIFACT_DATA}/${artifact.replace(/\.html?$/i, "")}.json`;

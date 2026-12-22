@@ -4,7 +4,7 @@ import { Cpu, Mic, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { account } from "@/modules/account";
 import { useBusy } from "@/modules/chat";
 import { listen } from "@/modules/listen";
-import { cloudOn, llm, MODELS, writerLabel } from "@/modules/llm";
+import { cloudModel, cloudSaved, llm, MODELS } from "@/modules/llm";
 import { MAP } from "@/modules/location";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
@@ -46,6 +46,7 @@ export function StatusBar() {
   const muted = useStore(voice.state, (s) => !!s.off);
   const model = useStore(llm.state, (s) => s.status);
   const label = useStore(llm.state, () => MODELS[llm.size()].label); // Qwen3 taking over from SmolLM2
+  const cloud = useStore(cloudSaved, cloudModel);
   const online = useOnline();
   const user = useStore(account, (s) => s.user?.username ?? "");
   const mood = !on ? "off" : speaking ? "speaking" : busy ? "thinking" : "ready";
@@ -57,7 +58,7 @@ export function StatusBar() {
       </span>
       <span className="status-item" title="The language model that writes replies, on this device" data-bad={model === "error" || undefined}>
         <Cpu size={12} aria-hidden />
-        {cloudOn() ? `${writerLabel()} · cloud` : `${label} · ${MODEL_STATE[model]}`}
+        {cloud ? `${cloud} · cloud` : `${label} · ${MODEL_STATE[model]}`}
       </span>
       <span className="status-item" title={muted ? "Replies are not spoken (Settings)" : "Replies are spoken"}>
         {muted ? <VolumeX size={12} aria-hidden /> : <Volume2 size={12} aria-hidden />}

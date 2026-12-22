@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { canListen, listen } from "@/modules/listen";
-import { chosenModel, cloudOn, cloudSettings, llm, llmEngine, MODELS, runsQwen, setModelSize, type ModelSize } from "@/modules/llm";
+import { chosenModel, cloudModel, cloudSaved, llm, llmEngine, MODELS, runsQwen, setModelSize, type ModelSize } from "@/modules/llm";
 import { voice } from "@/modules/voice";
 import { fileCatalog, fileNames, ide, shortPath, workspace } from "@/modules/workspace";
 import { pane, pin, runningArtifact } from "@/shared/pane";
@@ -38,7 +38,7 @@ function ModelPick() {
   useStore(llm.state, () => llm.standIn());
   const standIn = useStore(llm.next, () => llm.standIn());
   const note = !standIn ? "" : llm.next.state.status === "error" ? " · failed" : llm.next.state.downloading ? " · downloading" : " · loading";
-  const cloud = cloudOn() ? cloudSettings().model : "";
+  const cloud = useStore(cloudSaved, cloudModel);
   const sizes = (Object.keys(MODELS) as ModelSize[]).filter((size) => size !== "qwen" || runsQwen());
   return (
     <PopMenu

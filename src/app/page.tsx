@@ -15,10 +15,10 @@ import { llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
 import { mind } from "@/modules/mind";
 import { offlineReady } from "@/modules/offline";
-import { AppNav, StatusBar } from "@/modules/shell";
+import { AppNav, SETTINGS_PAGE, StatusBar } from "@/modules/shell";
 import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
-import { EDITOR_PAGE, OperatingSystem, workspaceReady } from "@/modules/workspace";
+import { EDITOR_PAGE, FileSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
 import { AR_ENGINE, editorInArtifacts, pane, phoneLayout, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
@@ -31,6 +31,7 @@ const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
 // The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the AR Engine, the search engine,
 // the world map). The Graph Engine is app code, a WebGL scene of the open files with the thoughts round them, and draws
 // the Graph of Thought, a file, beside it (Artifacts.tsx); View in AR is app code too (`ar` below), drawn beside the AR Engine, since the camera can't work in a sealed frame.
+// Settings has its tab only while it is open.
 // To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
 const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").then((m) => m.KnowledgeGraph), {
   ssr: false,
@@ -38,6 +39,7 @@ const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").the
 });
 const PAGES: ArtifactPage[] = [
   { id: "knowledge-graph", label: "Graph Engine", icon: Waypoints, view: <KnowledgeGraph /> }, // the id stays: saved layouts name it
+  SETTINGS_PAGE,
 ];
 
 export default function Page() {
@@ -70,7 +72,7 @@ function Home() {
 
   useEffect(() => {
     void hydrateChats().then(() => setHydrated(true));
-    workspaceReady().catch(() => undefined); // .arcanus/: its error shows in the Operating System
+    workspaceReady().catch(() => undefined); // .arcanus/: its error shows in the File System
     void trackIfAllowed(); // live GPS if this site may already use it; otherwise asked when you ask where you are, or on the map
     // A phone opens on the chat with the orb above it; every other page waits to be asked for.
     if (window.matchMedia("(max-width: 767px)").matches) phoneLayout();
@@ -105,7 +107,7 @@ function Home() {
   }, [on, hydrated]);
 
   // The workbench: the sidebar, the Artifacts in the center with the chat and the open files among their tabs (the chat
-  // floats over the sphere and the map), the Operating System (files, version control, git graph, agents) on the right, a status bar below.
+  // floats over the sphere and the map), the File System (files, version control, git graph, agents) on the right, a status bar below.
   return (
     <main className="app-shell">
       <Body />
@@ -114,9 +116,9 @@ function Home() {
         <ChatPanel />
       </Boundary>
       <Boundary fallback={null}>
-        {/* The editor's files are Artifacts tabs while the Operating System isn't drawing them, and stay after that pane closes. */}
+        {/* The editor's files are Artifacts tabs while the File System isn't drawing them, and stay after that pane closes. */}
         <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} />
-        <OperatingSystem agents={<Agents />} dock={<Dock />} />
+        <FileSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
       <StatusBar />
     </main>

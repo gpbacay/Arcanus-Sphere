@@ -8,6 +8,7 @@
 // - OpenAI-compatible: ChatGPT, and any service speaking the same Chat Completions API (Gemini, OpenRouter, Groq,
 //   Ollama on this computer), by its base URL.
 import { scopedKey } from "@/modules/account";
+import { Store } from "@/shared/store";
 import type { Turn, Written } from "./client";
 
 export type Provider = "off" | "anthropic" | "openai";
@@ -34,15 +35,22 @@ export function cloudSettings(): Cloud {
   }
 }
 
+/** Told of every save, so what names the writer (the composer, the status bar, Settings) shows a change at once: useStore(cloudSaved, cloudModel). */
+export const cloudSaved = new Store({ times: 0 });
+
 export function saveCloud(c: Cloud) {
   if (c.provider === "off") localStorage.removeItem(KEY()); // the key goes with it
   else localStorage.setItem(KEY(), JSON.stringify({ ...c, model: c.model.trim(), key: c.key.trim(), base: c.base.trim() }));
+  cloudSaved.set({ times: cloudSaved.state.times + 1 });
 }
 
 /** A cloud model is chosen and has what it needs: a key for Claude, a base URL for the rest (Ollama takes no key). */
 export function cloudOn(c = cloudSettings()) {
   return c.provider !== "off" && Boolean(c.model) && (c.provider === "anthropic" ? Boolean(c.key) : Boolean(c.base));
 }
+
+/** The cloud model that writes the replies, or "" when the one on this device does. */
+export const cloudModel = () => (cloudOn() ? cloudSettings().model : "");
 
 /** Server-side fallback when Claude declines: these models take `fallbacks: "default"` (Haiku has none). */
 const FALLBACK = /^claude-(?:opus-5|sonnet-5-5|fable-5)/;
