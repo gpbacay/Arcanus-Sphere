@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Reply, RotateCcw, Trash2, Volume2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useStore } from "@/shared/store";
 import { ChainOfThoughtTrace, type ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Skeleton } from "@/shared/ui/skeleton";
@@ -37,7 +37,7 @@ export function Thread() {
   const hydrated = useStore(chatStore, (s) => s.hydrated);
   const current = useStore(chatStore, selectCurrent);
   const editingId = useStore(chatStore, (s) => s.editingId);
-  const writingHere = useStore(live, (s) => Boolean(s.reply && s.reply.chatId === current?.id));
+  const replyingTo = useStore(live, (s) => (s.reply && s.reply.chatId === current?.id ? s.reply.to : null));
   const busy = useBusy();
   const threadRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true); // follow the newest text unless you scrolled up to read
@@ -82,10 +82,10 @@ export function Thread() {
   // Sending a message (or a reply starting) always jumps back to the bottom, even if you had scrolled up.
   useEffect(() => {
     const el = threadRef.current;
-    if (!el || !writingHere) return;
+    if (!el || !replyingTo) return;
     pinned.current = true;
     el.scrollTop = el.scrollHeight;
-  }, [writingHere]);
+  }, [replyingTo]);
 
   if (!hydrated || !current) return <ThreadSkeleton />;
   const lastAssistant = current.messages.findLastIndex((m) => m.role === "assistant");
@@ -104,16 +104,18 @@ export function Thread() {
       }}
     >
       {current.messages.map((message, index) => (
-        <Message
-          key={message.id}
-          message={message}
-          quote={message.replyToId ? current.messages.find((m) => m.id === message.replyToId) : undefined}
-          editing={editingId === message.id}
-          busy={busy}
-          canRetry={message.role === "assistant" && index === lastAssistant && !message.kind}
-        />
+        <Fragment key={message.id}>
+          <Message
+            message={message}
+            quote={message.replyToId ? current.messages.find((m) => m.id === message.replyToId) : undefined}
+            editing={editingId === message.id}
+            busy={busy}
+            canRetry={message.role === "assistant" && index === lastAssistant && !message.kind}
+          />
+          {/* Under the message it answers, where it will stay: a command run meanwhile lands below it. */}
+          {message.id === replyingTo ? <LiveReply /> : null}
+        </Fragment>
       ))}
-      <LiveReply chatId={current.id} />
     </div>
   );
 }
@@ -196,7 +198,7 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
       <div className="msg-actions">
         <time dateTime={new Date(message.at).toISOString()}>{clock(message.at)}</time>
         {message.kind === "command" ? null : (
-          <button type="button" className="icon-btn" aria-label="Reply" title="Reply" disabled={busy} onClick={() => setReplyTo(message)}>
+          <button type="button" className="icon-btn" aria-label="Reply" title="Reply" onClick={() => setReplyTo(message)}>
             <Reply size={16} strokeWidth={1.75} />
           </button>
         )}
@@ -266,9 +268,9 @@ function BootTrace({ id, saved }: { id: string; saved?: ThoughtStep[] }) {
  * The reply being written. The only part of the thread that re-renders per token. The reasoning so far is one line
  * naming what Arcanus is doing, closed unless you open it, so it never pushes the response down as it is written.
  */
-function LiveReply({ chatId }: { chatId: string }) {
+function LiveReply() {
   const reply = useStore(live, (s) => s.reply);
-  if (!reply || reply.chatId !== chatId) return null;
+  if (!reply) return null;
   return (
     <article className="msg" data-role="assistant" aria-busy="true">
       <div className="msg-trace" aria-live="off">

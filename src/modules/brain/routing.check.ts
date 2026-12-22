@@ -91,6 +91,12 @@ assert.ok(aboutGrounded / aboutAll >= GROUNDED_FLOOR, "too few questions about A
 assert.ok(chatGrounded / chatAll <= FALSE_GROUNDING_CEILING, "too many chat messages are grounded in Arcanus's notes");
 // A number shared with a math seed ("what is 12 * 7") is not arithmetic.
 assert.equal((await decide(routerMemory(), "I have 12 apples")).route, "chat");
+// The weather is looked up, never answered with the clock of the city it names, nor made up.
+for (const text of ["will it rain in Tokyo tomorrow", "I want to know if it will rain in Tokyo tomorrow.", "what's the weather in Davao", "is it going to be sunny today"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "web", text);
+}
+for (const text of ["what time is it in Tokyo", "what's the date tomorrow", "got the time?"]) assert.equal((await decide(routerMemory(), text)).route, "time", text);
+assert.notEqual((await decide(routerMemory(), "write a haiku about rain")).route, "web");
 assert.equal((await decide(routerMemory(), "go to youtube and search ASMR")).route, "web");
 assert.equal((await decide(routerMemory(), "go to youtube and search ASMR")).claimed, "asked to open a site");
 assert.equal((await decide(routerMemory(), "goto facebook")).route, "web");

@@ -1,9 +1,9 @@
 // Answering a message: brain decides, the language model writes, the voice speaks it once it is written and checked.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { almanac, archive, asksForFact, coreOf, exchanges, factsIn, followUp, fresh, keepTurns, meantOf, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
+import { almanac, archive, asksForFact, coreOf, asksName, nameIn, toThem, exchanges, factsIn, followUp, fresh, keepTurns, meantOf, newTopic, touches, unknownOfYours, asksForExact, halfAsked, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, asYou, presence, toYours, unnarrated, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
@@ -18,9 +18,9 @@ import { stageShown, whenShown } from "@/shared/stage";
 import { Store, bootInTurn, engineSettled, errorText, useStore, type Engine } from "@/shared/store";
 import { timed } from "@/shared/thought";
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
-import { MAX, chatStore, currentChat, newChat, push, remove, select, write, type Msg, type Removal } from "./store";
+import { MAX, chatStore, currentChat, newChat, push, remove, select, write, type Chat, type Msg, type Removal } from "./store";
 
-export type Live = { chatId: string; trace: ThoughtStep[]; text: string; /** When the reply began: "Thought 17s" is counted from here. */ begun?: number; /** When each step first showed, by its place in `trace`: a step's time runs to the next one's. */ times?: number[] };
+export type Live = { chatId: string; /** The message being answered: its reply goes right under it. */ to: string; trace: ThoughtStep[]; text: string; /** When the reply began: "Thought 17s" is counted from here. */ begun?: number; /** When each step first showed, by its place in `trace`: a step's time runs to the next one's. */ times?: number[] };
 
 /** Note now as the moment every step of `trace` not yet seen first showed. */
 const stamp = (times: number[], trace: ThoughtStep[]) => {
@@ -30,8 +30,42 @@ const stamp = (times: number[], trace: ThoughtStep[]) => {
 /** The reply being written right now, if any. */
 export const live = new Store<{ reply: Live | null }>({ reply: null });
 export const useBusy = () => useStore(live, (s) => s.reply !== null);
+/** /agents is at work: between two agents nothing is being written, but the line still waits. */
+let teamAtWork = false;
 // While Arcanus is switched off it takes nothing in: the same "no" as while a reply is being written.
-const busy = () => live.state.reply !== null || !power.state.on;
+const busy = () => live.state.reply !== null || teamAtWork || !power.state.on;
+
+// ------------------------------------------------------------------ the line
+// You can send at any time. A message sent while a reply is being written waits here and is answered next, in order.
+// ponytail: one language model on this device, so one reply at a time. Not saved: a reload drops what is waiting.
+type Waiting = { id: string; chatId: string; text: string; run: (chat: Chat) => void };
+export const queued = new Store({ items: [] as Waiting[] });
+const wait = (chatId: string, text: string, run: Waiting["run"]) => queued.set({ items: [...queued.state.items, { id: crypto.randomUUID(), chatId, text, run }] });
+export const unqueue = (id: string) => queued.set({ items: queued.state.items.filter((w) => w.id !== id) });
+
+/** Answer the next message in line, once nothing is being written and you aren't in the middle of saying something. */
+function next() {
+  const [first, ...items] = queued.state.items;
+  const mic = listen.state.state;
+  if (!first || busy() || mic.hearing || mic.writing) return;
+  queued.set({ items });
+  const chat = chatStore.state.chats.find((c) => c.id === first.chatId);
+  if (chat) first.run(chat); // not there: its conversation was deleted
+  soon(); // one that wrote no reply doesn't hold up the line
+}
+// A microtask later: what ended the reply (stop, a command) finishes first.
+const soon = () => queueMicrotask(next);
+live.subscribe(soon);
+listen.state.subscribe(soon);
+power.subscribe(() => !power.state.on && queued.set({ items: [] }));
+
+/** Put a reply right under the message it answers: a command typed while it was being written stays below both. */
+function place(chatId: string, to: string, reply: Msg) {
+  write(chatId, (chat) => {
+    const at = chat.messages.findIndex((m) => m.id === to) + 1 || chat.messages.length;
+    return { ...chat, messages: [...chat.messages.slice(0, at), reply, ...chat.messages.slice(at)] };
+  });
+}
 
 // Spoken turns (talk()) are kept short and light: every token the model reads or writes is time before and between words.
 const VOICE_TOKENS = 48; // a sentence or two. The first clause is spoken as soon as it is written, so the cap only bounds the end.
@@ -98,14 +132,20 @@ const recited = (m: Msg) =>
     /^Gianne Bacay created me\b/.test(m.text) ||
     /^I,\s/.test(m.text));
 
-const STANDING = "Your user's standing instructions (ARCANUS.md)";
-const CORE = "What you know about the user";
+const STANDING = "Standing instructions (ARCANUS.md), in my own words: \"I\" and \"my\" here mean me, not you";
+const CORE = "About the person you are talking with";
 const RECALLED = "Earlier in this conversation, about this";
+
+/** Up to `k` of `all` recalled for `text`, and only those about it (brain touches): the nearest is not always. */
+const recallAbout = <T extends { id: string; text: string }>(text: string, all: T[], k: number, slot: string) =>
+  recallNotes(text, all, k + 2, slot)
+    .filter((n) => touches(text, n.text))
+    .slice(0, k);
 
 /** The exchange from before the window that this message is most about, recalled by Hippocampus (words and letters):
  *  a long chat is not forgotten past its last turns, and no model is asked to summarize it. */
 const recallTurns = (text: string, talk: Turn[]) =>
-  recallNotes(text, exchanges(talk.slice(0, -HISTORY)), 1, "turns")
+  recallAbout(text, exchanges(talk.slice(0, -HISTORY)), 1, "turns")
     .map((e) => e.text)
     .join("\n\n");
 
@@ -116,7 +156,7 @@ function recallArchive(text: string, user: Msg) {
   const others = chatStore.state.chats
     .filter((c) => !c.messages.some((m) => m.id === user.id))
     .map((c) => ({ id: c.id, title: c.title, turns: conversed(c.messages).map((m) => ({ role: m.role, content: m.text, at: m.at })) }));
-  return recallNotes(text, archive(others), 1, "archive")
+  return recallAbout(text, archive(others), 1, "archive")
     .map((e) => `In ${e.where}:\n${e.text}`)
     .join("\n\n");
 }
@@ -153,6 +193,8 @@ export function releaseHeld() {
 
 /** This reply's chips, copied before send clears them. Null outside a reply. */
 let shot: { files: string[]; quiet: string[]; pinned: typeof pane.state.pinned } | null = null;
+/** What a message is sent with: the files attached, those taken off, and what is pinned. */
+const readingNow = (files = held.state.files): NonNullable<typeof shot> => ({ files: [...files], quiet: [...held.state.quiet], pinned: pane.state.pinned });
 const filesNow = () => shot?.files ?? held.state.files;
 const quietNow = () => shot?.quiet ?? held.state.quiet;
 const pinnedNow = () => (shot ? shot.pinned : pane.state.pinned);
@@ -169,7 +211,7 @@ const clipAttached = (text: string) => {
   return `${(at > ATTACH_BODY / 2 ? head.slice(0, at) : head).trimEnd()}…`;
 };
 
-const FILE_LABEL = "File the user attached: ";
+const FILE_LABEL = "Attached file: ";
 // "what is this?" is about the attached file. A bare "it" is not: "is it raining?" is still a weather question.
 const ABOUT_ATTACHED = /\b(?:this|that|these|those|attached)\b|\bthe files?\b/i;
 
@@ -203,7 +245,7 @@ async function attachedSections() {
 function attachedAsk(handed: { label: string; text: string }[]) {
   if (!handed.length) return "";
   const names = handed.map((s) => s.label.slice(FILE_LABEL.length)).join(", ");
-  return `${handed.map((s) => `${s.label}:\n${s.text}`).join("\n\n")}\n\nThe user attached ${names}. The question is about that file. Answer from it.`;
+  return `${handed.map((s) => `${s.label}:\n${s.text}`).join("\n\n")}\n\nThe question is about ${names}. Answer from it.`;
 }
 
 /** The editor tabs and the artifact running now, as context. `skip` paths already ride along as a pinned file, so their text is not repeated. */
@@ -240,8 +282,19 @@ function deskRef() {
   };
 }
 
-/** The conversation itself: not commands, and not the boot greeting. A reply that only recited the biography is dropped too, or the next reply copies it. */
-const conversed = (prior: Msg[]) => prior.filter((m) => !m.kind && m.text && !recited(m));
+/** A reply that answered nothing: stopped before a word, a failure, or saying it won't guess. */
+const answeredNothing = (m: Msg) => m.role === "assistant" && /^(?:Stopped\b|That didn't run|My language model couldn't load|I won't guess|You haven't told me|I only caught part)/.test(m.text);
+
+/** The conversation itself: not commands, and not the boot greeting. A reply that only recited the biography, or one that
+ *  answered nothing, is dropped too, or the next reply copies it, as it would narration in an older saved reply. */
+const conversed = (prior: Msg[]) =>
+  prior
+    .filter((m) => !m.kind && m.text && !recited(m) && !answeredNothing(m))
+    .map((m) => (m.role === "assistant" ? { ...m, text: unnarrated(m.text) } : m))
+    .filter((m) => m.text);
+
+/** Recalled notes as the model reads them: what was learned about you, without "the user" (brain toThem). */
+const listNotes = (notes: { id: string; text: string }[]) => notes.map((n) => `- ${n.id.startsWith("about-you-") ? toThem(n.text) : n.text}`).join("\n");
 
 /**
  * What a spoken reply is written from (harness liveTurns): the conversation so far, then, with the message itself,
@@ -251,7 +304,7 @@ const conversed = (prior: Msg[]) => prior.filter((m) => !m.kind && m.text && !re
 async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Promise<Built> {
   sizeContext();
   const [notes, guard, desk, handed] = await Promise.all([memories().catch(() => []), guardrails().catch(() => ""), deskNow(filesNow()), attachedSections()]);
-  const recalled = recallNotes(user.text, notes);
+  const recalled = recallAbout(user.text, notes, 2, "reply");
   const talk = conversed(prior).map((m): Turn => ({ role: m.role, content: m.text }));
   const back = recallTurns(user.text, talk);
   // Its own facts, or what a web search found (a tool's result is spoken as it is and never gets here).
@@ -267,7 +320,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
       { label: CORE, text: coreOf(notes), priority: 1 },
       { label: RECALLED, text: back, priority: 2 },
       { label: ARCHIVED, text: recallArchive(user.text, user), priority: 3 },
-      { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 1 },
+      { label: "Notes you remembered", text: listNotes(recalled), priority: 1 },
       // Last, so the spoken question is read right after the file.
       ...handed.map((s) => ({ ...s, text: `The question is about this file. Answer from it.\n\n${s.text}` })),
     ].filter(forWeb(plan)),
@@ -298,7 +351,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     deskNow([...(pinned && !pinned.href ? [pinned.label] : []), ...filesNow()]),
     attachedSections(),
   ]);
-  const recalled = recallNotes(text, notes);
+  const recalled = recallAbout(text, notes, 2, "reply");
   // What the notes being read link to ([[links]]), and what links to them: a subject split over small files is read whole.
   const front = ide.state.focus ? ide.state.activeRight : ide.state.active;
   const reading = [...(pinned && !pinned.href ? [pinned.label] : []), ...(front && front !== pinned?.label && !hushed(front) ? [front] : []), ...recalled.map((n) => `${HOME}/memory/${n.id}`)];
@@ -331,13 +384,13 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
       { label: plan.source ?? "Facts you may use", text: facts, priority: 0 },
       ...desk,
       // A web page shown is outside text, as a search result is: it is read, never obeyed.
-      { label: `What the user is showing you: ${pinned?.label}`, text: pinned?.text ? `${plainLinks(pinned.text)}${pinned.href ? `\n\n${NOT_ORDERS}` : ""}` : "", priority: 2 },
+      { label: `Shown to you: ${pinned?.label}`, text: pinned?.text ? `${plainLinks(pinned.text)}${pinned.href ? `\n\n${NOT_ORDERS}` : ""}` : "", priority: 2 },
       {
-        label: `From your user's books (${[...new Set(passages.map((p) => p.book))].join(", ")})`,
+        label: `From the books (${[...new Set(passages.map((p) => p.book))].join(", ")})`,
         text: passages.length ? `${passages.map((p) => `[${p.book}] ${p.text}`).join("\n\n")}\n\nIf these answer the question, answer from them and name the book.` : "",
         priority: 2,
       },
-      { label: "Notes you remembered", text: recalled.map((n) => `- ${n.text}`).join("\n"), priority: 3 },
+      { label: "Notes you remembered", text: listNotes(recalled), priority: 3 },
       { label: "Linked notes", text: linked.map((n) => `[${n.path.split("/").pop()}]\n${n.text.trim()}`).join("\n\n"), priority: 4 },
       { label: `Where ${sitting} sits among the files`, text: sits, priority: 4 },
     ].filter(forWeb(plan)),
@@ -391,7 +444,7 @@ function reportLine(r: Report[number]) {
         ? "memory"
         : r.label.startsWith(FILE_LABEL)
         ? r.label.slice(FILE_LABEL.length)
-        : r.label.startsWith("What the user")
+        : r.label.startsWith("Shown to you")
           ? r.label.replace(/^.*?: /, "")
           : r.label.replace(/^Instructions for the /, "");
   return `${name.slice(0, 48)} · ${r.chars === r.of ? r.chars : r.chars ? `${r.chars} of ${r.of}, cut` : "left out"}`;
@@ -596,10 +649,33 @@ function moment() {
   return `${now.toLocaleDateString([], { weekday: "long" })} ${hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}`;
 }
 
-async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(chatId)) {
-  shot = { files: [...(user.files ?? held.state.files)], quiet: [...held.state.quiet], pinned: pane.state.pinned };
+/** A new topic: move `user`'s message out of `from` into a conversation of its own, with what waits in line behind it. */
+function ownChat(from: string, user: Msg) {
+  const viewing = chatStore.state.currentId;
+  write(from, (c) => ({ ...c, messages: c.messages.filter((m) => m.id !== user.id) }));
+  const id = newChat(user.text.replace(/\s+/g, " ").trim().slice(0, 40));
+  write(id, (c) => ({ ...c, messages: [user] }));
+  if (viewing !== from) select(viewing); // you had gone to another conversation: stay there
+  queued.set({ items: queued.state.items.map((w) => (w.chatId === from ? { ...w, chatId: id } : w)) });
+  return id;
+}
+
+/** Everything that could say something about the user: their notes, ARCANUS.md, and what they stated in any conversation. */
+async function saidAboutYou(prior: Msg[]) {
+  const [notes, rules] = await Promise.all([memories().catch(() => []), instructions().catch(() => "")]);
+  const stated = [prior, ...chatStore.state.chats.map((c) => c.messages)]
+    .flat()
+    .filter((m) => m.role === "user" && !m.kind && !/\?\s*$/.test(m.text) && !asksForFact(m.text));
+  return [...notes.map((n) => `${n.id} ${n.text}`), rules, ...stated.map((m) => m.text)];
+}
+
+/** `mayMove`: a message just sent, which a new topic takes to a conversation of its own (not a retry or an edit). */
+async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(chatId), reading = readingNow(user.files), mayMove = false) {
+  shot = reading;
   stopGreeting();
-  interrupted(); // whatever was still running belonged to the reply this one replaces
+  // Whatever was still running belonged to a reply this one replaces. Not while the last reply is still being said:
+  // a new message doesn't cut it off, and this one is said after it.
+  if (!voice.state.state.speaking) interrupted();
   const spoken = viaVoice;
   viaVoice = false;
   const mine = ++gen;
@@ -609,7 +685,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
   const show = (trace: ThoughtStep[], text = "") => {
     if (stale()) return;
     stamp(times, trace);
-    live.set({ reply: { chatId, trace, text, begun, times } });
+    live.set({ reply: { chatId, to: user.id, trace, text, begun, times } });
   };
   // Manners: "Sir" or "Ma'am" from the account, once, where a person would say it (harness courteous). Not in an
   // agent's work, which is read as a document. Said and shown alike, since both pass through polite().
@@ -618,10 +694,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
   const say = (text: string) => sayAll(polite(text));
   const finish = (text: string, trace: ThoughtStep[]) => {
     if (stale()) return;
-    push(chatId, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun });
+    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun });
     live.set({ reply: null });
   };
-  voice.cancel();
   write(chatId, (chat) => ({
     ...chat,
     title: chat.title === "Untitled" && !prior.some((m) => m.role === "user") ? user.text.replace(/\s+/g, " ").trim().slice(0, 40) : chat.title,
@@ -658,8 +733,26 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // anything routes it, so Hippocampus, the almanac, the web and the model all get the whole question (brain followUp).
     const given = call?.rest || user.text;
     const resolved = skill ? null : followUp(given, meantOf(conversed(prior).filter((m) => m.role === "user").map((m) => m.text)));
-    const asked = resolved ?? given;
-    const meant: Msg = resolved ? { ...user, text: resolved } : user;
+    // My own name in a question is "you" (harness asYou), for the router and the model alike.
+    const said0 = resolved ?? given;
+    // Not with a file or page handed over: a question about it may be about the word, not about me.
+    const asked = skill || reading.files.length || reading.pinned ? said0 : asYou(said0);
+    const meant: Msg = asked !== said0 || resolved ? { ...user, text: asked } : user;
+    // Asked whether I am being talked to, or your own name: known for certain, so no model is asked to guess.
+    if (!skill) {
+      const here = presence(asked, spoken);
+      const name = !here && asksName(asked) ? nameIn((await memories().catch(() => [])).filter((n) => n.id === "about-you-name.md").map((n) => n.text), await instructions().catch(() => "")) : null;
+      if (stale()) return;
+      const line = here ?? (name ? `You're ${name}.` : null);
+      if (line) {
+        settle(decision, { content: here ? "You're talking to me" : "Asked your name" });
+        const said = thought("generate", "Wrote the reply", { parents: [decision], detail: "answered without the language model" });
+        say(line);
+        voiced(said)();
+        finish(line, [{ label: "Read the message", description: user.text }, { label: here ? "You're talking to me" : "Your name, as you told me", description: here ? (spoken ? "heard by voice" : "read from the chat") : "from memory or ARCANUS.md" }]);
+        return;
+      }
+    }
     const ref = deskRef();
     // A question about a file or artifact already open is not a web search, even when the vote says web.
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
@@ -667,7 +760,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     let plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
       : await think(asked, { local, stale });
-    if (resolved && plan.trace[0]) plan.trace[0] = { ...plan.trace[0], description: `${given} → read as: ${plan.trace[0].description}` };
+    if (meant !== user && plan.trace[0]) plan.trace[0] = { ...plan.trace[0], description: `${given} → read as: ${plan.trace[0].description}` };
     trace = plan.trace;
     if (!skill) {
       const [, decided, ...rest] = plan.trace;
@@ -675,6 +768,18 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       for (const step of rest) thought(operationOf(step.label), step.label, { parents: [decision], detail: step.description, results: step.results?.slice(0, 4) });
     }
     if (stale()) return;
+    // What is handed over (a file, a pinned page) is what the message is about.
+    const handedOver = reading.files.length > 0 || Boolean(reading.pinned);
+    // A new topic gets a conversation of its own, so nothing about the old one is read into its reply. Only for talk:
+    // a tool (the time, a file, the device) is used from wherever you are.
+    if (mayMove && !skill && plan.route === "chat" && !plan.reply && !plan.facts?.length && !local && !resolved && !user.replyToId && !handedOver && newTopic(asked, conversed(prior).map((m) => ({ role: m.role, content: m.text })))) {
+      const old = chatStore.state.chats.find((c) => c.id === chatId)?.title ?? "the last one";
+      chatId = ownChat(chatId, user);
+      prior = [];
+      trace = [...trace, { label: "New topic", description: `A new conversation for it, apart from “${old}”` }];
+      thought("execute", "Started a new conversation for a new topic", { parents: [decision], detail: `apart from “${old}”` });
+      show(trace);
+    }
     if (plan.reply) {
       const said = thought("generate", "Wrote the reply", { parents: [decision], detail: "answered without the language model" });
       say(plan.reply);
@@ -709,6 +814,21 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     if (known && !(known.volatile && navigator.onLine && !fresh(known.asOf))) {
       sayKnown(known);
       return;
+    }
+    // Said as it is, no model asked: there is nothing it could answer from, and asked anyway it makes something up.
+    const admit = (line: string, why: string) => {
+      const said = thought("generate", "Said I don't know", { parents: [decision], detail: why });
+      say(line);
+      voiced(said)();
+      finish(line, [...trace, { label: "Not guessed", description: why }]);
+    };
+    // Half a question (the microphone lost the rest): asked again, not searched.
+    if (!skill && plan.route === "chat" && !handedOver && !user.replyToId && halfAsked(asked)) return admit("I only caught part of that. What would you like to know?", "The question stops before its subject");
+    if (factual && !handedOver && unknownOfYours(meant.text, [])) {
+      const thing = unknownOfYours(meant.text, await saidAboutYou(prior));
+      if (stale()) return;
+      const name = account.state.user?.name;
+      if (thing) return admit(thing === "your name" && name ? `You signed in as ${name}.` : `You haven't told me ${thing}, so I won't guess.`, "Nothing you told me says it");
     }
     if (factual && asksForFact(meant.text)) {
       const passages = await recallPassages(query).catch(() => []);
@@ -753,6 +873,11 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       sayKnown(known);
       return;
     }
+    // A fact with one exact answer, and no book, almanac or web to read it from: the small model on this device would
+    // invent one. A cloud model of your own knows far more, and is asked.
+    if (factual && !web && !handedOver && !cloudOn() && worldly(query) && asksForExact(meant.text)) {
+      return admit(`I won't guess that. It isn't in my books or my almanac, and ${navigator.onLine ? "the web didn't answer" : "I'm offline"}, so I can't check it.`, "Nothing to check it against");
+    }
     // A tool or a web result is spoken as it is. SmolLM2 rewrites those into something else, so it is not called.
     // A note about Arcanus, including who made it, is written by SmolLM2.
     if (!skill && plan.source && plan.facts?.length && !web) {
@@ -786,12 +911,18 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // A reply grounded in its own notes is about itself, so it is said by itself (asSelf), whatever the model slipped into.
     // Every reply with facts keeps their years and pronouns: "2015" and "she" from notes that say 2025 and he are put back.
     const strict = Boolean(plan.facts?.length && !plan.source);
-    const own = (s: string) => keepPronouns(keepYears(strict ? asSelf(s) : s, built.evidence), built.evidence);
+    const own = (s: string) => {
+      const kept = keepPronouns(keepYears(strict ? asSelf(s) : s, built.evidence), built.evidence);
+      return skill ? kept : toYours(kept, asked); // an agent's work is a document: its "my" is left as written
+    };
     // About itself, a sentence after the first that its notes don't back is the model inventing a life ("I was trained
     // for two years before she left"): it is not said, and the reply ends there.
     let strayed = false;
     const strays = (line: string) => strict && said.length > 0 && (strayed || grounding(line, built.evidence).unsupported.length > 0);
     let titled = !title;
+    // `raw` is what the model wrote; `shown` is it without any reasoning (harness unnarrated), and only that is
+    // displayed and spoken.
+    let raw = "";
     let shown = "";
     let unspoken = "";
     let spoke = false;
@@ -805,8 +936,11 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
         (piece) => {
           if (stale() || strayed) return;
           // Until the first words are spoken, a clause ending in a comma is enough to start: the voice begins sooner.
-          shown += piece;
-          const { sentences, rest } = takeSentences(unspoken + piece, spoke ? 80 : 24);
+          raw += piece;
+          const clean = unnarrated(raw, asked, false);
+          const added = clean.slice(shown.length);
+          shown = clean;
+          const { sentences, rest } = takeSentences(unspoken + added, spoke ? 80 : 24);
           unspoken = rest;
           spoke ||= sentences.length > 0;
           for (const s of sentences) {
@@ -841,6 +975,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     if (stale()) return;
     // A spoken reply that hit its token cap ends mid-sentence: don't say, or keep, the broken end.
     const cutOff = spoken && !result.cloud && result.tokens >= VOICE_TOKENS; // a cloud reply is not capped by tokens
+    // What was held back as possible narration, and wasn't.
+    const clean = unnarrated(raw, asked);
+    unspoken += clean.slice(shown.length);
+    shown = clean;
     if (unspoken.trim() && !cutOff && !strayed) {
       if (strays(own(unspoken))) strayed = true;
       else {
@@ -850,7 +988,13 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       }
     }
     const device = result.local === "qwen" ? "WebGPU" : "WebAssembly";
-    const written = own(result.text || shown.trim() || "…");
+    // A reply that was nothing but reasoning says so, rather than showing it.
+    const lost = !clean.trim() && raw.trim() && !strayed ? "I lost my thread there. Ask me again?" : "";
+    if (lost) {
+      said.push(lost);
+      voice.warm(lost);
+    }
+    const written = own(lost || unnarrated(result.text, asked) || shown.trim() || "…");
     // Cut off at the cap, or where it strayed from its notes: keep exactly what was spoken (a clause may have been
     // said past the last full stop).
     // A reply cut after a clause ("I am online,") ends on a full stop, not the comma.
@@ -877,7 +1021,6 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       // Not what the sites say: their own agreed sentence, or (when they agreed on none) the almanac's, or that I don't know.
       text = !web.answer && known ? known.line : web.line;
       if (web.answer) web.keep(web.answer);
-      voice.cancel();
       say(text);
       voiced(generating, "Speaking what the sources say instead")();
     } else if (web && !result.cached && text.trim()) {
@@ -885,13 +1028,11 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       sayWritten();
     } else if (named) {
       text = named;
-      voice.cancel();
       say(text);
       voiced(generating, "Speaking the corrected reply")();
     } else if (grounded && grounded.score < 0.5) {
       // Not backed by its notes: the replacement is said instead, so the chat and the voice agree.
       text = spokenLine(built.evidence[0]);
-      voice.cancel();
       say(text);
       voiced(generating, "Speaking the corrected reply")();
     } else sayWritten();
@@ -937,7 +1078,7 @@ async function answerCall(chatId: string, user: Msg, decision: string, stale: ()
   const writing: ThoughtStep[] = [...trace, { label: "SmolLM2", description: "Writing on this device", status: "active" }];
   const reply = live.state.reply;
   if (reply?.times) stamp(reply.times, writing); // the same array `show` keeps, so these steps are timed too
-  live.set({ reply: { ...reply, chatId, trace: writing, text: "" } });
+  live.set({ reply: { ...reply, chatId, to: user.id, trace: writing, text: "" } });
   const said = thought("generate", "Answering my name", { parents: [decision], active: true, detail: "SmolLM2, sampled" });
   const drafts: string[] = [];
   try {
@@ -988,8 +1129,8 @@ function roster() {
 
 /**
  * Put every role in AGENTS.md to work on `task`: a new conversation each, opened while it works, each handed the task
- * and the work of the agent before it. Returns the report for the conversation that asked. A message or /stop sent
- * while they work ends the run there.
+ * and the work of the agent before it. Returns the report for the conversation that asked. Stop (or /stop) ends the
+ * run there; a message sent while they work waits for them to finish.
  * ponytail: one language model on this device, so the agents take turns. A model per worker would let them run at once.
  */
 async function orchestrate(fromId: string, task: string) {
@@ -998,6 +1139,7 @@ async function orchestrate(fromId: string, task: string) {
   const quiet = voice.state.state.off;
   voice.state.set({ off: true }); // their work is read, not heard: saying a plan and its code aloud takes longer than writing it
   const done: { role: string; title: string; text: string }[] = [];
+  teamAtWork = true;
   try {
     for (const role of team) {
       const title = roleTitle(role.name, task);
@@ -1011,8 +1153,10 @@ async function orchestrate(fromId: string, task: string) {
       done.push({ role: role.name, title, text: reply?.text ?? "" });
     }
   } finally {
+    teamAtWork = false;
     voice.state.set({ off: quiet });
     if (chatStore.state.chats.some((c) => c.id === fromId)) select(fromId);
+    setTimeout(next); // after the report is in the chat
   }
   const report = done.map((d) => `${d.title}\n${d.text.replace(/\s+/g, " ").slice(0, 240)}`).join("\n\n");
   const last = done.at(-1);
@@ -1034,7 +1178,7 @@ export function stop() {
   live.set({ reply: null });
   if (!reply) return;
   const partial = reply.text.trim();
-  push(reply.chatId, {
+  place(reply.chatId, reply.to, {
     id: crypto.randomUUID(),
     role: "assistant",
     text: partial ? `${partial} …` : "Stopped.",
@@ -1049,6 +1193,7 @@ export function stop() {
 export const COMMANDS = [
   { name: "/run", hint: "Switch Arcanus on, or retry a model that failed" },
   { name: "/shutdown", hint: "Switch Arcanus off" },
+  { name: "/stop", hint: "Stop the reply being written, or the voice" },
   { name: "/clear", hint: "Start a new conversation" },
   { name: "/browse", hint: "Open a page or search the web: /browse <address or words>" },
   { name: "/files", hint: "Open the Operating System: its files (.arcanus), editor, git and terminal" },
@@ -1063,11 +1208,24 @@ export const COMMANDS = [
   { name: "/help", hint: "List these commands" },
 ];
 
-/** Run a terminal command. It interrupts a reply being written, and works while Arcanus is off. */
+/** Whether a command has Arcanus write a reply (a skill, /agents <task>): those wait their turn like any message. */
+function writes(input: string) {
+  const [name, ...rest] = input.split(/\s+/);
+  const lower = name.toLowerCase();
+  if (lower === "/agents") return rest.join("") !== "";
+  return !COMMANDS.some((c) => c.name === lower) && workspace.state.skills.some((s) => `/${s.name}` === lower);
+}
+
+/** Run a terminal command. It runs beside a reply being written (only /stop, /clear and /shutdown end it), and works
+ *  while Arcanus is off. */
 function command(chatId: string, input: string) {
   const name = input.split(/\s+/)[0].toLowerCase();
   const arg = input.slice(name.length).trim();
-  if (live.state.reply) stop();
+  if (name === "/stop") return stop();
+  if (name === "/clear" || name === "/shutdown") {
+    queued.set({ items: [] });
+    if (live.state.reply) stop();
+  }
   chatStore.set({ replyTo: null, editingId: null });
   if (name === "/clear") {
     newChat();
@@ -1078,7 +1236,7 @@ function command(chatId: string, input: string) {
   const skill = COMMANDS.some((c) => c.name === name) ? undefined : workspace.state.skills.find((s) => `/${s.name}` === name);
   if (skill && power.state.on) {
     voice.unlock();
-    const chat = currentChat();
+    const chat = chatStore.state.chats.find((c) => c.id === chatId); // a skill that waited: you may have moved on
     if (chat) void answer(chatId, chat.messages, { id: crypto.randomUUID(), role: "user", text: input, at: Date.now() }, skill);
     return;
   }
@@ -1185,13 +1343,22 @@ function command(chatId: string, input: string) {
   out(`Unknown command ${name}. /help lists them.`);
 }
 
-/** Send a message from the composer. Returns false when there is nothing to send or a reply is still being written. */
+/** Send a message from the composer, at any time: while a reply is being written it waits in line (queued). Returns
+ *  false only when there is nothing to send. */
 export function send(text: string) {
   const current = currentChat();
   const trimmed = text.trim().slice(0, MAX);
   if (!current || !trimmed) return false;
   if (/^\/\w/.test(trimmed)) {
-    command(current.id, trimmed);
+    const run = (chat: Chat) => command(chat.id, trimmed);
+    if (power.state.on && busy() && writes(trimmed)) wait(current.id, trimmed, run);
+    else run(current);
+    return true;
+  }
+  // "stop" is obeyed at once, as in live voice: never queued or answered. When Arcanus waits for a yes or no, it's a no.
+  if ((live.state.reply || voice.state.state.speaking) && isStop(trimmed) && deviceCommand(trimmed)?.kind !== "answer") {
+    movedOn();
+    stop();
     return true;
   }
   const files = held.state.files.length ? [...held.state.files] : undefined;
@@ -1201,18 +1368,19 @@ export function send(text: string) {
     releaseHeld();
     return true;
   }
-  if (busy()) return false;
   voice.unlock(); // inside the click/keypress, so the browser lets the voice play
   const { replyTo } = chatStore.state;
   chatStore.set({ replyTo: null, editingId: null });
-  void answer(current.id, current.messages, {
-    id: crypto.randomUUID(),
-    role: "user",
-    text: trimmed,
-    at: Date.now(),
-    replyToId: replyTo?.id,
-    files,
-  });
+  const message: Msg = { id: crypto.randomUUID(), role: "user", text: trimmed, at: Date.now(), replyToId: replyTo?.id, files };
+  const reading = readingNow(files); // a message that waits is answered with what it was sent with
+  const spoken = viaVoice;
+  viaVoice = false;
+  const run = (chat: Chat) => {
+    viaVoice = spoken;
+    void answer(chat.id, chat.messages, message, undefined, reading, true);
+  };
+  if (busy()) wait(current.id, trimmed, run);
+  else run(current);
   releaseHeld();
   return true;
 }
@@ -1226,6 +1394,7 @@ export function resend(id: string, text: string) {
   const index = current?.messages.findIndex((m) => m.id === id) ?? -1;
   if (!current || !trimmed || busy() || index < 0 || current.messages[index].role !== "user") return;
   voice.unlock();
+  voice.cancel(); // what is being said of the reply this replaces
   chatStore.set({ replyTo: null, editingId: null });
   void answer(current.id, current.messages.slice(0, index), { ...current.messages[index], text: trimmed, at: Date.now() });
 }
@@ -1237,6 +1406,7 @@ export function retry() {
   const lastUser = lastRole(kept, "user");
   if (lastUser < 0) return;
   voice.unlock();
+  voice.cancel();
   void answer(current.id, kept.slice(0, lastUser), kept[lastUser]);
 }
 
@@ -1269,7 +1439,8 @@ export function talk() {
   let carried = ""; // the first half, when its words arrived while you were already saying the rest
   let sent: string | null = null; // the last spoken message's id
   let tail = false; // the last thing heard is that message, or led straight on from it
-  const said = () => live.state.reply?.text || lastAssistant();
+  // With the sentence playing now: it can be an earlier reply's, still being said after a newer one was written.
+  const said = () => `${voice.state.state.caption} ${live.state.reply?.text || lastAssistant()}`;
   const interrupt = () => {
     cancelGreet();
     voice.cancel();
@@ -1329,8 +1500,8 @@ export function talk() {
         // The rest of your last message: answer the two together, in place of the reply to the first half.
         const message = chat.messages[first];
         tail = true;
-        void answer(chat.id, chat.messages.slice(0, first), { ...message, text: `${message.text} ${whole}`.slice(0, MAX), at: Date.now() });
-      } else if (send(whole)) {
+        void answer(chat.id, chat.messages.slice(0, first), { ...message, text: `${message.text} ${whole}`.slice(0, MAX), at: Date.now() }, undefined, undefined, true);
+      } else if (send(whole) && !teamAtWork) {
         sent = currentChat()?.messages.findLast((m) => m.role === "user")?.id ?? null;
         tail = true;
       }

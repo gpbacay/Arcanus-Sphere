@@ -74,6 +74,66 @@ export function keepTurns<T extends { role: string; content: string }>(turns: T[
   return groups.flatMap((g, i) => (i === groups.length - 1 || shares(g) ? g : []));
 }
 
+// ------------------------------------------------------------------ what a message is about
+
+/** Said outright: this is about something else now. */
+const CHANGED = /\b(?:new|another|different) (?:topic|subject)\b|\bchang(?:e|ing) (?:the )?(?:topic|subject)\b|\bswitch(?:ing)? (?:topics?|subjects?)\b|\bsomething (?:else|different|unrelated)\b|\bon another note\b/i;
+/** Leans on what was said before: "and …", a pronoun, "more", a recall. Not the "there" of "is there". */
+const LEANS = /^(?:and|but|or|also|plus|what about|how about)\b|\b(?:it|its|they|them|their|that|this|those|these|he|him|his|she|her|one|ones|else|more|another|again|same|too|instead|either|previous|former|latter|remember|did (?:i|we|you)|(?:i|we|you) (?:said|asked|mentioned|told))\b|(?<!\b(?:is|are|was|were) )\bthere\b/i;
+/** Opens a question or a request of its own, not a fragment answering one. */
+const OPENS = /^(?:what|who|whom|whose|where|when|why|how|which|is|are|was|were|do|does|did|can|could|would|will|should|tell|explain|describe|give|show|write|make|create|help|teach|suggest|recommend|list|define|i (?:want|need|would like|wanna)|i'?m (?:looking|planning|trying)|let'?s)\b/i;
+const FILLER = /^(?:(?:ok|okay|so|now|hey|hi|hello|please|alright|um|uh|well|arcanus|btw|by the way)[,!.\s]+)+/i;
+/** Words that ask, or could be in any talk, without saying what it is about. */
+const ABOUT_NOTHING = new Set(
+  ("example examples detail details list short shorter longer simple simpler simply terms again better different other " +
+    "thing things question answer summary summarize help want need like let lets new continue expand elaborate clarify " +
+    "translate rewrite rephrase format table bullet points word words sentence way ways kind type best times talk topic " +
+    "subject something unrelated else note people time use used using year years first last get got take find start " +
+    "work works user replied").split(" "),
+);
+const topicWords = (text: string) => words(text).filter((w) => !ABOUT_NOTHING.has(w)).map(stem);
+const shares = (asked: string[], text: string) => {
+  const has = words(text).map(stem);
+  return asked.some((a) => has.some((h) => same(h, a)));
+};
+
+/**
+ * Whether `message` leaves what this conversation has been about: it asks something of its own, leans on nothing said
+ * before, and shares no telling word with any of `turns`. It then gets a conversation of its own, so nothing about the
+ * old topic is read into its reply. Careful on purpose: a follow-up read as a new topic loses its context, while a new
+ * topic read as a follow-up only stays where it is.
+ * ponytail: words, not meaning (no embedding model on this device), so a related question in all new words splits.
+ * Outright ("new topic: …") always works; an embedding model would judge the rest better.
+ */
+export function newTopic(message: string, turns: { role: string; content: string }[]): boolean {
+  const text = message.trim().replace(/’/g, "'").replace(FILLER, "");
+  const asked = topicWords(text);
+  if (!asked.length || !turns.some((t) => t.role === "user" && topicWords(t.content).length)) return false;
+  if (!CHANGED.test(text) && (LEANS.test(text) || !OPENS.test(text))) return false;
+  return !shares(asked, turns.map((t) => t.content).join(" "));
+}
+
+/** Whether `text` is about anything `question` is: they share a telling word. Recall by nearness alone hands back the
+ *  nearest even when it is about something else ("how do I make friends" recalled a recipe), and a small model answers
+ *  from whatever it is handed. */
+export const touches = (question: string, text: string) => shares(topicWords(question), text);
+
+/** One specific thing of yours: "what is my X", "when is my X", "where do I live". */
+const YOURS = /^(?:(?:what|when|who)(?:'s| is| was) my ((?:[\w'-]+ ){0,2}[\w'-]+)|where do i (live|work))\s*\??$/i;
+
+/** What `question` asks of yours that nothing in `known` mentions ("your birthday"), or null. It is then said, not
+ *  asked of a model, which would make one up. */
+export function unknownOfYours(question: string, known: string[]): string | null {
+  const [, thing, where] = question.trim().replace(/’/g, "'").match(YOURS) ?? [];
+  const asked = words(thing ?? where ?? "").map(stem);
+  if (!asked.length) return null;
+  const mentioned = known.some((k) => {
+    const has = words(k).map(stem);
+    return asked.every((a) => has.some((h) => same(h, a)));
+  });
+  return mentioned ? null : thing ? `your ${thing.toLowerCase()}` : `where you ${where.toLowerCase()}`;
+}
+
 /** A follow-up worth searching again: a question, and not one about Arcanus ("what do you think of it"). */
 export const asksAgain = (text: string) =>
   /^(?:who|whom|whose|what|when|where|why|which|how|is|are|was|were|does|did|do|can|could|will|would|should)\b|\?\s*$/i.test(text.trim()) && !/\b(?:you|your|yourself)\b/i.test(text);
@@ -165,12 +225,27 @@ export function factsIn(text: string): Fact[] {
     .filter((f): f is Fact => f !== null);
 }
 
+/** A remembered fact as the model reads it, with no "the user" for it to copy into a reply: "Lives in Digos." */
+export const toThem = (note: string) => note.replace(/\bThe user(?:'s)? (\w)/g, (_, c: string) => c.toUpperCase());
+
+const MY_NAME = /^(?:(?:hey|so|ok(?:ay)?)[,\s]+)?(?:what(?:'s| is) my name|who am i|do you (?:know|remember) (?:my name|who i am))[\s?.!]*$/i;
+const CALLED = /\bThe user wants to be called ([^.\n]+)\./;
+
+export const asksName = (question: string) => MY_NAME.test(question.trim().replace(/’/g, "'"));
+
+/** The name a remembered note or ARCANUS.md gives, or null. Said as it is, since a small model asked about "my name"
+ *  answered with its own. */
+export function nameIn(notes: string[], rules: string): string | null {
+  const said = factsIn(rules.replace(/^\s*[-*]\s+/gm, "")).map((f) => f.note);
+  return [...notes, ...said].map((t) => t.match(CALLED)?.[1]).find(Boolean) ?? null;
+}
+
 /** The user's facts as they stand now (the first line of each about-you note, undated), for every reply: what Letta
  *  calls core memory. Recall by similarity misses them when a question shares no words ("where should I eat"). */
 export function coreOf(notes: { id: string; text: string }[], chars = 400): string {
   const lines = notes
     .filter((n) => n.id.startsWith("about-you-"))
-    .map((n) => n.text.split("\n")[0].trim().replace(SINCE, ""))
+    .map((n) => toThem(n.text.split("\n")[0].trim().replace(SINCE, "")))
     .filter(Boolean)
     .map((l) => `- ${l}`);
   let out = "";
@@ -186,7 +261,7 @@ export function exchanges(turns: { role: string; content: string }[], chars = 28
   turns.forEach((t, i) => {
     if (t.role !== "user") return;
     const reply = turns[i + 1]?.role === "assistant" ? turns[i + 1].content : "";
-    out.push({ id: String(i), text: `The user said: ${cut(t.content)}${reply ? `\nYou replied: ${cut(reply)}` : ""}` });
+    out.push({ id: String(i), text: `Q: ${cut(t.content)}${reply ? `\nA: ${cut(reply)}` : ""}` });
   });
   return out;
 }

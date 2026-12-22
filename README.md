@@ -103,7 +103,7 @@ Arcanus reads and searches the web through its own browser (the search engine ar
 - **One row.** Back, Forward, Reload, the box (files, the web and addresses, with its toggles), the file filters and **Search** sit on one row, which keeps Search as its icon alone in a narrow pane.
 - **Reading starts light.** "Read this page" uses the relay first, which is fast and needs no browser. The live browser takes over when that comes back empty (a page that draws itself with scripts) or as a check. "Open" goes straight to the live browser, since you asked to see the page.
 - **Content, not chrome.** A page is read as headings, list items and links, with menus, footers, hidden elements and cookie banners left out, so the small model reads the article.
-- **No Google results page.** Search engines answer an automated browser with a CAPTCHA, so a search that names no site is made by the relay (free-search, then DuckDuckGo, then Wikipedia). "Open youtube to your browser" is youtube.com.
+- **No Google results page.** Search engines answer an automated browser with a CAPTCHA, so a search that names no site is made by the relay, which asks Google the way its embedded search box does (see Browser below). "Open youtube to your browser" is youtube.com.
 - **CAPTCHAs are handed to you, never solved.** When a site asks for a person, Arcanus stops, says so, leaves the check in its browser, and waits up to two minutes. When you have ticked the box it carries on by asking again, and the cookie stays in the browser's own profile (`~/.arcanus-browser`). It doesn't read a check as the page, Its fetches say they are Arcanus; its live browser says it is ordinary Chrome rather than HeadlessChrome, which search engines block on sight.
 
 ### Agents
@@ -131,7 +131,7 @@ Arcanus carries out one such request at a time, and only when you make it. SmolL
 
 The search engine artifact is Arcanus's browser: type an address or a search. Paste a link in the chat or say "search for …" and Arcanus browses the same way, then answers from the page or the results. **Ask Arcanus** on a page keeps it in the model's context until you remove it.
 
-Pages arrive as text through `src/app/api/web/route.ts` (a browser page can't read other sites itself) and show in reader view: most sites refuse to be framed, and the app's cross-origin isolation blocks frames anyway. Search uses DuckDuckGo, and Wikipedia when DuckDuckGo answers with a bot check. The relay refuses private and local network addresses and other sites' pages; add a rate limit before deploying it publicly. Offline, everything else still works.
+Pages arrive as text through `src/app/api/web/route.ts` (a browser page can't read other sites itself) and show in reader view: most sites refuse to be framed, and the app's cross-origin isolation blocks frames anyway. Search uses your SearXNG (`npm run searxng`, or `SEARXNG_URL`) when there is one, else Google through the request its own embedded search box makes (no key, no browser, so it works on a deployed copy; Google ends whole-web search for such engines on 2027-01-01), else DuckDuckGo and the engines behind it, and Wikipedia last. The relay refuses private and local network addresses and other sites' pages; add a rate limit before deploying it publicly. Offline, everything else still works.
 
 ## Context
 

@@ -161,6 +161,19 @@ export function readSearxng(json: unknown): { results: Result[]; engines: string
   return { results, engines: [...count].sort((a, b) => b[1] - a[1]).map(([e]) => e).slice(0, 4) };
 }
 
+/** Results from Google's embedded search box (cse.google.com/cse/element/v1): JSON wrapped in a call, `_({…});`.
+ *  Throws on a refusal or any other page. */
+export function readGoogleCse(jsonp: string): Result[] {
+  const j = JSON.parse(jsonp.slice(jsonp.indexOf("{"), jsonp.lastIndexOf("}") + 1)) as {
+    results?: { titleNoFormatting?: string; unescapedUrl?: string; contentNoFormatting?: string }[];
+    error?: { message?: string };
+  };
+  if (j.error) throw new Error(`Google: ${j.error.message ?? "refused"}`);
+  return (j.results ?? []).flatMap((r) =>
+    r.titleNoFormatting && /^https?:\/\/[^/\s]/.test(r.unescapedUrl ?? "") ? [{ title: strip(r.titleNoFormatting), url: r.unescapedUrl!, snippet: strip(r.contentNoFormatting ?? "") }] : [],
+  );
+}
+
 /** Results from the Wikipedia search API (list=search, format=json). */
 export function readWikipedia(json: unknown, lang = "en"): Result[] {
   const hits = (json as { query?: { search?: { title?: string; snippet?: string }[] } })?.query?.search ?? [];

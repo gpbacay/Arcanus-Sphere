@@ -1,6 +1,6 @@
 // Run: node src/shared/html.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { challenge, decode, plainText, readBrief, readDuckDuckGo, readHtml, readSearxng, readWikipedia } from "./html.ts";
+import { challenge, decode, plainText, readBrief, readDuckDuckGo, readGoogleCse, readHtml, readSearxng, readWikipedia } from "./html.ts";
 
 assert.equal(decode("a &amp; b &#39;c&#x27; &bogus; &#0;"), "a & b 'c' &bogus; &#0;");
 
@@ -73,6 +73,15 @@ for (const page of [
 ]) {
   assert.ok(!challenge(page), JSON.stringify(page).slice(0, 80));
 }
+
+// Google's answer to its own embedded search box: JSON wrapped in a call, after a comment.
+const cse = readGoogleCse(
+  `/*O_o*/\n_({"results":[{"titleNoFormatting":"Mount Everest","unescapedUrl":"https://en.wikipedia.org/wiki/Mount_Everest","contentNoFormatting":"8,849 m (29,032 ft) high."},{"titleNoFormatting":"No address"}]});`
+);
+assert.deepEqual(cse, [{ title: "Mount Everest", url: "https://en.wikipedia.org/wiki/Mount_Everest", snippet: "8,849 m (29,032 ft) high." }]);
+// A refusal (a stale token) and a page that isn't the answer are errors, so the caller takes a new token.
+assert.throws(() => readGoogleCse(`_({"error":{"code":403,"message":"Unauthorized access to internal API."}});`), /Unauthorized/);
+assert.throws(() => readGoogleCse("<!DOCTYPE html><style>body { color: #000; }</style>"));
 
 const wiki = readWikipedia({ query: { search: [{ title: "Mount Everest", snippet: 'Earth&#039;s <span class="searchmatch">highest</span>' }] } });
 assert.deepEqual(wiki, [{ title: "Mount Everest", url: "https://en.wikipedia.org/wiki/Mount_Everest", snippet: "Earth's highest" }]);

@@ -43,15 +43,6 @@ export function waitForPerson(url: string, again: string | null, tab?: string) {
   };
   watching = stop;
 
-  // The chat may still be finishing the reply that told you to tick the box: try for a few seconds. (Not tied to
-  // `done`: waiting has stopped by now, this is what it was for.)
-  const ask = async (tries = 15) => {
-    for (let i = 0; i < tries; i++) {
-      if (again && chatLine.send(again)) return;
-      await new Promise((r) => setTimeout(r, 1_000));
-    }
-  };
-
   const tick = async () => {
     if (done) return;
     if (Date.now() > ends) return stop();
@@ -60,7 +51,7 @@ export function waitForPerson(url: string, again: string | null, tab?: string) {
       // Cleared: a page on the same site that isn't a challenge. A page not read yet (no address) is not that.
       if (here.url && host(here.url) === from && !challenge(here)) {
         stop();
-        if (again) await ask();
+        if (again) chatLine.send(again); // waits its turn if a reply is still being written
         return;
       }
     } catch {

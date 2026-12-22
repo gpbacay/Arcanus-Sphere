@@ -1,6 +1,7 @@
 // Run: node src/modules/brain/context.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { archive, asksAgain, coreOf, exchanges, factsIn, followUp, keepTurns, meantOf, nextNote, withSubject } from "./context.ts";
+import { archive, asksAgain, asksName, nameIn, coreOf, exchanges, factsIn, followUp, keepTurns, meantOf, newTopic, nextNote, touches, unknownOfYours, withSubject } from "./context.ts";
+import { asksForExact, halfAsked } from "./shelf.ts";
 import { almanac } from "./almanac.ts";
 
 // A follow-up that names only a new subject is read as the question it shortens.
@@ -77,7 +78,7 @@ assert.equal(
     { id: "2026-01-01-groceries.md", text: "Buy milk." },
     { id: "about-you-name.md", text: "The user wants to be called Gi. (since 2026-01-02)" },
   ]),
-  "- The user lives in Davao City.\n- The user wants to be called Gi.",
+  "- Lives in Davao City.\n- Wants to be called Gi.",
 );
 assert.equal(coreOf([{ id: "about-you-a.md", text: "x".repeat(500) }]), ""); // never past its size
 // Recall memory: older turns as exchanges, a question with the reply to it.
@@ -88,8 +89,8 @@ assert.deepEqual(
     { role: "user", content: "hi" },
   ]),
   [
-    { id: "0", text: "The user said: My car is a red Vios\nYou replied: Nice." },
-    { id: "2", text: "The user said: hi" },
+    { id: "0", text: "Q: My car is a red Vios\nA: Nice." },
+    { id: "2", text: "Q: hi" },
   ],
 );
 // The source record: other conversations' exchanges, oldest first, each saying where and when, capped to the newest.
@@ -102,6 +103,73 @@ const past = archive(
   2,
 );
 assert.deepEqual(past.map((e) => [e.id, e.where]), [["a:0", '"Trip", 2026-12-01'], ["b:0", '"Cars", 2026-12-10']]);
-assert.equal(past[1].text, "The user said: My car is a red Vios\nYou replied: Nice.");
+assert.equal(past[1].text, "Q: My car is a red Vios\nA: Nice.");
 assert.deepEqual(archive([{ id: "a", title: "T", turns: [1, 2, 3].map((n) => ({ role: "user", content: `q${n}`, at: n }))}], 2).map((e) => e.id), ["a:1", "a:2"]);
+// A new topic starts its own conversation; anything that leans on this one stays in it.
+const holes = [
+  { role: "user", content: "what are black holes?" },
+  { role: "assistant", content: "A black hole is a region of space where gravity is so strong that not even light escapes." },
+];
+for (const fresh of [
+  "how do I cook adobo?",
+  "Tell me a story about a dragon and a knight.",
+  "what is photosynthesis",
+  "can you recommend a laptop for students",
+  "new topic: volcanoes",
+  "btw, I want to plan a trip to Japan",
+  "is there life on Mars?",
+  "who is the president of the Philippines?",
+])
+  assert.equal(newTopic(fresh, holes), true, fresh);
+for (const same of [
+  "how do they form?",
+  "why?",
+  "and neutron stars?",
+  "what about white dwarfs",
+  "can light escape?",
+  "what is the strongest gravity in space",
+  "give me an example",
+  "explain it like I'm five",
+  "in simpler terms please",
+  "tell me more",
+  "what's another one",
+  "do you remember what I said",
+  "thanks!",
+  "yes",
+  "volcanoes",
+  "spanish please",
+])
+  assert.equal(newTopic(same, holes), false, same);
+assert.equal(newTopic("what is photosynthesis", []), false); // nothing to leave
+assert.equal(newTopic("what is photosynthesis", [{ role: "user", content: "hello" }, { role: "assistant", content: "Hello! How can I help?" }]), false);
+
+// Recall only hands over what shares a telling word with the question: nearest is not the same as about it.
+const adobo = "Q: how do I cook adobo\nA: Marinate the chicken. You can make it with pork too.";
+assert.ok(touches("what did I cook", adobo));
+for (const other of ["how do I make friends", "what is a good book to read", "is the user interface broken", "why?"]) assert.ok(!touches(other, adobo), other);
+
+// Something of yours that was never said: no model is asked, so none is made up.
+const told = ["about-you-home.md The user lives in Davao City.", "about-you-favorite-color.md The user's favorite color is blue.", "my car is a red Vios"];
+assert.equal(unknownOfYours("what is my name?", told), "your name");
+assert.equal(unknownOfYours("when is my birthday", told), "your birthday");
+assert.equal(unknownOfYours("what's my favorite food?", told), "your favorite food");
+assert.equal(unknownOfYours("where do I work?", told), "where you work");
+assert.equal(unknownOfYours("where do I live?", told), null);
+for (const known of ["what is my favorite color?", "what's my car?", "what is my best option for learning python", "what should I eat", "what time is it", "what is my IP"])
+  assert.equal(unknownOfYours(known, told), null, known);
+
+// A question with one exact answer: with nothing to read it from, a small model makes one up.
+for (const exact of ["who wrote Hamlet?", "when did the Berlin Wall fall", "how many moons does Mars have", "where is Timbuktu", "can you tell me what year the Titanic sank", "what is the population of Davao"])
+  assert.ok(asksForExact(exact), exact);
+for (const open of ["why is the sky blue", "what is a black hole", "what is the meaning of life", "how do plants grow", "how are you", "tell me a joke"]) assert.ok(!asksForExact(open), open);
+// A question cut off before it said what about (a mis-heard sentence): asked again, not searched or guessed at.
+for (const cut of ["What is?", "who is", "where are", "what's"]) assert.ok(halfAsked(cut), cut);
+for (const whole of ["why?", "what?", "what is AI?", "who is it", "how are you"]) assert.ok(!halfAsked(whole), whole);
 console.log("context ok");
+
+// "What is my name?" is answered from what was said: a remembered note first, then ARCANUS.md.
+assert.ok(asksName("what is my name?") && asksName("who am I") && !asksName("what is my dog's name?"));
+assert.equal(nameIn(["The user wants to be called Gi. (since 2026-01-02)"], ""), "Gi");
+assert.equal(nameIn([], "- My name is Sam.\n- Answer in British English."), "Sam");
+assert.equal(nameIn([], "Answer in British English."), null);
+console.log("name ok");

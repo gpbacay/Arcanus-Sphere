@@ -2,9 +2,10 @@
 // (CORS), so this fetches a page or a search for it and hands back text. It runs only when you browse, ask Arcanus
 // to look something up, or ask a fact your books don't hold (the question alone is sent); your chats never come here.
 //   GET /api/web?url=https://…  -> Page   (title + readable text with links)
-//   GET /api/web?q=…            -> { results, engine, brief?, check? }   (your SearXNG, else Google in the live browser merged with DuckDuckGo,
-//                                   else DuckDuckGo, else free-search, else DuckDuckGo, Brave or Bing in the live browser,
-//                                   else Wikipedia. Offline, nothing comes here: Arcanus answers from its books and almanac)
+//   GET /api/web?q=…            -> { results, engine, brief?, check? }   (your SearXNG, else Google by plain fetch (works deployed), else
+//                                   Google in the live browser merged with DuckDuckGo, else DuckDuckGo, else free-search,
+//                                   else DuckDuckGo, Brave or Bing in the live browser, else Wikipedia. Offline, nothing
+//                                   comes here: Arcanus answers from its books and almanac)
 // Opening a page in the machine's own browser is not here: that acts on the computer, so it is /api/device's, which
 // only this machine can call. This route also serves a phone on the same network (the AR page), so it can only be
 // kept to Arcanus's own page: a request must carry the x-arcanus header, which another site in someone's browser
@@ -17,7 +18,7 @@ import { lookup } from "node:dns/promises";
 import { existsSync } from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
-import { readBrief, readDuckDuckGo, readHtml, readSearxng, readWikipedia, type Page, type Result } from "@/shared/html";
+import { readBrief, readDuckDuckGo, readGoogleCse, readHtml, readSearxng, readWikipedia, type Page, type Result } from "@/shared/html";
 import { privateAddress } from "@/shared/loopback";
 import { inBrowser } from "@/pages/api/browser";
 import { freeSearch } from "./free-search";
@@ -148,28 +149,55 @@ async function searxng(q: string): Promise<{ results: Result[]; engines: string[
   }
 }
 
+// Google's results with no browser, no process and no key: the request Google's own embedded search box makes, which
+// shows no CAPTCHA, so it works on a deployed copy. SearXNG's "google cse" engine does the same. The engine ID is
+// blackle.com's public one (as SearXNG ships it), because a new one of your own searches at most 50 sites.
+// ponytail: Google ends whole-web search for these engines on 2027-01-01. Whether that takes this one isn't known; when
+// it stops answering, the engines below do, and SEARXNG_URL is the way to add more.
+const CSE = "partner-pub-8993703457585266:4862972284";
+let cse: { token: string; version: string; until: number } | null = null;
+
+async function google(q: string): Promise<Result[]> {
+  if (!cse || Date.now() > cse.until) {
+    // cse.js ends with its settings, ({…}); — the token for the search is in them.
+    const js = await body((await get(`https://www.google.com/cse/cse.js?cx=${CSE}`, "*/*")).res);
+    const set = JSON.parse(js.slice(js.lastIndexOf("({") + 1, js.lastIndexOf("});") + 1)) as { cse_token: string; cselibVersion: string };
+    cse = { token: set.cse_token, version: set.cselibVersion, until: Date.now() + 60 * 60_000 };
+  }
+  // cselibv and rurl must be there, or Google answers 403.
+  const ask = new URLSearchParams({ cx: CSE, q, num: "20", hl: "en", cse_tok: cse.token, cselibv: cse.version, rurl: "", callback: "_" });
+  try {
+    return readGoogleCse(await body((await get(`https://cse.google.com/cse/element/v1?${ask}`, "*/*")).res));
+  } catch (err) {
+    cse = null; // a token Google no longer takes: a new one next time
+    throw err;
+  }
+}
+
 // When Google last showed the live browser its check. Asked again before this long has passed, it only checks again.
 // ponytail: a fixed 30 min; Google's own lockouts vary.
 let googleBlocked = 0;
 const GOOGLE_REST = 30 * 60_000;
 
 async function search(q: string): Promise<{ results: Result[]; engine: string; brief?: string; check?: string }> {
-  // SearXNG first when you run one: Google and the other engines in one answer. Else Google in the live browser, whose
-  // profile is kept (once you clear Google's check in it, the `check` handoff below, it lets it through for a while),
-  // with DuckDuckGo's fetch asked at the same time and merged in.
+  // SearXNG first when you run one: Google and the other engines in one answer. Else Google by plain fetch. Else Google
+  // in the live browser, whose profile is kept (once you clear Google's check in it, the `check` handoff below, it lets
+  // it through for a while), with DuckDuckGo's fetch asked at the same time and merged in.
   const meta = await searxng(q).catch(() => ({ results: [] as Result[], engines: [] as string[] }));
   if (meta.results.length) return { results: meta.results, engine: `SearXNG${meta.engines.length ? ` (${meta.engines.join(", ")})` : ""}` };
-  const google = `https://www.google.com/search?q=${encodeURIComponent(q)}&hl=en`;
+  const direct = await google(q).catch(() => [] as Result[]);
+  if (direct.length) return { results: direct.slice(0, 14), engine: "Google" };
+  const page = `https://www.google.com/search?q=${encodeURIComponent(q)}&hl=en`;
   const duck = duckHtml(q);
   let check: string | undefined;
   let found: Result[] = [];
   if (Date.now() - googleBlocked > GOOGLE_REST) {
     try {
-      const seen = await inBrowser<{ blocked: boolean; results: Result[] }>(google, GOOGLE);
+      const seen = await inBrowser<{ blocked: boolean; results: Result[] }>(page, GOOGLE);
       found = seen.results;
       if (seen.blocked) {
         googleBlocked = Date.now();
-        check = google;
+        check = page;
       }
     } catch {
       /* no Chromium-based browser here: the engines below */
@@ -194,10 +222,10 @@ async function search(q: string): Promise<{ results: Result[]; engine: string; b
   // `check`: Google (or DuckDuckGo) showed the browser its check for a person, so the address goes back with the
   // results: Arcanus opens it for you to clear (web/handoff.ts), then asks again.
   try {
-    const page = `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
-    const seen = await inBrowser<{ blocked: boolean; results: Result[] }>(page, DUCK);
+    const own = `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
+    const seen = await inBrowser<{ blocked: boolean; results: Result[] }>(own, DUCK);
     if (seen.results.length) return { results: seen.results, engine: "DuckDuckGo (live browser)" };
-    if (seen.blocked) check ??= page;
+    if (seen.blocked) check ??= own;
     const brave = (await inBrowser<Result[] | undefined>(`https://search.brave.com/search?q=${encodeURIComponent(q)}`, BRAVE)) ?? [];
     if (brave.length) return { results: brave, engine: "Brave Search (live browser)" };
     const bing = readBing(await inBrowser<Result[]>(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en`, BING));

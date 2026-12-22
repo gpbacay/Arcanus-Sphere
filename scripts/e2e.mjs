@@ -175,10 +175,10 @@ try {
   };
   const enter = () => send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: String.fromCharCode(13) });
   const ask = async (message, seconds = 180) => {
-    const before = await page(`document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length`);
     await type(".composer textarea", message);
     await enter();
-    await until(`a reply to "${message}"`, () => page(`!document.querySelector('.msg[aria-busy]') && document.querySelectorAll('.msg[data-role=assistant]:not([data-kind])').length > ${before}`), seconds);
+    // By the message, not a count: a new topic moves it into a conversation of its own, where the count starts over.
+    await until(`a reply to "${message}"`, () => page(`(() => { if (document.querySelector('.msg[aria-busy]')) return false; const all = [...document.querySelectorAll('.msg:not([data-kind])')]; const at = all.findLastIndex((m) => m.dataset.role === "user" && m.querySelector('.msg-bubble')?.textContent.trim() === ${JSON.stringify(message)}); return at >= 0 && all.slice(at + 1).some((m) => m.dataset.role === "assistant"); })()`), seconds);
     return { reply: await text(".msg[data-role=assistant]:not([data-kind]) .msg-bubble"), trace: await text(".msg[data-role=assistant]:not([data-kind]) .msg-trace") };
   };
 
@@ -422,7 +422,8 @@ try {
     // Smart Turn (listen/turn.worker.ts) hears whether a pause ends what was being said. "I want to know, um, if" and
     // 1.6 s later the rest must be one message; the plain pause would answer the first half on its own. "What time is
     // it in Tokyo?" is finished, and its turn must end without the long wait.
-    const said = async () => JSON.parse(await page(`JSON.stringify([...document.querySelectorAll('.msg[data-role=user] .msg-bubble')].map((e) => e.textContent.trim()))`));
+    // Every conversation's, from where they are saved: a new topic said aloud goes to a conversation of its own.
+    const said = async () => JSON.parse(await page(`new Promise((done) => { const open = indexedDB.open("arcanus-workspace", 1); open.onsuccess = () => { const all = open.result.transaction("handles").objectStore("handles").getAll(); all.onsuccess = () => done(JSON.stringify(all.result.filter(Array.isArray).flat().flatMap((c) => c?.messages ?? []).filter((m) => m.role === "user" && !m.kind).sort((a, b) => a.at - b.at).map((m) => m.text.trim()))); }; })`));
     // The detectors load once the models have; Smart Turn's first run compiles its GPU shaders (2 to 12 s here).
     if (!control) await until("Smart Turn to be ready", () => page(`!!document.querySelector(".app-status[data-turn]")`), 60);
     await click('[aria-label="Talk to Arcanus"]');
@@ -467,6 +468,43 @@ try {
   const sum = await ask("What's (12 + 8) * 3?");
   if (!/\b60\b/.test(sum.reply)) throw new Error(`Wrong sum: ${sum.reply}`);
   log("math:", sum.reply);
+
+  // Point of view, without the language model: my own name in a question is me, "are you hearing me" is known from how
+  // it arrived, and "my name" is yours, never mine.
+  const who = await ask("Who is Arcanus?");
+  if (!/^I'm Arcanus\b/.test(who.reply)) throw new Error(`Asked who Arcanus is: ${who.reply}`);
+  const heardMe = await ask("Am I talking to you right now?");
+  if (!/you're talking to me\b.*typing/i.test(heardMe.reply)) throw new Error(`Asked if I'm talking to it: ${heardMe.reply}`);
+  await ask("Call me Sam.");
+  const myName = await ask("What is my name?");
+  if (!/^You're Sam\b/.test(myName.reply)) throw new Error(`Asked my name: ${myName.reply}`);
+  log(`point of view: ${who.reply} | ${heardMe.reply} | ${myName.reply}`);
+
+  // A message sent while a reply is being written waits its turn: the reply isn't cut, and both are answered in order.
+  await type(".composer textarea", "Tell me a short story about a lighthouse.");
+  await enter();
+  await until("the story being written", () => page(`!!document.querySelector('.msg[aria-busy]')`));
+  await type(".composer textarea", "What's 6 * 7?");
+  await enter();
+  await until("the second message queued", () => page(`/Queued/.test(document.querySelector('.composer .attachment')?.textContent ?? "") && document.querySelector('.composer textarea').value === ""`), 5);
+  await until("both answered", () => page(`!document.querySelector('.msg[aria-busy], .composer .attachment') && /\\b42\\b/.test([...document.querySelectorAll('.msg[data-role=assistant]:not([data-kind]) .msg-bubble')].at(-1)?.textContent ?? "")`), 420);
+  const thread = JSON.parse(await page(`JSON.stringify([...document.querySelectorAll('.msg:not([data-kind]) .msg-bubble')].slice(-4).map((e) => e.textContent.trim()))`));
+  if (!/lighthouse/.test(thread[0]) || !/6 \* 7/.test(thread[2]) || /^Stopped|…$/.test(thread[1])) throw new Error(`The queue lost the order or cut the reply: ${JSON.stringify(thread)}`);
+  log("queue: the reply finished, then the waiting message:", thread[3]);
+
+  // A new topic gets a conversation of its own; a follow-up stays in it.
+  const yours = () => page(`[...document.querySelectorAll('.msg[data-role=user]:not([data-kind]) .msg-bubble')].map((e) => e.textContent.trim()).join(" | ")`);
+  await ask("How do I cook chicken adobo?");
+  if ((await yours()) !== "How do I cook chicken adobo?") throw new Error(`A new topic stayed in the old conversation: ${await yours()}`);
+  await ask("How long should I marinate it?");
+  if ((await yours()) !== "How do I cook chicken adobo? | How long should I marinate it?") throw new Error(`A follow-up left its conversation: ${await yours()}`);
+  // Something never said is not made up.
+  const unsaid = await ask("What is my birthday?");
+  if (!/haven.t told me your birthday/.test(unsaid.reply)) throw new Error(`A birthday it was never told: ${unsaid.reply}`);
+  log("topics: a new one got its own conversation, the follow-up stayed; nothing invented:", unsaid.reply);
+  // Half a question (a mis-heard one) is asked for again, not searched for.
+  const half = await ask("What is?");
+  if (!/only caught part/.test(half.reply)) throw new Error(`Half a question: ${half.reply}`);
 
   // Arcanus manages its artifacts like plugins, without the language model: makes, turns off and on, renames, deletes.
   const tab = (name) => `document.getElementById("artifact-tab-${name}")`;
@@ -696,7 +734,7 @@ try {
   // A reload keeps the account signed in and its conversation saved.
   await sleep(800); // the save is batched
   await send("Page.reload");
-  await until("the conversation after a reload", async () => /\b60\b/.test(await page(`document.querySelector('.thread')?.textContent ?? ""`)), 20);
+  await until("the conversation after a reload", async () => /Why is the sky blue/.test(await page(`document.querySelector('.thread')?.textContent ?? ""`)), 20);
   log("reload: still signed in, conversation kept");
 
   console.log(`e2e ok${offline ? " (offline)" : ""}`);

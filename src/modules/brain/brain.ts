@@ -14,7 +14,7 @@ import { Hippocampus, type Example } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { syncShelf } from "./library";
 import { arc1 } from "./arc1";
-import { ASK_WEB, GO, LINK, decide, rememberTrip, routerMemory, toMe } from "./routes";
+import { ASK_WEB, FORECASTED, GO, LINK, decide, rememberTrip, routerMemory, toMe } from "./routes";
 import { asksAgain, lastSubject, setSubject, withSubject } from "./context";
 
 /** The route the last message took, so a follow-up on a web search searches again. */
@@ -150,7 +150,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   let decided = await decide(memory, text, SKILLS);
   // A follow-up that only points back ("how far is it", "who founded it") is read with the last subject put back in:
   // taken when that wording is claimed outright, or, right after a web search, when it asks something again.
-  const about = !decided.claimed && !opts?.local ? withSubject(text, lastSubject()) : null;
+  const about = (!decided.claimed || decided.claimed === FORECASTED) && !opts?.local ? withSubject(text, lastSubject()) : null;
   let followed = false;
   if (about) {
     const again = await decide(memory, about, SKILLS);
@@ -166,7 +166,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
   // are bare expressions, whose only words are numbers, and numbers would vote math for any message holding them. Not
   // device or source: they are decided by their claim alone (routes.ts). Not a follow-up: its words came from before.
-  if (decided.claimed && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
+  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
   const voters = decided.neighbors.slice(0, 3);
   const why = decided.claimed
     ? ` · ${decided.claimed}, so ${decided.route}`

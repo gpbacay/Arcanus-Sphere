@@ -13,7 +13,7 @@ import { voice } from "@/modules/voice";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Markdown } from "@/shared/ui/markdown";
-import { live, send, stop, talk, useBusy } from "./conversation";
+import { live, queued, send, stop, talk, useBusy } from "./conversation";
 import { heardLine, Icon } from "./parts";
 import { MAX, chatStore, selectCurrent, type Msg } from "./store";
 
@@ -36,6 +36,7 @@ export function ArChat() {
   const model = useStore(llm.state, (s) => s.status);
   const pct = useStore(llm.state, (s) => (s.total ? Math.min(99, Math.round((s.loaded / s.total) * 100)) : 0));
   const reply = useStore(live, (s) => s.reply);
+  const waiting = useStore(queued, (s) => s.items.length);
   const current = useStore(chatStore, selectCurrent);
   const micOk = useSyncExternalStore(never, canListen, yes);
   const [typing, setTyping] = useState(false);
@@ -89,7 +90,7 @@ export function ArChat() {
   // Arcanus is doing.
   const status = !on
     ? "Arcanus is off · type /run to start it"
-    : heard || (busy ? "Thinking on this device" : speaking ? "Speaking · tap the mic to talk over it" : loading ? `Waking up${pct ? ` · ${pct}%` : "…"} · you can still talk` : "");
+    : heard || (busy ? `Thinking on this device${waiting ? ` · ${waiting} queued` : ""}` : speaking ? "Speaking · tap the mic to talk over it" : loading ? `Waking up${pct ? ` · ${pct}%` : "…"} · you can still talk` : "");
   const step = reply?.trace.findLast((s) => s.status === "active")?.label ?? reply?.trace.at(-1)?.label;
 
   return (
@@ -149,7 +150,7 @@ export function ArChat() {
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setTyping(false)}
             />
-            <button type="submit" className="arc-btn" data-primary aria-label="Send" disabled={!draft.trim() || (busy && !draft.trim().startsWith("/"))}>
+            <button type="submit" className="arc-btn" data-primary aria-label="Send" disabled={!draft.trim()}>
               <Icon name="send" size={18} />
             </button>
           </>

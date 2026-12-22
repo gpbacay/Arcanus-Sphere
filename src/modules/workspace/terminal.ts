@@ -362,7 +362,7 @@ export async function runLine(typed: string, cwd: string, out?: (text: string) =
     const [first, ...rest] = line.split(/\s+/);
     const run = fileCommand(first.toLowerCase(), rest.join(" "), cwd);
     if (run) return { out: await run() };
-    return { out: chatLine.send(line) ? "Sent to the chat." : "The chat didn't take it: it is still answering, or not open yet." };
+    return { out: chatLine.send(line) ? "Sent to the chat." : "The chat didn't take it: it isn't open yet." };
   }
   const { command, to, append } = redirect(line);
   if (to === "") throw new Error("The syntax of the command is incorrect.");

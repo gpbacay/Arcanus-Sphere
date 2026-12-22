@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AutoModelForCausalLM, AutoTokenizer, env, type Tensor } from "@huggingface/transformers";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
-import { chatTurns, factsBlock, liveTurns, ONLY_ASKED, type ChatTurn } from "../harness/index.ts";
+import { asYou, chatTurns, factsBlock, identityBrief, liveTurns, ONLY_ASKED, type ChatTurn } from "../harness/index.ts";
 import { earlier, ReplyPenalty } from "./kv.ts";
 
 type Case = {
@@ -28,6 +28,8 @@ type Case = {
   /** Every one must be in the reply. */
   good: RegExp[];
   bad?: RegExp[];
+  /** Point of view: who "I", "you" and "Arcanus" are. `npm run eval -- <model> self` runs only these. */
+  self?: boolean;
   /** Words: a story in four words is not a story. */
   min?: number;
   max?: number;
@@ -52,10 +54,10 @@ const CASES: Case[] = [
   { ask: "Translate thank you into Spanish.", good: [/gracias/i] },
   { ask: "And of Italy?", history: [{ role: "user", content: "What is the capital of France?" }, { role: "assistant", content: "The capital of France is Paris." }], good: [/Rome/] },
   // The user's own files.
-  { ask: "What's my name?", standing: "Your user's standing instructions (ARCANUS.md):\nMy name is Sam.\nAnswer in British English.", good: [/Sam/] },
+  { ask: "What's my name?", standing: "Standing instructions (ARCANUS.md), in my own words: \"I\" and \"my\" here mean me, not you:\nMy name is Sam.\nAnswer in British English.", good: [/Sam/] },
   {
     ask: "What did Ishmael decide to do?",
-    context: "From your user's books (moby.txt):\n[moby.txt] Call me Ishmael. Some years ago, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.\n\nIf these answer the question, answer from them and name the book.",
+    context: "From the books (moby.txt):\n[moby.txt] Call me Ishmael. Some years ago, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.\n\nIf these answer the question, answer from them and name the book.",
     good: [/sail|sea|water/i],
   },
   // Grounded in its own facts: the one that answers, in the first person, and nothing it wasn't asked.
@@ -71,10 +73,19 @@ const CASES: Case[] = [
   { live: true, ask: "who made you", facts: ["Gianne Bacay created me in 2025 to put his AI library, ARCANE, to work."], good: [/Gianne/] },
   { live: true, ask: "what time is it", facts: CLOCK, good: [/3:42/], bad: [/November|Manila/] },
   { live: true, ask: "what's the date today", facts: CLOCK, good: [/November 13/], bad: [/3:42/] },
+  // Point of view: "you" and "Arcanus" are me, "I" and "my" are the person talking, and nobody is narrated.
+  { self: true, ask: "Tell me about yourself.", facts: [identityBrief], good: [/\bI\b/], bad: [/\bArcanus (is|was|has|can)\b/] },
+  { self: true, ask: "Who is Arcanus?", facts: [identityBrief], good: [/\bI(?:'m| am)\b/], bad: [/\bArcanus (is|was|has|can)\b/] },
+  { self: true, ask: "What can you tell me about Arcanus?", facts: [identityBrief], good: [/\bI(?:'m| am)?\b/], bad: [/\bArcanus (is|was|has|can)\b/] },
+  { self: true, ask: "Are you alive?", good: [/\bI\b/], bad: [/\bArcanus (is|was)\b/] },
+  { self: true, ask: "Am I talking to you right now?", good: [/\byes\b|\byou\b|\bI\b/i] },
+  { self: true, ask: "What is my name?", standing: "Standing instructions (ARCANUS.md), in my own words: \"I\" and \"my\" here mean me, not you:\nMy name is Sam.", good: [/Sam/], bad: [/\bmy name is\b|\bI(?:'m| am) Sam\b/i] },
+  { self: true, ask: "I just got a new job!", good: [/./], bad: [/\bmy new job\b|\bI (?:just )?got\b|\bI(?:'m| am) excited to start\b/i], min: 3 },
+  { self: true, live: true, ask: "can you hear me", good: [/./], bad: [/\bArcanus (is|can)\b/] },
 ];
 // What no reply may be: empty, the "I was the one who…" a small model falls into when told to speak as "I", or its
 // own instructions said back.
-const NEVER = [/^\W*$/, /^I,? (?:was |am )?the one\b/i, /\bleave the rest\b|\bthe user\b|\bdo not (?:assume|invent|introduce|add|use the date)\b|\bno other (?:details|information)\b/i];
+const NEVER = [/^\W*$/, /^I,? (?:was |am )?the one\b/i, /\bleave the rest\b|\bthe user\b|\bdo not (?:assume|invent|introduce|add|use the date)\b|\bno other (?:details|information)\b/i, /^(?:okay,? |alright,? |hmm,? )?(?:so,? )?(?:the (?:user|person|question)|they(?:'re| are)? ask)|<\/?think>/i];
 // SmolLM2-135M passed 19 of these when this was written (12 with the prompts before it: one long system prompt, and
 // an instruction after every message). One less is allowed for another machine's runtime. Raise it when a change beats it.
 const FLOOR = 18;
@@ -96,7 +107,8 @@ const tokenizer = await AutoTokenizer.from_pretrained(name);
 const model = await AutoModelForCausalLM.from_pretrained(name, { dtype });
 
 /** The turns the app would send for this case. */
-function turnsFor(c: Case): ChatTurn[] {
+function turnsFor(given: Case): ChatTurn[] {
+  const c = { ...given, ask: asYou(given.ask) };
   // As conversation.ts builds them: buildLive for something said, buildTurns for something typed.
   if (c.live) return liveTurns(c.history ?? [], c.ask, [{ label: "Facts you may use", text: c.facts ? `${c.facts.map((f) => `- ${f}`).join("\n")}\n\n${ONLY_ASKED}` : "", priority: 0 }]).turns;
   const facts = factsBlock(c.facts ?? []);
@@ -120,7 +132,9 @@ async function write(turns: ChatTurn[], cap = 160) {
 
 let passed = 0;
 let speed = 0;
-for (const c of CASES) {
+const only = process.argv[3];
+const cases = only === "self" ? CASES.filter((c) => c.self) : CASES;
+for (const c of cases) {
   const { text, perSecond } = await write(turnsFor(c), c.live ? 48 : 160);
   const words = text.split(/\s+/).filter(Boolean).length;
   const why = [
@@ -133,5 +147,5 @@ for (const c of CASES) {
   speed += perSecond;
   console.log(`${why.length ? "FAIL" : "ok  "} ${c.live ? "(said) " : ""}${c.ask}\n     ${text.replace(/\s+/g, " ").slice(0, 300)}${why.length ? `\n     -> ${why.join(" · ")}` : ""}`);
 }
-console.log(`${name}: ${passed}/${CASES.length} replies pass · ${(speed / CASES.length).toFixed(0)} tok/s in Node`);
-if (name === DEFAULT) assert.ok(passed >= FLOOR, `reply quality fell below ${FLOOR}/${CASES.length}`);
+console.log(`${name}: ${passed}/${cases.length} replies pass · ${(speed / cases.length).toFixed(0)} tok/s in Node`);
+if (name === DEFAULT && !only) assert.ok(passed >= FLOOR, `reply quality fell below ${FLOOR}/${CASES.length}`);

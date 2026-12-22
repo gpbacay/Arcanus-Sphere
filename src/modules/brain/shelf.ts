@@ -52,6 +52,15 @@ export function asksForFact(text: string) {
   return LOOKUP.test(t) && !CHATTER.test(t);
 }
 
+// One exact answer: a name, a date, a place, a figure.
+const EXACT = /^(?:who|whom|whose|when|where|(?:which|what) (?:year|date)|how (?:many|much|tall|old|far|long|big|large|deep|high|fast|heavy)|what(?:'s| is| was| are| were) the (?:population|height|length|distance|area|age|price|capital|currency|date|year))\b/i;
+
+/** A question with one exact answer. With nothing to read it from, a small model makes one up. */
+export const asksForExact = (text: string) => asksForFact(text) && EXACT.test(bareQuestion(text));
+
+/** A question that stops before its subject ("what is?"): the rest was mis-heard, so there is nothing to look up. */
+export const halfAsked = (text: string) => /^(?:who|what|where|when|which)(?:['’]s|\s+(?:is|are|was|were))\W*$/i.test(text.trim());
+
 /** The words to retrieve for `text`. A follow-up ("what's his famous quote?") keeps the previous question's topic. */
 export function lookupQuery(text: string, earlier = "") {
   const q = bareQuestion(text.replace(/\s+/g, " "));

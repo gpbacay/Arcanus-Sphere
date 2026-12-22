@@ -9,7 +9,7 @@ import { pane, pin, shownAt } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
-import { COMMANDS, attach, detach, held, send, stop, talk, useBusy } from "./conversation";
+import { COMMANDS, attach, detach, held, queued, send, stop, talk, unqueue, useBusy } from "./conversation";
 import { mentionQuery, rankFiles, withMention } from "./mention";
 import { heardLine, Icon } from "./parts";
 import { MAX, chatStore, setReplyTo } from "./store";
@@ -65,6 +65,9 @@ export function Composer() {
   const problem = useStore(listen.state, (s) => s.problem);
   const micOk = useSyncExternalStore(never, canListen, yes);
   const busy = useBusy();
+  const speaking = useStore(voice.state, (s) => s.speaking);
+  const waiting = useStore(queued, (s) => s.items);
+  const chatId = useStore(chatStore, (s) => s.currentId);
   const on = useStore(power, (s) => s.on);
   const skills = useStore(workspace, (s) => s.skills);
   const pinned = useStore(pane, (s) => s.pinned);
@@ -164,6 +167,18 @@ export function Composer() {
         submit();
       }}
     >
+      {/* Sent while Arcanus was still answering: each goes in turn, or is taken back. */}
+      {waiting
+        .filter((w) => w.chatId === chatId)
+        .map((w) => (
+          <div key={w.id} className="attachment">
+            <span className="attachment-label">Queued</span>
+            <p className="truncate">{w.text}</p>
+            <button type="button" className="icon-btn" aria-label="Remove from the queue" onClick={() => unqueue(w.id)}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        ))}
       {replyTo ? (
         <div className="attachment">
           <span className="attachment-label">Replying to</span>
@@ -292,6 +307,12 @@ export function Composer() {
           >
             <Icon name={voiceOn ? "voice" : "mute"} />
           </button>
+          {/* A new message doesn't cut off what is being said, so the voice has a stop of its own. */}
+          {speaking && !busy && !talking ? (
+            <button type="button" className="icon-btn" aria-label="Stop speaking" title="Stop speaking" onClick={stop}>
+              <Icon name="stop" />
+            </button>
+          ) : null}
           {/* One button, three jobs: stop a reply, send what is typed, or (nothing typed) start or end live voice chat. */}
           {draft.trim() ? (
             <button type="submit" className="send" aria-label="Send" title="Send (Enter)">

@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -104,7 +104,7 @@ for (let n = 1; n <= 40; n++) {
 assert.equal(jumps, 6);
 // Notes ride with the message, never in the system prompt, and a long turn is cut.
 const noted = liveTurns([{ role: "user", content: "a".repeat(400) }], "what is my name", [{ label: "Notes you remembered", text: "- My name is Sam.", priority: 1 }]);
-assert.match(ONLY_ASKED, /only what the user asked/i);
+assert.match(ONLY_ASKED, /only what was asked/i);
 assert.equal(noted.turns[0].content, LIVE_SYSTEM);
 assert.equal(noted.turns[1].content.length, 161);
 assert.equal(noted.turns[2].content, "Notes you remembered:\n- My name is Sam.\n\nwhat is my name");
@@ -185,7 +185,50 @@ assert.ok(featuresReply.includes("run my scripts") && BUILT_IN_GUARDRAILS.includ
 assert.match(BUILT_IN_GUARDRAILS, /never solve or get around a CAPTCHA/);
 
 // Riddles, puzzles and word problems get Qwen3's reasoning; ordinary questions are answered at once.
-for (const q of ["Solve this riddle: what has keys but no locks?", "explain it step by step", "If a train leaves at 3 and travels 60 miles in 2 hours, how fast is it going?", "Tom has 5 apples and eats 2, how many are left?", "if all cats are animals and all animals breathe, then do cats breathe?"]) assert.ok(needsReasoning(q), q);
+for (const q of ["Solve this riddle: what has keys but no locks?", "explain it step by step", "If a train leaves at 3 and travels 60 miles in 2 hours, how fast is it going?", "Tom has 5 apples and eats 2, how many are left?", "if all cats are animals and all animals breathe, then do cats breathe?", "which is bigger, 9.9 or 9.11?", "Ann is taller than Bo and Bo is taller than Cy. Who is shortest?"]) assert.ok(needsReasoning(q), q);
 for (const q of ["hello!", "what is the capital of france", "how many legs does a spider have", "tell me a joke", "write a poem about the sea", "how do plants grow"]) assert.ok(!needsReasoning(q), q);
 
 console.log("harness ok");
+
+// Point of view: "Arcanus" in a question is me, so it is read as "you".
+for (const [said, read] of [
+  ["who is Arcanus?", "who are you?"],
+  ["Is Arcanus online?", "Are you online?"],
+  ["where is Arcanus", "where are you"],
+  ["what can Arcanus do", "what can you do"],
+  ["what does Arcanus think about love", "what do you think about love"],
+  ["tell me about Arcanus", "tell me about yourself"],
+  ["who is Arcanus's creator", "who is your creator"],
+  ["do you think Arcanus is alive?", "do you think you are alive?"],
+  ["am I talking to Arcanus", "am I talking to you"],
+]) assert.equal(asYou(said), read, said);
+// The name itself, names that only hold it, and words to be typed or searched as they are, are left alone.
+for (const said of ["what does Arcanus mean?", "why are you named Arcanus", "what is the Arcanus Sphere", "what is in .arcanus/lore.md", "type Arcanus is great into notepad", "search the web for Arcanus", "what is ARCANE"]) assert.equal(asYou(said), said, said);
+
+assert.match(presence("can you hear me?", true)!, /hear you/i);
+assert.match(presence("so am I talking to you right now?", false)!, /typing/i);
+assert.equal(presence("are you there yet with the report", false), null);
+
+// Reasoning never reaches the reply.
+assert.equal(unnarrated("The user asked about me. I should answer in first person. I am Arcanus."), "I am Arcanus.");
+assert.equal(unnarrated("Okay, the user is asking who I am.\n\nI am Arcanus."), "I am Arcanus.");
+assert.equal(unnarrated("<think>\nhmm\n</think>\n\nYes."), "Yes.");
+assert.equal(unnarrated("The user interface is what you see."), "The user interface is what you see.");
+assert.equal(unnarrated("The user wants a refund.", "what does the user want in this email"), "The user wants a refund.");
+assert.equal(unnarrated("So, yes."), "So, yes.");
+// As it streams, nothing is shown that would later be taken back, and what is shown only grows.
+const full = "The user wants a joke. I should keep it short. Why did the orb spin? To get around to you.";
+let so = "";
+for (let i = 1; i <= full.length; i++) {
+  const now = unnarrated(full.slice(0, i), "", false);
+  assert.ok(now.startsWith(so), `took back "${so}" at ${i}`);
+  so = now;
+}
+assert.equal(unnarrated(full), "Why did the orb spin? To get around to you.");
+// Asked about something of yours, "My …" in the reply is yours.
+assert.equal(toYours("My name is Sam.", "what is my name?"), "Your name is Sam.");
+assert.equal(toYours("I think my dog's name is Rex.", "what's my dog's name"), "I think your dog's name is Rex.");
+assert.equal(toYours("My name is Arcanus.", "who made you?"), "My name is Arcanus.");
+assert.equal(toYours("My nameplate is gold.", "what is my name?"), "My nameplate is gold.");
+assert.equal(toYours("My favorite is blue.", "my favorite is red, what is your favorite?"), "My favorite is blue.");
+console.log("point of view ok");

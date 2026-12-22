@@ -40,6 +40,11 @@ export type Route = {
 
 export const LINK = /\bhttps?:\/\/[^\s<>"')\]]+/i;
 export const ASK_WEB = /^(?:please\s+)?(?:search(?:\s+(?:the\s+)?(?:web|internet|online))?(?:\s+for)?|google|look\s+up|browse(?:\s+to)?|find\s+online)\s+/i;
+/** The weather now or to come, which only a forecast knows: without this it was voted to the clock of the city it
+ *  names, and answered with the time there. Not "how does rain form" or a haiku about it. */
+const FORECAST =
+  /\b(?:what|how)(?:'s| is| will) (?:the )?weather\b|\bweather (?:in|at|for|today|tonight|tomorrow|this|like|forecast)\b|\b(?:(?:will|is|does|would) it|(?:if|whether) it(?:'s| is| will)?)\b[^?.!]{0,20}\b(?:rain|snow|storm|sunny|cloudy|windy)/i;
+export const FORECASTED = "asked about the weather";
 /** "go to youtube", "open github", "browse to wikipedia.org": open the user's browser, not the reader. */
 export const GO = /^(?:please\s+)?(?:go\s*to|navigate to|take me to|pull up|open|browse to)\b/i;
 
@@ -362,7 +367,10 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   if (route === "math" && !findExpression(text)) route = "chat";
   if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files") && !claim) route = "chat";
   if (route === "script" && !claim && !aboutScript(text, voted.neighbors.filter((n) => n.label === "script").map((n) => n.text))) route = "chat";
+  // Looked up, unless a tool or a script of yours does it: it votes above the clock and the model, which would guess.
+  let claimed = claim?.why;
+  if (!claimed && (route === "chat" || route === "time" || route === "web") && FORECAST.test(text)) [route, claimed] = ["web", FORECASTED];
   const unmatched = !voted.neighbors.length;
   const aboutSelf = route === "chat" && TO_YOU.test(text) && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
-  return { route, claimed: claim?.why, label: voted.label, confidence: voted.confidence, aboutSelf, neighbors: voted.neighbors };
+  return { route, claimed, label: voted.label, confidence: voted.confidence, aboutSelf, neighbors: voted.neighbors };
 }
