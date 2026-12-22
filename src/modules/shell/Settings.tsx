@@ -459,7 +459,7 @@ const PARTS: Row[] = [
   ["Writes", "Qwen3 or SmolLM2, on this device, unless you choose a cloud model."],
   ["Speaks", "Paradee, on this device. The sphere moves with that audio."],
   ["Body", "The sphere, one of its artifacts: a page Arcanus can read, edit and run like the others."],
-  ["Thinks", "The Graph Engine shows your files as a 3D graph with its thoughts round them, and the Graph of Thought beside it lists them, live."],
+  ["Thinks", "The Graph Engine shows your files as a 3D graph with its thoughts round them, and the Graph of Thought beside it lists them, live. With the chat open, you can talk to it there."],
   ["Files", "Arcanus keeps its own in .arcanus/: instructions, skills, memory and artifacts."],
   ["Web", "Read when you browse, ask it to look something up, or ask a fact that isn't in your books. It says an answer from the web only when independent sites agree on it, and otherwise says it doesn't know."],
   ["Privacy", "Messages stay on this device, unless a cloud model writes the replies. Models download once and are kept."],

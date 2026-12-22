@@ -6,10 +6,12 @@
 // The one exception is map tiles, and only from the tile servers, by tile number.
 //
 // In the artifact (seal.ts gives every page these):
-//   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", and "live" (after arcanus.call("live.watch"))
+//   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", "live" (after arcanus.call("live.watch")),
+//                                           and "plan", which only the Planner is told
 //   await arcanus.modules(name, [paths])    a library's ES modules, linked inside the page: "three" and its addons (MODULES)
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
+//     "planner.task.set" | …                 what is on the Planner (./planner.ts), for the Planner alone
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
 //     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
 //                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
@@ -25,6 +27,7 @@ import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
 import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, setMyLocation, forgetMyLocation, showPlace, suggestPlaces, trip, type Spot } from "@/modules/location";
 import { clearMind, mind, pickThought, processes } from "@/modules/mind";
+import { PLANNER } from "@/modules/planner";
 import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
@@ -33,11 +36,12 @@ import { choosing, cover, creditMap, pane, pin, showAr, type Credit } from "@/sh
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { linkModules } from "./modules";
+import { plannerCalls, planStores, planTopic } from "./planner";
 
 type Subscribable = { subscribe: (fn: () => void) => () => void };
 
-/** What an artifact is told, each under its name, whenever one of its stores changes. `asked`: only once it called "<name>.watch". */
-const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; asked?: boolean }> = {
+/** What an artifact is told, each under its name, whenever one of its stores changes. `asked`: only once it called "<name>.watch". `only`: told to that artifact alone. */
+const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; asked?: boolean; only?: string }> = {
   // How much of the page the floating chat covers, first, so a page knows its room before it draws anything in it.
   cover: { stores: [cover], read: () => cover.state },
   // The live browser: its newest frame (a JPEG, base64) and where it is. Frames come only while someone watches.
@@ -68,6 +72,8 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
   // Arcanus's body, for the sphere: its state (idle, thinking, speaking), whether it is on, how busy it is (boost 0..1),
   // the frames a second the models leave it (cap, 0 for no limit: sphere/pace.ts) and its voice's loudness (level 0..1).
   orb: { stores: [body], read: () => body.state },
+  // Your boards, calendar, notes, mind maps and schedule, for the Planner (./planner.ts).
+  plan: { stores: planStores, read: planTopic, only: PLANNER },
   // The way drawn on the world map: from, to, the line, and the short label. Null until a distance is asked.
   trip: { stores: [trip], read: () => ({ current: trip.state.current }) },
   // This device's position (modules/location), and the place it is in or near.
@@ -210,6 +216,9 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   modules: (name: string, paths?: string[]) => linkModules(String(name), paths, fileText),
 };
 
+/** The Planner's own calls. */
+const PLANNER_CALLS = plannerCalls(onGesture);
+
 // ------------------------------------------------------------------ what an artifact keeps
 
 /** Each artifact's changes, one after another, so two quick saves never lose either. */
@@ -288,7 +297,8 @@ export function connect(frame: () => Window | null | undefined, artifact: string
   const post = (message: unknown, transfer: Transferable[] = []) => frame()?.postMessage(message, "*", transfer); // "*": a sealed frame has no origin to name
 
   const asked = new Map<string, () => void>(); // the topics this frame asked for, and how to stop each
-  const wanted = (name: string) => !TOPICS[name].asked || asked.has(name);
+  const wanted = (name: string) => (!TOPICS[name].only || TOPICS[name].only === artifact) && (!TOPICS[name].asked || asked.has(name));
+  const calls = artifact === PLANNER ? { ...CALLS, ...PLANNER_CALLS } : CALLS;
   const sendTopic = async (name: string) => wanted(name) && post({ ...((await TOPICS[name].read()) as object), arcanus: name });
   const sendAll = () => Object.keys(TOPICS).forEach((name) => void sendTopic(name));
   const WATCH: Record<string, () => () => void> = { live: watchLive };
@@ -324,10 +334,17 @@ export function connect(frame: () => Window | null | undefined, artifact: string
         return post({ arcanus: "reply", id, result: null });
       }
       const given = Array.isArray(args) ? args : [];
-      const run = Object.hasOwn(CALLS, name) ? CALLS[name] : null;
+      const run = Object.hasOwn(calls, name) ? calls[name] : null;
       const kept = typeof name === "string" && name.startsWith("store.");
       if (!run && !kept && !(typeof name === "string" && known(name))) throw new Error(`Arcanus has no call named ${name}.`);
       const result = run ? await (run as (...a: unknown[]) => unknown)(...given) : kept ? await store(name, given) : await asScript(name, given);
+      // The Planner looks for what it just made as soon as it is told its id: what the call changed goes first.
+      const plan = queued.get("plan");
+      if (plan !== undefined) {
+        cancelAnimationFrame(plan);
+        queued.delete("plan");
+        await sendTopic("plan");
+      }
       post({ arcanus: "reply", id, result }, result instanceof ArrayBuffer ? [result] : []);
     } catch (err) {
       post({ arcanus: "reply", id, error: errorText(err) });

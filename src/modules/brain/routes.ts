@@ -29,7 +29,18 @@ import { makeCommand, sourceCommand } from "../workspace/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: artifacts/command.ts is pure
 import { artifactCommand, matchArtifact, type ArtifactCommand } from "../artifacts/command.ts";
 
+// eslint-disable-next-line no-restricted-imports -- as above: planner/command.ts is pure
+import { plannerCommand, type PlannerCommand } from "../planner/command.ts";
+
 export { artifactCommand, matchArtifact, type ArtifactCommand };
+
+/** What the trace says of a planner command: why it was taken before the vote. */
+const PLANNING: Record<PlannerCommand["kind"], string> = {
+  remind: "asked for a reminder", job: "asked to do something on a schedule", heartbeat: "asked about my heartbeat", event: "an appointment", task: "a task",
+  move: "a task moved on", reschedule: "asked to reschedule something", remove: "asked to take something off the planner", agenda: "asked what is planned", when: "asked when something is",
+  tasks: "asked about the tasks", jobs: "asked what is scheduled", open: "asked for the planner", board: "asked for a board", note: "a note to keep", map: "asked for a mind map",
+  branch: "added to a mind map", draft: "asked for a plan", answer: "answered what I asked", snooze: "snoozed a reminder",
+};
 
 export type Route = {
   route: string;
@@ -145,6 +156,18 @@ export const ROUTES: Route[] = [
       "are you funny or serious",
       "what's your mood like",
     ],
+  },
+  {
+    // Before make, about, device and web: "remind me to search for flights at 5" is a reminder, not a search, and
+    // "every weekday at 8 open spotify" is for later, not now.
+    route: "planner",
+    description: "Asks for a reminder, an appointment, a task or a board, a note, a mind map or a plan, what is planned, or to do something at a time",
+    // No seeds, and no vote, like make: plannerCommand() reads every request it can carry out.
+    seeds: [],
+    claim(text) {
+      const command = plannerCommand(text);
+      return command ? PLANNING[command.kind] : undefined;
+    },
   },
   {
     // Before about and location: "a folder named arcanus" is not a question about my name, nor "where did you save
@@ -391,7 +414,7 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   let route = claim?.route ?? (voted.label && voted.confidence >= SURE ? voted.label : "chat");
   // Seeds hold numbers ("what is 12 * 7"), so any "12" votes math. Math with nothing to compute is chat.
   if (route === "math" && !findExpression(text)) route = "chat";
-  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files" || route === "make") && !claim) route = "chat";
+  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files" || route === "make" || route === "planner") && !claim) route = "chat";
   if (route === "script" && !claim && !aboutScript(text, voted.neighbors.filter((n) => n.label === "script").map((n) => n.text))) route = "chat";
   // Looked up, unless a tool or a script of yours does it: it votes above the clock and the model, which would guess.
   let claimed = claim?.why;

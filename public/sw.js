@@ -12,7 +12,7 @@ const SHELL = ["/", "/geo/countries.json", "/geo/places.json", "/geo/airports.js
 // ponytail: kept until the browser clears site data, never refreshed or capped. Expire them if the cache grows too big.
 const TILES = "map-tiles-v1";
 const isTile = (href) => ["tile.openstreetmap.org", "server.arcgisonline.com"].includes(new URL(href).hostname);
-const UNVERSIONED = new Set(["/orb.glb", "/artifacts/sphere.html", "/artifacts/graph-of-thought.html", "/artifacts/search-engine.html", "/artifacts/world-map.html"]); // add a public file here when it is redrawn without changing its name
+const UNVERSIONED = new Set(["/orb.glb", "/artifacts/sphere.html", "/artifacts/graph-of-thought.html", "/artifacts/search-engine.html", "/artifacts/world-map.html", "/artifacts/planner-engine.html"]); // add a public file here when it is redrawn without changing its name
 
 // /api/ is live (the browser relay): never cached. /models/ is kept by the model caches (above).
 const cacheable = (href) => {
@@ -75,6 +75,12 @@ self.addEventListener("message", (event) => {
   if (event.data?.type !== "cache") return;
   const urls = [...new Set(event.data.urls)].filter(cacheable);
   event.waitUntil(Promise.all(urls.map((url) => load(new Request(url)).catch(() => undefined))));
+});
+
+// A reminder pressed (modules/planner): back to the Arcanus tab that gave it, or a new one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(([tab]) => (tab ? tab.focus() : self.clients.openWindow("/"))));
 });
 
 self.addEventListener("fetch", (event) => {

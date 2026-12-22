@@ -18,8 +18,8 @@ export interface Msg {
   trace?: ThoughtStep[];
   /** How long Arcanus thought before this reply was done, in ms ("Thought 17s"). */
   ms?: number;
-  /** "boot": Arcanus's introduction, its trace the boot log. "command": a terminal command or its output, kept out of the model's context. */
-  kind?: "boot" | "command";
+  /** "boot": Arcanus's introduction, its trace the boot log. "command": a terminal command or its output, kept out of the model's context. "notice": a reminder or what a scheduled job came to (modules/planner), kept out of it too. */
+  kind?: "boot" | "command" | "notice";
   /** Full paths of files attached with @. The names in `text` open these. */
   files?: string[];
   /** The world map as this reply used it: a small map under it that opens the real one. */
@@ -119,7 +119,7 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
               at: typeof m.at === "number" ? m.at : Date.now(),
               replyToId: typeof m.replyToId === "string" ? m.replyToId : undefined,
               trace: asTrace(m.trace),
-              kind: m.kind === "boot" || m.kind === "command" ? m.kind : undefined,
+              kind: m.kind === "boot" || m.kind === "command" || m.kind === "notice" ? m.kind : undefined,
               files: files.length ? files : undefined,
               map: savedCard(m.map),
               link: asLinks([m.link])?.[0],

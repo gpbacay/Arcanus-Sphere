@@ -1,0 +1,2592 @@
+<!--
+  Planner Engine: an Arcanus artifact.
+
+  Boards for tasks, a calendar, what Arcanus does by itself on a schedule, notes and mind maps. Arcanus uses it from the
+  chat ("add a task to call Ana friday", "every weekday at 8 search for AI news", "what's on today"), and you use it here:
+  both change the same files. A board, the calendar and a mind map are each a markdown file in .arcanus/planner; notes
+  are Arcanus's own memory, so it recalls them in a reply.
+
+  The clock that gives reminders and runs the schedule is Arcanus's (src/modules/planner/clock.ts), not this page's, so
+  it goes on while another tab is shown. This page only draws the plan and asks for changes to it.
+
+  It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge. These calls
+  are the Planner's alone (src/modules/artifacts/planner.ts), because a job added here acts for you later:
+    arcanus.on("plan", (s) => …)      s: { ready, error, boards, calendar, maps, jobs, notes, running, draft, drafting,
+                                           notice, undo, show, said, notify }   said: each rule in words
+    planner.quick(line, { board?, column?, event?, day? })   "Call Ana friday 3pm": a task, its time read from the words
+    planner.when(words)               the rule they mean, said back, and its next times; null when they name none
+    planner.agenda(from, to)          { slots, jobs } between two days
+    planner.here()                    the page, the file and the place open elsewhere in Arcanus
+    planner.open({ kind, value })     kind: file, graph, web, search, place, chat, ask
+    planner.task.set | move | remove, planner.board.add | rename | remove, planner.column.add | rename | remove
+    planner.job.add | set | remove | run, planner.scripts(), planner.notify()
+    planner.draft(goal), planner.draft.keep(steps, board?), planner.draft.drop()
+    planner.note.read | save | remove, planner.map.add | save | remove, planner.undo()
+
+  This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
+-->
+<title>Planner Engine</title>
+<meta name="description" content="Boards, a calendar, notes, mind maps, and what Arcanus does by itself on a schedule." />
+<style>
+  /* Material 3 tokens, handed in by Arcanus (src/modules/artifacts/seal.ts). Flat: tone and a 1px line, no glow. */
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  h2,
+  h3,
+  p,
+  ul {
+    margin: 0;
+    padding: 0;
+  }
+  ul {
+    list-style: none;
+  }
+  svg {
+    flex: none;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  .truncate {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* —— Fields and buttons, as in the search engine —— */
+  .field {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-sm);
+    background: transparent;
+    font: var(--body-medium);
+    color: var(--on-surface);
+    outline: none;
+    transition: border-color var(--t-short) var(--ease);
+  }
+  textarea.field {
+    height: auto;
+    padding: 10px 12px;
+    resize: vertical;
+  }
+  select.field {
+    padding-right: 4px;
+    text-overflow: ellipsis;
+  }
+  select.field option {
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+  }
+  .field::placeholder {
+    color: var(--on-surface-variant);
+    opacity: 1;
+  }
+  .field:hover:not(:focus, :disabled) {
+    border-color: var(--on-surface);
+  }
+  .field:focus {
+    border-color: var(--primary);
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+  .field:disabled {
+    opacity: var(--disabled);
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--error);
+  }
+  .icon-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+  }
+  .icon-btn:hover:not(:disabled) {
+    background: var(--fill-1);
+    color: var(--on-surface);
+  }
+  .icon-btn:disabled {
+    opacity: var(--disabled);
+    cursor: default;
+  }
+  .icon-btn[data-bad]:hover {
+    color: var(--error);
+  }
+  .btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 16px;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-md);
+    color: var(--primary);
+    font: var(--label-large);
+    white-space: nowrap;
+    transition: background var(--t-short) var(--ease);
+  }
+  .btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary) var(--state-hover), transparent);
+  }
+  .btn:disabled {
+    opacity: var(--disabled);
+    cursor: default;
+  }
+  .btn-primary,
+  .btn-primary:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--on-primary) var(--state-hover), var(--primary));
+  }
+  .btn-text {
+    padding: 0 12px;
+    border-color: transparent;
+  }
+  .btn-bad {
+    color: var(--error);
+  }
+  .btn-bad:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--error) var(--state-hover), transparent);
+  }
+
+  /* —— The views, as M3 primary tabs: 40px, the open one marked by a 3px bar —— */
+  .strip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    min-height: 40px;
+    padding-right: 8px;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface-container);
+  }
+  .tabs {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tab {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+  }
+  .tab:hover {
+    background: var(--fill-1);
+    color: var(--on-surface);
+  }
+  .tab:focus-visible {
+    outline-offset: -3px;
+  }
+  .tab[aria-selected="true"] {
+    color: var(--on-surface);
+  }
+  .tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    right: 12px;
+    bottom: 0;
+    left: 12px;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--primary);
+  }
+
+  /* —— What the clock just said, and what is wrong with the files: one row under the tabs —— */
+  .bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px 8px 8px 16px;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+    font: var(--body-medium);
+  }
+  .bar .btn {
+    border-color: transparent;
+    color: var(--on-secondary-container);
+  }
+  .bar .btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--on-secondary-container) 12%, transparent);
+  }
+  .bar .icon-btn {
+    color: inherit;
+  }
+  #error {
+    background: var(--error-container);
+    color: var(--on-error-container);
+  }
+
+  /* —— A view: its toolbar, then what it holds, with the panel beside it —— */
+  .stage {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .toolbar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--outline-variant);
+  }
+  .toolbar .pick {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    min-width: 0;
+  }
+  .pick select.field {
+    width: auto;
+    max-width: 200px;
+    border-color: transparent;
+    font: var(--title-small);
+  }
+  .toolbar .quick {
+    display: flex;
+    flex: 1 1 280px;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  /* —— Boards —— */
+  .columns {
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    min-height: 0;
+    padding: 12px;
+    overflow: auto hidden;
+    scroll-padding: 12px;
+  }
+  .column {
+    display: flex;
+    flex: 1 0 232px;
+    flex-direction: column;
+    max-width: 360px;
+    min-height: 0;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-low);
+  }
+  .column-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 44px;
+    padding: 0 6px 0 14px;
+  }
+  .column-head h3 {
+    font: var(--title-small);
+  }
+  .count {
+    padding-left: 4px;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+  }
+  .cards {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    padding: 2px 8px 12px;
+    overflow: auto;
+  }
+  .card {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 6px 10px 8px 6px;
+    border-radius: var(--shape-sm);
+    background: var(--surface-container-high);
+    transition: background var(--t-short) var(--ease);
+  }
+  .card:hover,
+  .card[data-open] {
+    background: var(--surface-container-highest);
+  }
+  .card[data-dragging] {
+    opacity: 0.4;
+  }
+  /* Where a dragged card will land: a line, not a gap, so nothing jumps under the pointer. */
+  .card[data-before]::before,
+  .cards[data-end]::after {
+    content: "";
+    height: 2px;
+    border-radius: 1px;
+    background: var(--primary);
+  }
+  .card[data-before]::before {
+    position: absolute;
+    top: -4px;
+    right: 0;
+    left: 0;
+  }
+  .card-main {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 0 2px;
+    border-radius: var(--shape-xs);
+    overflow-wrap: anywhere;
+  }
+  .card[data-done] .title {
+    color: var(--on-surface-variant);
+    text-decoration: line-through;
+  }
+  .tick {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--shape-full);
+    color: transparent;
+    transition: background var(--t-short) var(--ease);
+  }
+  .tick::before {
+    content: "";
+    grid-area: 1 / 1;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--outline);
+    border-radius: 50%;
+  }
+  .tick svg {
+    position: absolute;
+  }
+  .tick:hover {
+    background: var(--fill-1);
+    color: var(--on-surface-variant);
+  }
+  .tick[aria-checked="true"] {
+    color: var(--on-primary);
+  }
+  .tick[aria-checked="true"]::before {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin-top: 4px;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+  }
+  .facts:empty {
+    display: none;
+  }
+  .fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .fact svg {
+    width: 12px;
+    height: 12px;
+  }
+  .fact[data-late],
+  .fact[data-high] {
+    color: var(--error);
+  }
+  .empty {
+    padding: 4px 8px 8px;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+
+  /* A plan the language model drafted, waiting for you. */
+  .draft {
+    flex: none;
+    max-height: 60%;
+    padding: 12px 16px 16px;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface-container);
+    overflow: auto;
+  }
+  .draft h2 {
+    font: var(--title-small);
+  }
+  .draft p {
+    margin: 2px 0 8px;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .draft li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 640px;
+  }
+  .draft li .field {
+    height: 36px;
+    border-color: transparent;
+    padding: 0 8px;
+  }
+  .draft li .field:focus {
+    border-color: var(--primary);
+  }
+  .draft input[type="checkbox"] {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--primary);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .writing {
+    animation: pulse 1.6s var(--ease) infinite;
+  }
+
+  /* —— Calendar —— */
+  .cal-title {
+    min-width: 128px;
+    font: var(--title-small);
+  }
+  .segments {
+    display: flex;
+    flex: none;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-full);
+    overflow: hidden;
+  }
+  .segments button {
+    height: 30px;
+    padding: 0 14px;
+    font: var(--label-large);
+    transition: background var(--t-short) var(--ease);
+  }
+  .segments button:hover {
+    background: var(--fill-1);
+  }
+  .segments button:focus-visible {
+    outline-offset: -3px;
+    border-radius: var(--shape-full);
+  }
+  .segments button[aria-pressed="true"] {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .segments button + button {
+    border-left: 1px solid var(--outline);
+  }
+  .month {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-rows: 28px;
+    grid-auto-rows: minmax(92px, 1fr);
+    min-height: 0;
+    overflow: auto;
+  }
+  .weekday {
+    display: grid;
+    place-items: center;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+  }
+  .day {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 4px 4px 6px;
+    border-top: 1px solid var(--outline-variant);
+    overflow: hidden;
+  }
+  .day + .day:not(:nth-child(7n + 1)) {
+    border-left: 1px solid var(--outline-variant);
+  }
+  .day[data-out] .num {
+    color: var(--on-surface-variant);
+  }
+  .day[data-over],
+  .hours[data-over] {
+    background: var(--fill-1);
+  }
+  .num {
+    display: grid;
+    flex: none;
+    place-items: center;
+    align-self: flex-start;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: var(--shape-full);
+    font: var(--label-medium);
+  }
+  .num:hover {
+    background: var(--fill-1);
+  }
+  .num[data-today] {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .num[data-picked]:not([data-today]) {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  /* One thing on the calendar. Filled: an appointment. Outlined: a task. Plain with a clock: something Arcanus runs. */
+  .slot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 20px;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--shape-xs);
+    font: var(--label-small);
+    transition: filter var(--t-short) var(--ease);
+  }
+  .slot svg {
+    width: 11px;
+    height: 11px;
+  }
+  .slot[data-type="event"] {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .slot[data-type="task"] {
+    border-color: var(--outline-variant);
+    color: var(--on-surface);
+  }
+  .slot[data-type="job"] {
+    color: var(--tertiary);
+  }
+  .slot:hover {
+    filter: brightness(1.18);
+  }
+  .slot[data-late] {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .slot[data-lit] {
+    outline: 2px solid var(--primary);
+  }
+  .slot[data-done] {
+    color: var(--on-surface-variant);
+    text-decoration: line-through;
+  }
+  .slot .time {
+    flex: none;
+    opacity: 0.85;
+  }
+  .more {
+    padding: 0 6px;
+    font: var(--label-small);
+    color: var(--on-surface-variant);
+  }
+  .more:hover {
+    color: var(--on-surface);
+  }
+  .dots {
+    display: flex;
+    gap: 3px;
+    justify-content: center;
+    height: 6px;
+  }
+  .dots i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--secondary);
+  }
+  .dots i[data-type="job"] {
+    background: var(--tertiary);
+  }
+  .dots i[data-type="task"] {
+    background: var(--outline);
+  }
+  .week {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .week-grid {
+    display: grid;
+    grid-template-columns: 52px repeat(var(--days), minmax(0, 1fr));
+    min-width: 100%;
+  }
+  .week-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface);
+  }
+  .week-day {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+  .week-day .num {
+    align-self: center;
+  }
+  .week-day .weekday {
+    font: var(--label-small);
+  }
+  .hour-names {
+    position: relative;
+    height: calc(24 * 44px);
+  }
+  .hour-names span {
+    position: absolute;
+    right: 8px;
+    font: var(--label-small);
+    color: var(--on-surface-variant);
+    transform: translateY(-50%);
+  }
+  .hours {
+    position: relative;
+    height: calc(24 * 44px);
+    border-left: 1px solid var(--outline-variant);
+    background-image: linear-gradient(to bottom, var(--outline-variant) 1px, transparent 1px);
+    background-size: 100% 44px;
+    cursor: copy;
+  }
+  /* As running text, so a narrow one wraps under its time. */
+  .hours .slot {
+    position: absolute;
+    display: block;
+    width: auto;
+    overflow: hidden;
+    overflow-wrap: break-word;
+    cursor: pointer;
+  }
+  .hours .slot svg {
+    margin-right: 4px;
+  }
+  .hours .slot .time {
+    white-space: nowrap;
+  }
+  .hours .slot[data-type="task"] {
+    background: var(--surface-container-high);
+  }
+  .hours .slot[data-type="job"] {
+    background: var(--surface);
+    border-color: var(--tertiary-container);
+  }
+  .now-line {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 2px;
+    background: var(--error);
+    pointer-events: none;
+  }
+
+  /* —— Lists: a day, the schedule, the notes —— */
+  .list {
+    flex: 1;
+    min-height: 0;
+    padding: 8px 12px 24px;
+    overflow: auto;
+  }
+  .list h2 {
+    margin: 16px 4px 4px;
+    font: var(--title-small);
+  }
+  .list h2:first-child {
+    margin-top: 8px;
+  }
+  .lead {
+    max-width: 68ch;
+    margin: 4px 4px 8px;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 4px;
+    border-bottom: 1px solid var(--outline-variant);
+  }
+  .row-main {
+    flex: 1;
+    min-width: 0;
+    border-radius: var(--shape-xs);
+  }
+  .row-main:hover .title {
+    text-decoration: underline;
+    text-decoration-color: var(--outline);
+    text-underline-offset: 3px;
+  }
+  .row .sub {
+    display: block;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+    overflow-wrap: anywhere;
+  }
+  .row .sub[data-bad] {
+    color: var(--error);
+  }
+  .row[data-lit] {
+    background: var(--fill-1);
+  }
+  .row[data-off] .title {
+    color: var(--on-surface-variant);
+  }
+  .said,
+  .row .said {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  /* M3 switch, at the size of the app's other controls. */
+  .switch {
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 24px;
+    border: 2px solid var(--outline);
+    border-radius: var(--shape-full);
+    background: var(--surface-container-highest);
+    transition: background var(--t-short) var(--ease), border-color var(--t-short) var(--ease);
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--outline);
+    transition: transform var(--t-short) var(--ease), background var(--t-short) var(--ease);
+  }
+  .switch[aria-checked="true"] {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+  .switch[aria-checked="true"]::after {
+    background: var(--on-primary);
+    transform: translateX(16px) scale(1.25);
+  }
+
+  /* —— Notes —— */
+  .notes {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .note-list {
+    flex: 0 0 280px;
+    min-width: 0;
+    padding: 4px 8px 16px;
+    border-right: 1px solid var(--outline-variant);
+    overflow: auto;
+  }
+  .note-item {
+    display: block;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--shape-sm);
+    transition: background var(--t-short) var(--ease);
+  }
+  .note-item:hover {
+    background: var(--fill-1);
+  }
+  .note-item[aria-current="true"] {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .note-item span {
+    display: block;
+  }
+  .note-item .sub {
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .note-item[aria-current="true"] .sub {
+    color: inherit;
+    opacity: 0.85;
+  }
+  .note-edit {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .note-edit textarea {
+    flex: 1;
+    width: 100%;
+    max-width: 76ch;
+    padding: 16px 20px;
+    border: 0;
+    outline: none;
+    background: none;
+    resize: none;
+    font: var(--body-medium);
+    line-height: 1.6;
+    color: var(--on-surface);
+  }
+  .note-edit textarea::placeholder {
+    color: var(--on-surface-variant);
+    opacity: 1;
+  }
+  .note-foot {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--outline-variant);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-sm);
+    font: var(--label-medium);
+    color: var(--on-surface);
+    transition: background var(--t-short) var(--ease);
+  }
+  button.chip:hover,
+  .chip button:hover {
+    background: var(--fill-1);
+  }
+  .chip svg {
+    width: 13px;
+    height: 13px;
+  }
+  .chip .icon-btn {
+    width: 22px;
+    height: 22px;
+    margin-right: -6px;
+  }
+
+  /* —— Mind map —— */
+  .map {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: var(--surface-container-lowest);
+  }
+  .map-canvas {
+    position: relative;
+    margin: 32px;
+    transform-origin: 0 0;
+  }
+  .map-canvas svg {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .map-canvas path {
+    fill: none;
+    stroke: var(--outline-variant);
+    stroke-width: 1.5;
+  }
+  .node {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-sm);
+    background: var(--surface-container);
+    font: var(--body-medium);
+    cursor: pointer;
+    outline-offset: 2px;
+  }
+  .node:hover {
+    background: var(--surface-container-high);
+  }
+  .node[aria-level="1"] {
+    border-color: transparent;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font: var(--title-small);
+  }
+  .node[aria-level="2"] {
+    border-color: transparent;
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .node[aria-selected="true"] {
+    outline: 2px solid var(--primary);
+  }
+  .node input {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+  }
+
+  /* —— The panel: one task, one job or one day, beside the view; over it when there is no room —— */
+  .panel {
+    display: flex;
+    flex: 0 0 320px;
+    flex-direction: column;
+    min-width: 0;
+    border-left: 1px solid var(--outline-variant);
+    background: var(--surface-container-low);
+  }
+  .panel-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 8px 0 16px;
+  }
+  .panel-head h2 {
+    flex: 1;
+    font: var(--title-small);
+  }
+  .panel-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding: 4px 16px 16px;
+    overflow: auto;
+  }
+  .panel-foot {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--outline-variant);
+  }
+  label,
+  .label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 8px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hint {
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .hint[data-bad] {
+    color: var(--error);
+  }
+
+  /* —— Menus, the small question, how it works, and what just happened —— */
+  .menu,
+  .ask,
+  .info {
+    position: fixed;
+    margin: 0;
+    border: 0;
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+    box-shadow: var(--elevation-2);
+  }
+  .menu,
+  .ask {
+    inset: auto;
+  }
+  .menu {
+    min-width: 200px;
+    max-width: 280px;
+    padding: 4px 0;
+    border-radius: var(--shape-xs);
+  }
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 16px 4px 12px;
+    font: var(--label-large);
+  }
+  .menu button:hover,
+  .menu button:focus-visible {
+    background: var(--fill-1);
+    outline: none;
+  }
+  .menu button[data-bad] {
+    color: var(--error);
+  }
+  .ask {
+    width: min(300px, calc(100vw - 16px));
+    padding: 12px;
+    border-radius: var(--shape-md);
+  }
+  .ask .actions {
+    justify-content: flex-end;
+  }
+  .info {
+    inset: 0;
+    width: min(420px, calc(100vw - 32px));
+    height: fit-content;
+    max-height: calc(100vh - 32px);
+    margin: auto;
+    padding: 24px;
+    border-radius: var(--shape-xl);
+    box-shadow: var(--elevation-3);
+    color: var(--on-surface-variant);
+    overflow: auto;
+  }
+  .info::backdrop {
+    background: var(--scrim);
+  }
+  .info p + p,
+  .info ul {
+    margin-top: 8px;
+  }
+  .info li {
+    padding: 2px 0;
+    color: var(--on-surface);
+  }
+  .toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: min(480px, calc(100vw - 32px));
+    min-height: 48px;
+    margin: 0 auto;
+    padding: 6px 8px 6px 16px;
+    border-radius: var(--shape-xs);
+    background: var(--inverse-surface);
+    color: var(--inverse-on-surface);
+    box-shadow: var(--elevation-3);
+    animation: rise var(--t-medium) var(--ease);
+  }
+  .toast .btn {
+    border-color: transparent;
+    color: var(--on-primary);
+    font-weight: 600;
+  }
+  .toast .btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--inverse-on-surface) 10%, transparent);
+  }
+  .toast .icon-btn {
+    color: inherit;
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+  .blank {
+    display: grid;
+    flex: 1;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    padding: 24px;
+    text-align: center;
+  }
+  .blank h2 {
+    font: var(--title-medium);
+  }
+  .blank p {
+    max-width: 44ch;
+    color: var(--on-surface-variant);
+  }
+  .skeleton {
+    border-radius: var(--shape-sm);
+    background: var(--surface-container-high);
+    animation: pulse 1.6s var(--ease) infinite;
+  }
+
+  /* —— Less room: the panel covers the view, and a phone shows one column, one list, or a month of dots —— */
+  @media (max-width: 820px) {
+    .panel {
+      position: absolute;
+      inset: 0 0 0 auto;
+      z-index: 3;
+      width: min(360px, 100%);
+      box-shadow: var(--elevation-3);
+    }
+    .note-list {
+      flex-basis: 220px;
+    }
+  }
+  @media (max-width: 560px) {
+    .tab {
+      padding: 0 12px;
+    }
+    .tab svg {
+      display: none;
+    }
+    .panel {
+      width: 100%;
+      border-left: 0;
+    }
+    .columns {
+      scroll-snap-type: x mandatory;
+    }
+    .column {
+      flex: 0 0 86%;
+      scroll-snap-align: start;
+    }
+    .month {
+      flex: none;
+      grid-auto-rows: 46px;
+      padding: 0 4px 4px;
+    }
+    .day,
+    .day + .day:not(:nth-child(7n + 1)) {
+      align-items: center;
+      padding: 4px 0;
+      border: 0;
+    }
+    .day .num {
+      align-self: center;
+      min-width: 28px;
+      height: 28px;
+    }
+    .note-list {
+      flex: 1;
+      border-right: 0;
+    }
+    .notes[data-open] .note-list,
+    .notes:not([data-open]) .note-edit {
+      display: none;
+    }
+    .cal-title {
+      min-width: 0;
+    }
+    /* The field needs the room: "Plan it" is its icon, still read out. */
+    #draft-go {
+      padding: 0 10px;
+    }
+    #draft-words {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @media (min-width: 561px) {
+    .note-back {
+      display: none;
+    }
+  }
+  @media (pointer: coarse) {
+    .field {
+      height: 48px;
+    }
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+    .btn {
+      height: 40px;
+    }
+    .tick {
+      width: 40px;
+      height: 40px;
+      margin: -6px 0 -6px -4px;
+    }
+    .menu button {
+      min-height: 48px;
+    }
+    .segments button {
+      height: 38px;
+    }
+    .switch {
+      margin: 8px 0;
+    }
+    .strip,
+    .tabs {
+      min-height: 48px;
+      height: 48px;
+    }
+    .chip {
+      min-height: 36px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+</style>
+
+<div class="strip">
+  <div class="tabs" id="tabs" role="tablist" aria-label="Planner"></div>
+  <button type="button" class="icon-btn" popovertarget="info" aria-label="How the Planner works" title="How the Planner works" data-icon="info"></button>
+</div>
+<div class="info" id="info" popover>
+  <p>Everything here can be asked for in the chat too. I change the same files you do:</p>
+  <ul>
+    <li>“Add a task to call Ana friday at 3pm”</li>
+    <li>“Schedule lunch with Sam tomorrow from 12 to 1”</li>
+    <li>“Remind me every weekday at 8 to stretch”</li>
+    <li>“Every morning at 7 search the web for AI news”</li>
+    <li>“Make a plan for the product launch”</li>
+    <li>“What's on this week?”, “what should I do next?”</li>
+  </ul>
+  <p>I give reminders and run the schedule while I'm open in a tab, whichever one you're on. What came due while I was closed runs once when you open me again.</p>
+  <p>Boards and mind maps are files in .arcanus/planner, so a file search finds them and the Graph Engine draws them. Notes are my memory: I recall them when we talk.</p>
+</div>
+
+<div class="bar" id="error" role="alert" hidden></div>
+<div class="bar" id="notice" role="status" hidden></div>
+
+<div class="stage">
+  <section class="view" id="view-board" role="tabpanel" aria-labelledby="tab-board" hidden>
+    <div class="toolbar">
+      <div class="pick">
+        <select class="field" id="board-pick" aria-label="Board"></select>
+        <button type="button" class="icon-btn" id="board-new" aria-label="New board" title="New board" data-icon="plus"></button>
+        <button type="button" class="icon-btn" id="board-menu" aria-label="Board options" title="Board options" data-icon="more"></button>
+      </div>
+      <!-- Not a form: a sealed page can't submit one. -->
+      <div class="quick">
+        <input class="field" id="task-add" aria-label="A new task, or a goal to plan" placeholder="Call Ana friday 3pm" autocomplete="off" />
+        <button type="button" class="btn btn-primary" id="task-go">Add task</button>
+        <button type="button" class="btn" id="draft-go" title="Break what you typed into steps with the language model on this device"><span data-icon="wand" style="display: flex"></span><span id="draft-words">Plan it</span></button>
+      </div>
+    </div>
+    <div class="draft" id="draft" hidden></div>
+    <div class="columns" id="columns"></div>
+  </section>
+
+  <section class="view" id="view-calendar" role="tabpanel" aria-labelledby="tab-calendar" hidden>
+    <div class="toolbar">
+      <button type="button" class="btn" id="cal-today">Today</button>
+      <span style="display: flex">
+        <button type="button" class="icon-btn" id="cal-back" aria-label="Earlier" title="Earlier" data-icon="left"></button>
+        <button type="button" class="icon-btn" id="cal-next" aria-label="Later" title="Later" data-icon="right"></button>
+      </span>
+      <h2 class="cal-title truncate" id="cal-title" aria-live="polite"></h2>
+      <div class="segments" role="group" aria-label="Show">
+        <button type="button" data-mode="month">Month</button>
+        <button type="button" data-mode="week">Week</button>
+      </div>
+      <div class="quick">
+        <input class="field" id="event-add" aria-label="A new appointment" placeholder="Lunch with Sam friday 12 to 1" autocomplete="off" />
+        <button type="button" class="btn btn-primary" id="event-go">Add</button>
+      </div>
+    </div>
+    <div id="cal" style="display: contents"></div>
+  </section>
+
+  <section class="view" id="view-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden>
+    <div class="toolbar">
+      <p class="grow hint">What I do by myself, while I'm open in a tab. A job I missed runs once when you open me.</p>
+      <button type="button" class="btn btn-primary" id="job-new">New job</button>
+    </div>
+    <div class="list" id="jobs"></div>
+  </section>
+
+  <section class="view" id="view-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+    <div class="toolbar">
+      <div class="quick">
+        <input class="field" id="note-find" type="search" aria-label="Find a note" placeholder="Find a note" autocomplete="off" />
+        <button type="button" class="btn btn-primary" id="note-new">New note</button>
+      </div>
+    </div>
+    <div class="notes" id="notes">
+      <div class="note-list" id="note-list"></div>
+      <div class="note-edit" id="note-edit"></div>
+    </div>
+  </section>
+
+  <section class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+    <div class="toolbar">
+      <div class="pick">
+        <select class="field" id="map-pick" aria-label="Mind map"></select>
+        <button type="button" class="icon-btn" id="map-new" aria-label="New mind map" title="New mind map" data-icon="plus"></button>
+        <button type="button" class="icon-btn" id="map-menu" aria-label="Mind map options" title="Mind map options" data-icon="more"></button>
+      </div>
+      <span class="grow"></span>
+      <span style="display: flex" id="map-tools">
+        <button type="button" class="icon-btn" data-do="child" aria-label="Add a branch (Tab)" title="Add a branch (Tab)" data-icon="child"></button>
+        <button type="button" class="icon-btn" data-do="sibling" aria-label="Add one beside it (Enter)" title="Add one beside it (Enter)" data-icon="sibling"></button>
+        <button type="button" class="icon-btn" data-do="edit" aria-label="Rename (F2)" title="Rename (F2)" data-icon="pencil"></button>
+        <button type="button" class="icon-btn" data-do="tasks" aria-label="Make a board of this branch" title="Make a board of this branch" data-icon="tasks"></button>
+        <button type="button" class="icon-btn" data-do="remove" data-bad aria-label="Remove (Delete)" title="Remove (Delete)" data-icon="trash"></button>
+        <button type="button" class="icon-btn" data-do="undo" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" data-icon="undo"></button>
+        <button type="button" class="icon-btn" data-do="out" aria-label="Zoom out" title="Zoom out" data-icon="zoomOut"></button>
+        <button type="button" class="icon-btn" data-do="in" aria-label="Zoom in" title="Zoom in" data-icon="zoomIn"></button>
+        <button type="button" class="icon-btn" data-do="fit" aria-label="Fit the map" title="Fit the map" data-icon="fit"></button>
+      </span>
+    </div>
+    <div class="map" id="map"></div>
+  </section>
+
+  <aside class="panel" id="panel" aria-label="Details" hidden></aside>
+</div>
+
+<div class="menu" id="menu" popover role="menu"></div>
+<div class="ask" id="ask" popover></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="sr" id="live" aria-live="polite"></div>
+
+<script>
+  const PATHS = {
+    board: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>',
+    calendar: '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    note: '<path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/>',
+    map: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    left: '<path d="m15 18-6-6 6-6"/>',
+    right: '<path d="m9 18 6-6-6-6"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    flag: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+    pin: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    text: '<path d="M21 5H3"/><path d="M15 12H3"/><path d="M17 19H3"/>',
+    bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+    play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+    trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    wand: '<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    chat: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
+    search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    graph: '<path d="m10.586 5.414-5.172 5.172"/><path d="m18.586 13.414-5.172 5.172"/><path d="M6 12h12"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="4" cy="12" r="2"/>',
+    zoomIn: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/>',
+    zoomOut: '<circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/>',
+    fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    child: '<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    pulse: '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+    tasks: '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    sibling: '<path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>',
+  };
+  const icon = (name, size = 16) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+  const $ = (id) => document.getElementById(id);
+  const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+  const plural = (n, thing) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
+
+  // —— Days and times: "2026-12-25" is a day, "2026-12-25T15:00" a moment, both by this device's clock ——
+  const two = (n) => String(n).padStart(2, "0");
+  const dayOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const momentOf = (d) => `${dayOf(d)}T${two(d.getHours())}:${two(d.getMinutes())}`;
+  const isDay = (at) => at.length === 10;
+  const dateOf = (at) => new Date(isDay(at) ? `${at}T00:00` : at);
+  const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const today = () => dayOf(new Date());
+  const sayTime = (d) => d.toLocaleTimeString([], { hour: "numeric", ...(d.getMinutes() ? { minute: "2-digit" } : {}) });
+  function sayDay(at) {
+    const day = at.slice(0, 10);
+    for (const [n, word] of [[0, "Today"], [1, "Tomorrow"], [-1, "Yesterday"]]) if (day === dayOf(plusDays(new Date(), n))) return word;
+    const d = dateOf(day);
+    const near = d > new Date() && d < plusDays(new Date(), 7);
+    return d.toLocaleDateString([], near ? { weekday: "long" } : { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  }
+  const sayDue = (at) => (isDay(at) ? sayDay(at) : `${sayDay(at)}, ${sayTime(dateOf(at))}`);
+  const isLate = (t) => !t.done && !t.length && !!t.due && (isDay(t.due) ? t.due < today() : dateOf(t.due) < new Date());
+  const FIRST = (() => {
+    try {
+      const here = new Intl.Locale(navigator.language);
+      return ((here.getWeekInfo?.() ?? here.weekInfo)?.firstDay ?? 7) % 7;
+    } catch {
+      return 0;
+    }
+  })();
+  const weekOf = (d) => plusDays(d, -((d.getDay() - FIRST + 7) % 7));
+
+  // —— What is shown ——
+  const VIEWS = [["board", "Board", "board"], ["calendar", "Calendar", "calendar"], ["schedule", "Schedule", "clock"], ["notes", "Notes", "note"], ["map", "Mind map", "map"]];
+  let sent = null; // the plan as Arcanus last sent it
+  let s = null; // the same, with what you just moved already moved
+  const ui = { view: "board", board: "", mode: "month", map: "", shown: 0, dismissed: 0 }; // kept for the next time you open this
+  const cal = { day: today(), picked: "", slots: [] }; // `picked`: the day, or the hour, a new appointment goes to
+  let lit = ""; // what the chat, or you, just added: outlined until the next press
+  let panel = null; // { kind: "task" | "job" | "day", id }
+  const narrow = matchMedia("(max-width: 560px)");
+
+  let kept = "";
+  function keep() {
+    const now = JSON.stringify(ui);
+    if (now === kept) return;
+    kept = now;
+    arcanus.call("store.set", "ui", ui).catch(() => {}); // only where you left off
+  }
+
+  /** Ask Arcanus. What it can't do is said at the bottom, whatever was already moved goes back, and this answers false. */
+  const call = (name, ...args) =>
+    arcanus.call(name, ...args).catch((err) => {
+      toast(err.message, { bad: true });
+      s = structuredClone(sent);
+      draw();
+      return false;
+    });
+  const open = (kind, value) => call("planner.open", { kind, value });
+
+  /** Draw `html` in `el`, only when it changed, with the focus and the scrolling as they were. */
+  function put(el, html) {
+    if (el.drawn === html) return;
+    const key = el.contains(document.activeElement) && document.activeElement.dataset.key;
+    const at = [...el.querySelectorAll("[data-scroll]")].map((x) => [x.dataset.scroll, x.scrollTop, x.scrollLeft]);
+    el.innerHTML = el.drawn = html;
+    for (const [name, top, left] of at) el.querySelector(`[data-scroll="${CSS.escape(name)}"]`)?.scrollTo(left, top);
+    if (key) el.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  const say = (text) => ($("live").textContent = text);
+
+  // —— Finding things on it ——
+  const isDone = (column) => /^(?:done|completed?|finished|shipped|closed)$/i.test(column.trim());
+  const boards = () => s.boards.filter((b) => b.id !== s.calendar);
+  const board = () => boards().find((b) => b.id === ui.board) ?? boards()[0];
+  const everyTask = () => s.boards.flatMap((b) => b.columns.flatMap((column) => column.tasks.map((task) => ({ board: b, column, task }))));
+  const found = (id) => everyTask().find((f) => f.task.id === id);
+
+  // —— Messages, menus, and the small question ——
+  let toastTimer = 0;
+  function toast(text, { label = "", action, bad = false } = {}) {
+    const el = $("toast");
+    clearTimeout(toastTimer);
+    el.setAttribute("role", bad ? "alert" : "status");
+    el.innerHTML = `<span class="grow">${esc(text)}</span>${label ? `<button type="button" class="btn btn-text">${esc(label)}</button>` : ""}<button type="button" class="icon-btn" aria-label="Dismiss">${icon("x")}</button>`;
+    el.hidden = false;
+    const close = () => (el.hidden = true);
+    el.lastChild.onclick = close;
+    if (label) el.querySelector(".btn").onclick = () => (close(), action());
+    toastTimer = setTimeout(close, bad || label ? 9000 : 5000);
+  }
+  function showAt(pop, anchor) {
+    pop.showPopover();
+    const a = anchor.getBoundingClientRect(), p = pop.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - p.width - 8))}px`;
+    pop.style.top = `${a.bottom + 4 + p.height > innerHeight ? Math.max(8, a.top - p.height - 4) : a.bottom + 4}px`;
+  }
+  /** items: [label, icon, what it does, bad?] */
+  function menu(anchor, items) {
+    const el = $("menu");
+    el.innerHTML = items.map(([label, name, , bad]) => `<button type="button" role="menuitem"${bad ? " data-bad" : ""}>${icon(name)}<span class="truncate">${esc(label)}</span></button>`).join("");
+    [...el.children].forEach((b, i) => (b.onclick = () => (el.hidePopover(), items[i][2]())));
+    showAt(el, anchor);
+    el.firstChild.focus();
+  }
+  $("menu").addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...$("menu").children];
+    all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+  });
+  /** Ask for a few words beside `anchor`. `then` gets them; answering false keeps the question open. */
+  function ask(anchor, { label, value = "", ok = "Save", placeholder = "" }, then) {
+    const el = $("ask");
+    el.innerHTML = `<label>${esc(label)}<input class="field" autocomplete="off" maxlength="300" value="${esc(value)}" placeholder="${esc(placeholder)}" /></label><div class="actions"><button type="button" class="btn btn-primary">${esc(ok)}</button></div>`;
+    const input = el.querySelector("input");
+    const done = async () => {
+      const text = input.value.trim();
+      if (text && (await then(text)) !== false) el.hidePopover();
+    };
+    el.querySelector(".btn").onclick = done;
+    input.onkeydown = (e) => e.key === "Enter" && !e.isComposing && done();
+    showAt(el, anchor);
+    input.focus();
+    input.select();
+  }
+
+  // —— The views ——
+  $("tabs").innerHTML = VIEWS.map(([id, name, i]) => `<button type="button" class="tab" role="tab" id="tab-${id}" aria-controls="view-${id}" data-view="${id}">${icon(i, 14)}${name}</button>`).join("");
+  $("tabs").addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-view]");
+    if (tab) view(tab.dataset.view);
+  });
+  $("tabs").addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const at = VIEWS.findIndex(([id]) => id === ui.view);
+    view(VIEWS[(at + step + VIEWS.length) % VIEWS.length][0]);
+    $(`tab-${ui.view}`).focus();
+  });
+  function view(name) {
+    ui.view = name;
+    if (panel) shut(false);
+    draw();
+    if (name === "calendar") slots();
+  }
+
+  // Not while a button is down or a card is dragged: a press must end on what it began on. Letting go draws it all.
+  let held = false;
+  let drag = null; // { id, grab: where on it the pointer is }
+  function draw() {
+    if (!s || held || drag) return;
+    for (const [id] of VIEWS) {
+      const on = id === ui.view;
+      $(`tab-${id}`).setAttribute("aria-selected", String(on));
+      $(`tab-${id}`).tabIndex = on ? 0 : -1;
+      $(`view-${id}`).hidden = !on;
+    }
+    $("error").hidden = !s.error;
+    $("error").textContent = s.error;
+    drawNotice();
+    if (!s.ready) return s.error ? undefined : put($("columns"), `<div class="column skeleton"></div>`.repeat(3));
+    ({ board: drawBoard, calendar: drawCalendar, schedule: drawSchedule, notes: drawNotes, map: drawMap })[ui.view]();
+    drawPanel();
+    keep();
+  }
+
+  // What the clock just said: finish it, or be told again in ten minutes.
+  function drawNotice() {
+    const n = s.notice;
+    const show = n && n.at > ui.dismissed && Date.now() - n.at < 12 * 3_600_000;
+    $("notice").hidden = !show;
+    if (!show) return;
+    const task = n.task && found(n.task);
+    put(
+      $("notice"),
+      `${icon("bell")}<span class="grow"><span class="said">${esc(n.text)}</span></span>${task && !task.task.done ? `<button type="button" class="btn btn-text" data-act="noticeDone">Done</button>` : ""}${n.title ? `<button type="button" class="btn btn-text" data-act="snooze">Snooze 10 min</button>` : ""}${n.chat ? `<button type="button" class="btn btn-text" data-act="chat" data-id="${esc(n.chat)}">Read it</button>` : ""}<button type="button" class="icon-btn" data-act="dismiss" aria-label="Dismiss">${icon("x")}</button>`,
+    );
+  }
+
+  // —— Boards ——
+  const fact = (name, words, mark = "") => `<span class="fact"${mark}>${icon(name, 12)}${words}</span>`;
+  function facts(t) {
+    return [
+      t.priority ? fact("flag", t.priority === "high" ? "High" : "Low", t.priority === "high" ? " data-high" : "") : "",
+      t.due ? fact(t.every ? "repeat" : "calendar", `${isLate(t) ? `<span class="sr">Late: </span>` : ""}${esc(sayDue(t.due))}`, isLate(t) ? " data-late" : "") : "",
+      t.place ? fact("pin", `<span class="truncate">${esc(t.place)}</span>`) : "",
+      t.links.length ? fact("link", `${t.links.length}<span class="sr"> links</span>`) : "",
+      t.notes ? fact("text", `<span class="sr">Has notes</span>`) : "",
+    ].join("");
+  }
+  const tick = (t) =>
+    `<button type="button" class="tick" role="checkbox" aria-checked="${t.done}" aria-label="Done: ${esc(t.title)}" data-act="tick" data-id="${esc(t.id)}" data-key="tick-${esc(t.id)}">${icon("check", 11)}</button>`;
+  // Not a button: Firefox can't drag one.
+  const card = (t) =>
+    `<li class="card" draggable="true" data-task="${esc(t.id)}"${t.done ? " data-done" : ""}${panel?.id === t.id || lit === t.id ? " data-open" : ""}>${tick(t)}<div class="card-main" role="button" tabindex="0" data-act="task" data-id="${esc(t.id)}" data-key="task-${esc(t.id)}"><span class="title">${esc(t.title)}</span><span class="facts">${facts(t)}</span></div></li>`;
+
+  function drawBoard() {
+    const b = board();
+    put($("board-pick"), boards().map((x) => `<option value="${esc(x.id)}">${esc(x.title)}</option>`).join(""));
+    $("board-pick").value = b.id;
+    $("draft-go").disabled = !!s.drafting || !!s.draft;
+    drawDraft(b);
+    const none = b.columns.every((c) => !c.tasks.length);
+    put(
+      $("columns"),
+      b.columns
+        .map(
+          (c, i) =>
+            `<section class="column" aria-label="${esc(c.name)}" data-column="${esc(c.name)}"><div class="column-head"><h3 class="truncate">${esc(c.name)}</h3><span class="count grow">${c.tasks.length || ""}</span><button type="button" class="icon-btn" data-act="addTo" data-key="add-${esc(c.name)}" aria-label="Add to ${esc(c.name)}" title="Add to ${esc(c.name)}">${icon("plus")}</button><button type="button" class="icon-btn" data-act="columnMenu" data-key="menu-${esc(c.name)}" aria-label="${esc(c.name)} options" title="Column options">${icon("more")}</button></div>` +
+            `<ul class="cards" data-scroll="${esc(c.name)}">${none && !i ? `<li class="empty">Type a task above, with its time if it has one. Or type a goal and press “Plan it”: I draft the steps and you pick which to keep.</li>` : ""}${c.tasks.map(card).join("")}</ul></section>`,
+        )
+        .join(""),
+    );
+  }
+  function drawDraft(b) {
+    const { draft, drafting } = s;
+    $("draft").hidden = !draft && !drafting;
+    if (draft)
+      put(
+        $("draft"),
+        `<h2>${esc(draft.goal)}</h2><p>${esc(draft.by)} drafted these. Change them, and untick what you don't want.</p><ul>${draft.steps.map((x, i) => `<li><input type="checkbox" checked aria-label="Keep step ${i + 1}" /><input class="field" value="${esc(x)}" maxlength="200" aria-label="Step ${i + 1}" /></li>`).join("")}</ul>` +
+          `<div class="actions"><button type="button" class="btn btn-primary" data-act="keepNew">Make a board</button><button type="button" class="btn" data-act="keepHere">Add to ${esc(b.title)}</button><button type="button" class="btn btn-text" data-act="dropDraft">Discard</button></div>`,
+      );
+    else if (drafting) put($("draft"), `<h2>${esc(drafting)}</h2><p class="writing" role="status">Writing a plan. This runs on your device, so it can take a moment.</p>`);
+  }
+  async function keepDraft(boardId) {
+    const steps = [...$("draft").querySelectorAll("li")].filter((li) => li.firstChild.checked).map((li) => li.lastChild.value.trim()).filter(Boolean);
+    if (!steps.length) return toast("Tick the steps to keep first.");
+    const id = await call("planner.draft.keep", steps, boardId);
+    if (id) (ui.board = id), draw();
+  }
+
+  /** Move a card, at once: the file catches up. A repeating task that is finished goes on to its next time instead. */
+  async function move(id, column, before, boardId) {
+    const f = found(id);
+    if (!f) return;
+    const to = !boardId && f.board.columns.find((c) => c.name === column);
+    if (to && !(f.task.every && !f.task.done && isDone(column))) {
+      f.column.tasks.splice(f.column.tasks.indexOf(f.task), 1);
+      const at = before ? to.tasks.findIndex((t) => t.id === before) : -1;
+      to.tasks.splice(at < 0 ? to.tasks.length : at, 0, f.task);
+      f.task.done = isDone(column);
+      say(`${f.task.title}: ${column}`);
+      draw();
+    }
+    const next = await call("planner.task.move", id, column, before, boardId);
+    if (next) toast(`Done for now. “${f.task.title}” comes round again ${within(next)}.`);
+  }
+  function finish(id) {
+    const { board: b, task } = found(id);
+    const to = b.columns.find((c) => isDone(c.name) !== task.done);
+    move(id, to?.name ?? (task.done ? b.columns[0].name : "Done"));
+  }
+
+  /** Add what the field says. It is emptied at once, for the next one you type, and gets its words back if they can't be added. */
+  async function quick(field, to) {
+    const line = field.value;
+    if (!line.trim()) return void field.focus();
+    field.value = "";
+    const id = await call("planner.quick", line, to);
+    if (!id) field.value ||= line;
+    return id;
+  }
+  async function addTask() {
+    const id = await quick($("task-add"), { board: board().id });
+    if (id) reveal(id);
+  }
+  /** Outline what was just added, and bring it into sight. */
+  function reveal(id) {
+    lit = id;
+    draw();
+    document.querySelector(`[data-key="task-${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const f = found(id);
+    if (f) say(`Added ${f.task.title}${f.task.due ? `, ${sayDue(f.task.due)}` : ""}`);
+  }
+  const entered = (id, fn) => $(id).addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && fn());
+  entered("task-add", addTask);
+  $("task-go").addEventListener("click", addTask);
+  $("draft-go").addEventListener("click", async () => {
+    const goal = $("task-add").value.trim();
+    if (!goal) return toast("Type the goal first, like “launch the new website”. I'll draft its steps.", {}), $("task-add").focus();
+    const no = await call("planner.draft", goal);
+    if (no) toast(no);
+    else if (no === null) $("task-add").value = "";
+  });
+  $("board-pick").addEventListener("change", (e) => {
+    ui.board = e.target.value;
+    if (panel) shut(false);
+    draw();
+  });
+  const newBoard = (anchor) =>
+    ask(anchor, { label: "New board", ok: "Make it", placeholder: "Website redesign" }, async (title) => {
+      const id = await call("planner.board.add", title);
+      if (id) (ui.board = id), draw();
+      return id;
+    });
+  $("board-new").addEventListener("click", (e) => newBoard(e.currentTarget));
+  $("board-menu").addEventListener("click", (e) => {
+    const b = board(), anchor = e.currentTarget, file = `.arcanus/planner/${b.id}.md`;
+    menu(anchor, [
+      ["Rename board", "pencil", () => ask(anchor, { label: "Board name", value: b.title }, (title) => call("planner.board.rename", b.id, title))],
+      ["Add a column", "plus", () => ask(anchor, { label: "New column", ok: "Add", placeholder: "Review" }, (name) => call("planner.column.add", b.id, name))],
+      ["Make a mind map of it", "map", async () => {
+        const id = await call("planner.map.add", b.title, b.columns.map((c) => ({ text: c.name, children: c.tasks.map((t) => ({ text: t.title, children: [] })) })));
+        if (id) (ui.map = id), view("map");
+      }],
+      ["Open its file", "file", () => open("file", file)],
+      ["Show it in the Graph Engine", "graph", () => open("graph", file)],
+      ["Delete board", "trash", () => call("planner.board.remove", b.id), true],
+    ]);
+  });
+
+  // —— Dragging: a card to a column or a place in it, and a day's things to another day or hour ——
+  const unmark = () => document.querySelectorAll("[data-before], [data-end], [data-over]").forEach((x) => ["before", "end", "over"].forEach((k) => delete x.dataset[k]));
+  /** Where a drop would land, at the pointer. */
+  function target(e) {
+    const column = e.target.closest?.(".column");
+    if (column) {
+      const before = [...column.querySelectorAll(".card")].find((c) => c.dataset.task !== drag.id && e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
+      return { mark: before ?? column.querySelector(".cards"), how: before ? "before" : "end", column: column.dataset.column, before: before?.dataset.task };
+    }
+    const day = e.target.closest?.(".day, .week-day, .hours");
+    if (!day) return null;
+    if (!day.classList.contains("hours")) return { mark: day, how: "over", day: day.dataset.day, allDay: day.classList.contains("week-day") };
+    const quarter = Math.max(0, Math.min(95, Math.round((e.clientY - drag.grab - day.getBoundingClientRect().top) / 11)));
+    return { mark: day, how: "over", day: day.dataset.day, time: `${two(Math.floor(quarter / 4))}:${two((quarter % 4) * 15)}` };
+  }
+  addEventListener("dragstart", (e) => {
+    const el = e.target.closest?.("[draggable=true]");
+    if (!el) return;
+    drag = { id: el.dataset.task ?? el.dataset.id, grab: e.clientY - el.getBoundingClientRect().top };
+    e.dataTransfer.setData("text/plain", el.textContent);
+    e.dataTransfer.effectAllowed = "move";
+    requestAnimationFrame(() => (el.dataset.dragging = ""));
+  });
+  addEventListener("dragover", (e) => {
+    const at = drag && target(e);
+    if (!at) return;
+    e.preventDefault();
+    unmark();
+    at.mark.dataset[at.how] = "";
+  });
+  addEventListener("drop", (e) => {
+    const at = drag && target(e);
+    if (!at) return;
+    e.preventDefault();
+    const { id } = drag;
+    drag = null;
+    if (at.column !== undefined) return move(id, at.column, at.before);
+    const was = found(id)?.task.due ?? "";
+    const due = at.time ? `${at.day}T${at.time}` : at.allDay || isDay(was) ? at.day : `${at.day}${was.slice(10)}`;
+    if (due !== was) call("planner.task.set", id, { due });
+  });
+  addEventListener("dragend", (e) => {
+    drag = null;
+    unmark();
+    if (e.target.dataset) delete e.target.dataset.dragging;
+    draw();
+  });
+
+  // —— Calendar ——
+  const weekday = (d) => d.toLocaleDateString([], { weekday: "short" });
+  function range() {
+    const d = dateOf(cal.day);
+    if (ui.mode === "week") return narrow.matches ? { from: d, days: 3 } : { from: weekOf(d), days: 7 };
+    const from = weekOf(new Date(d.getFullYear(), d.getMonth(), 1));
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    return { from, days: Math.ceil((Math.round((last - from) / 86_400_000) + 1) / 7) * 7 };
+  }
+  /** What is on in the days shown: from Arcanus, which works out what repeats. */
+  async function slots() {
+    const { from, days } = range();
+    const key = `${dayOf(from)} ${days}`;
+    const got = await call("planner.agenda", dayOf(from), dayOf(plusDays(from, days)));
+    const now = range();
+    if (!got || key !== `${dayOf(now.from)} ${now.days}`) return; // you went on to other days
+    cal.slots = [...got.slots.map((x) => ({ ...x, type: x.length ? "event" : "task" })), ...got.jobs.map((x) => ({ ...x, type: "job" }))].sort(
+      (a, b) => a.at.slice(0, 10).localeCompare(b.at.slice(0, 10)) || a.at.length - b.at.length || a.at.localeCompare(b.at),
+    );
+    draw();
+  }
+  const on = (day) => cal.slots.filter((x) => x.at.startsWith(day));
+  function slot(x, style = "") {
+    const time = isDay(x.at) ? "" : sayTime(dateOf(x.at));
+    const late = x.type === "task" && !x.done && isLate({ due: x.at });
+    const at = time ? `<span class="time">${time}</span>` : ""; // after the title in a week, where the place says it
+    const what = x.type === "job" ? "I run this" : x.type === "event" ? "Appointment" : "Task";
+    return `<div class="slot" role="button" tabindex="0" data-type="${x.type}" data-act="${x.type === "job" ? "job" : "task"}" data-id="${esc(x.id)}" data-key="slot-${esc(x.id)}-${x.at}"${x.type !== "job" && !x.repeats ? ' draggable="true"' : ""}${x.done ? " data-done" : ""}${late ? " data-late" : ""}${lit === x.id ? " data-lit" : ""} style="${style}" title="${esc(`${x.title}${time ? `, ${time}` : ""}${x.place ? `, ${x.place}` : ""}`)}" aria-label="${esc(`${what}: ${x.title}${time ? `, ${time}` : ""}${late ? ", late" : ""}${x.done ? ", done" : ""}`)}">${x.type === "job" ? icon("clock", 11) : ""}${style ? `<span>${esc(x.title)}</span> ${at}` : `${at}<span class="truncate">${esc(x.title)}</span>`}</div>`;
+  }
+  function drawCalendar() {
+    const { from, days } = range();
+    const d = dateOf(cal.day);
+    const end = plusDays(from, days - 1);
+    $("cal-title").textContent =
+      ui.mode === "month" ? d.toLocaleDateString([], { month: "long", year: "numeric" }) : `${from.toLocaleDateString([], { month: "short", day: "numeric" })} to ${end.toLocaleDateString([], { ...(end.getMonth() === from.getMonth() ? {} : { month: "short" }), day: "numeric" })}`;
+    for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === ui.mode));
+    $("event-add").placeholder = cal.picked ? `${sayDue(cal.picked)}: lunch with Sam${isDay(cal.picked) ? " 12 to 1" : ""}` : "Lunch with Sam friday 12 to 1";
+    const all = Array.from({ length: days }, (_, i) => plusDays(from, i));
+    const fresh = !$("cal").querySelector(".week");
+    put($("cal"), ui.mode === "month" ? month(all, d) : week(all));
+    if (ui.mode === "week" && fresh) $("cal").querySelector(".week").scrollTop = 7 * 44 - 12; // from seven in the morning
+  }
+  const number = (d, picked) =>
+    `<button type="button" class="num" data-act="day" data-day="${dayOf(d)}" data-key="day-${dayOf(d)}"${dayOf(d) === today() ? " data-today" : ""}${picked ? " data-picked" : ""} aria-label="${esc(d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }))}${on(dayOf(d)).length ? `, ${plural(on(dayOf(d)).length, "thing")}` : ""}">${d.getDate()}</button>`;
+  function month(all, shown) {
+    const small = narrow.matches;
+    const room = small ? 0 : Math.max(1, Math.floor((Math.max(92, ($("view-calendar").clientHeight - 90) / (all.length / 7)) - 34) / 22));
+    const cells = all.map((d) => {
+      const day = dayOf(d), list = on(day);
+      const fits = list.length > room ? Math.max(1, room - 1) : room;
+      const inside = small
+        ? `<span class="dots">${list.slice(0, 4).map((x) => `<i data-type="${x.type}"></i>`).join("")}</span>`
+        : list.slice(0, fits).map((x) => slot(x)).join("") + (list.length > fits ? `<button type="button" class="more" data-act="day" data-day="${day}">${list.length - fits} more</button>` : "");
+      return `<div class="day" data-act="pick" data-day="${day}"${d.getMonth() !== shown.getMonth() ? " data-out" : ""}>${number(d, day === cal.picked.slice(0, 10) || (small && day === cal.day))}${inside}</div>`;
+    });
+    const list = small ? `<div class="list" data-scroll="day"><h2>${esc(sayDay(cal.day))}</h2>${dayList(cal.day)}</div>` : "";
+    return `<div class="month" data-scroll="month">${all.slice(0, 7).map((d) => `<span class="weekday">${weekday(d)}</span>`).join("")}${cells.join("")}</div>${list}`;
+  }
+  /** Side by side what overlaps, as on any calendar. */
+  function lanes(list) {
+    const out = list.map((x) => {
+      const start = dateOf(x.at).getHours() * 60 + dateOf(x.at).getMinutes();
+      return { x, start, end: Math.min(1440, start + Math.max(28, x.length ?? 28)), lane: 0, of: 1 };
+    });
+    let group = [], end = 0;
+    const close = () => group.forEach((g) => (g.of = Math.max(...group.map((o) => o.lane)) + 1));
+    for (const o of out) {
+      if (o.start >= end) close(), (group = []), (end = 0);
+      while (group.some((g) => g.lane === o.lane && g.end > o.start)) o.lane++;
+      group.push(o);
+      end = Math.max(end, o.end);
+    }
+    close();
+    return out;
+  }
+  function week(all) {
+    const now = new Date();
+    const head = all.map((d) => `<div class="week-day" data-day="${dayOf(d)}"><span class="weekday">${weekday(d)}</span>${number(d, false)}${on(dayOf(d)).filter((x) => isDay(x.at)).map((x) => slot(x)).join("")}</div>`);
+    const names = Array.from({ length: 23 }, (_, i) => `<span style="top:${(i + 1) * 44}px">${sayTime(new Date(2026, 0, 1, i + 1))}</span>`);
+    const columns = all.map((d) => {
+      const at = lanes(on(dayOf(d)).filter((x) => !isDay(x.at)));
+      const line = dayOf(d) === today() ? `<div class="now-line" style="top:${((now.getHours() * 60 + now.getMinutes()) / 60) * 44}px"></div>` : "";
+      return `<div class="hours" data-act="pick" data-day="${dayOf(d)}">${at.map((o) => slot(o.x, `top:${(o.start / 60) * 44}px;height:${((o.end - o.start) / 60) * 44 - 1}px;left:${(o.lane / o.of) * 100}%;width:calc(${100 / o.of}% - 3px)`)).join("")}${line}</div>`;
+    });
+    return `<div class="week" data-scroll="week" style="--days:${all.length}"><div class="week-grid week-head"><span></span>${head.join("")}</div><div class="week-grid"><div class="hour-names">${names.join("")}</div>${columns.join("")}</div></div>`;
+  }
+  const dayList = (day) =>
+    on(day)
+      .map((x) => {
+        const time = isDay(x.at) ? "" : sayTime(dateOf(x.at));
+        const until = x.length && time ? ` to ${sayTime(new Date(dateOf(x.at).getTime() + x.length * 60_000))}` : "";
+        const t = x.type !== "job" && !x.repeats && found(x.id)?.task;
+        return `<div class="row">${t ? tick(t) : x.type === "job" ? icon("clock") : icon("repeat")}<button type="button" class="row-main" data-act="${x.type === "job" ? "job" : "task"}" data-id="${esc(x.id)}" data-key="row-${esc(x.id)}"><span class="title">${esc(x.title)}</span><span class="sub">${esc([time + until, x.place, x.type === "job" ? "I run this" : ""].filter(Boolean).join(", ") || "All day")}</span></button></div>`;
+      })
+      .join("") || `<p class="lead">Nothing on. Type above to add something to this day.</p>`;
+  function go(day, picked = "") {
+    cal.day = day;
+    cal.picked = picked;
+    draw();
+    slots();
+  }
+  const turn = (way) => {
+    const d = dateOf(cal.day);
+    go(dayOf(ui.mode === "month" ? new Date(d.getFullYear(), d.getMonth() + way, 1) : plusDays(d, way * range().days)));
+  };
+  $("cal-today").addEventListener("click", () => go(today()));
+  $("cal-back").addEventListener("click", () => turn(-1));
+  $("cal-next").addEventListener("click", () => turn(1));
+  for (const b of document.querySelectorAll("[data-mode]"))
+    b.addEventListener("click", () => {
+      ui.mode = b.dataset.mode;
+      go(cal.day);
+    });
+  async function addEvent() {
+    const day = cal.picked || cal.day;
+    if ($("event-add").value.trim()) cal.picked = "";
+    const id = await quick($("event-add"), { event: true, day });
+    if (!id) return;
+    const due = found(id)?.task.due;
+    if (due) cal.day = due.slice(0, 10);
+    reveal(id);
+    slots();
+  }
+  entered("event-add", addEvent);
+  $("event-go").addEventListener("click", addEvent);
+  narrow.addEventListener("change", () => (ui.view === "calendar" ? go(cal.day) : draw()));
+  addEventListener("resize", () => ui.view === "calendar" && draw());
+
+  // —— Schedule: what Arcanus does by itself ——
+  const DOES = { remind: () => "I remind you ", ask: (j) => (j.title === j.what ? "" : `I do “${j.what}” `), script: (j) => `I run the script ${j.what} `, check: () => "I look over your plan " };
+  /** A time in the middle of a sentence: "today at 3 PM". */
+  const within = (at) => `${sayDay(at).replace(/^(?:Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}${isDay(at) ? "" : ` at ${sayTime(dateOf(at))}`}`;
+  function drawSchedule() {
+    const jobs = s.jobs.map((j) => {
+      const running = s.running.includes(j.id);
+      const next = running ? "Running now" : !j.on ? "Off" : j.next ? `Next: ${within(j.next)}` : "Finished";
+      const last = j.last ? `${j.last.ok ? "Ran" : "Failed"} ${within(j.last.at)}${j.last.due ? `, late: it was for ${within(j.last.due)}` : ""}${j.last.said ? `. ${j.last.said}` : ""}` : "";
+      return (
+        `<div class="row"${j.on ? "" : " data-off"}${lit === j.id ? " data-lit" : ""}><button type="button" class="switch" role="switch" aria-checked="${j.on}" aria-label="${esc(j.title)}" data-act="toggle" data-id="${esc(j.id)}" data-key="switch-${esc(j.id)}"></button>` +
+        `<button type="button" class="row-main" data-act="job" data-id="${esc(j.id)}" data-key="job-${esc(j.id)}"><span class="title">${esc(j.title)}</span><span class="sub">${esc(`${capital(`${DOES[j.kind](j)}${s.said[j.rule] ?? j.rule}`)}. ${next}`)}</span>${last ? `<span class="sub said"${j.last.ok ? "" : " data-bad"}>${esc(last)}</span>` : ""}</button>` +
+        (j.chat ? `<button type="button" class="icon-btn" data-act="chat" data-id="${esc(j.chat)}" aria-label="Open the conversation of ${esc(j.title)}" title="Open its conversation">${icon("chat")}</button>` : "") +
+        `<button type="button" class="icon-btn" data-act="run" data-id="${esc(j.id)}" data-key="run-${esc(j.id)}" aria-label="Run ${esc(j.title)} now" title="Run it now"${running ? " disabled" : ""}>${icon("play")}</button></div>`
+      );
+    });
+    const soon = everyTask()
+      .filter(({ task: t }) => t.due && !isDay(t.due) && !t.done)
+      .map(({ task: t }) => ({ t, at: momentOf(new Date(dateOf(t.due).getTime() - (t.remind ?? (t.length ? 10 : 0)) * 60_000)) }))
+      .filter((r) => r.at > momentOf(new Date()))
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .slice(0, 8)
+      .map((r) => `<div class="row">${icon("bell")}<button type="button" class="row-main" data-act="task" data-id="${esc(r.t.id)}" data-key="soon-${esc(r.t.id)}"><span class="title">${esc(r.t.title)}</span><span class="sub">${esc(`I remind you ${within(r.at)}`)}</span></button></div>`);
+    const notify = {
+      default: `<div class="row">${icon("bell")}<span class="grow">Show reminders when you're in another tab or app<span class="sub">Your browser asks you once.</span></span><button type="button" class="btn" data-act="notify">Turn on</button></div>`,
+      denied: `<div class="row">${icon("bell")}<span class="grow">Your browser blocks my notifications<span class="sub">You only see a reminder when my tab is in front. Allow them in the browser's settings for this site.</span></span></div>`,
+    };
+    const empty = `<p class="lead">Nothing scheduled. Press “New job”, or say it in the chat: “every morning at 7 search the web for AI news”.</p>`;
+    put($("jobs"), `<h2>Jobs</h2>${jobs.join("") || empty}<h2>Reminders coming up</h2>${soon.join("") || `<p class="lead">Give a task a time and I remind you of it.</p>`}${notify[s.notify] ?? ""}`);
+  }
+  $("job-new").addEventListener("click", () => show({ kind: "job", id: "" }));
+
+  // —— The panel ——
+  function show(next) {
+    lit = "";
+    panel = next;
+    $("panel").built = "";
+    draw();
+    $("panel").focus({ preventScroll: true });
+  }
+  function shut(redraw = true) {
+    const was = panel;
+    panel = null;
+    if (!redraw) return;
+    draw();
+    if (was?.id) document.querySelector(`.view:not([hidden]) [data-key^="${was.kind === "job" ? "job" : "task"}-${CSS.escape(was.id)}"], .view:not([hidden]) [data-key^="slot-${CSS.escape(was.id)}"]`)?.focus();
+  }
+  const HEAD = (title, before = "") => `<div class="panel-head">${before}<h2 class="truncate">${esc(title)}</h2><button type="button" class="icon-btn" data-act="shut" aria-label="Close" title="Close">${icon("x")}</button></div>`;
+  function drawPanel() {
+    const el = $("panel");
+    if (panel?.kind === "task" && !found(panel.id)) panel = null; // deleted, here or in the chat
+    if (panel?.kind === "job" && panel.id && !s.jobs.some((j) => j.id === panel.id)) panel = null;
+    el.hidden = !panel;
+    if (!panel) return void (el.built = "");
+    if (panel.kind === "day") {
+      el.built = "";
+      return put(el, `${HEAD(sayDay(panel.id))}<div class="panel-body" style="gap:0">${dayList(panel.id)}</div>`);
+    }
+    // Built once for a task, then only its values are brought up to date: what you are typing in stays as it is.
+    const id = `${panel.kind} ${panel.id}`;
+    if (el.built !== id) {
+      el.drawn = "";
+      el.innerHTML = panel.kind === "task" ? taskForm(found(panel.id).task) : jobForm(s.jobs.find((j) => j.id === panel.id));
+      el.built = id;
+      if (panel.kind === "job") readWhen();
+    }
+    if (panel.kind === "task") fillTask(found(panel.id));
+  }
+  $("panel").tabIndex = -1;
+  $("panel").style.outline = "none";
+
+  // A task, saved as you change it.
+  const control = (name) => $("panel").querySelector(`[data-set="${name}"]`);
+  const options = (list) => list.map(([value, words]) => `<option value="${esc(value)}">${esc(words)}</option>`).join("");
+  const LASTS = [["", "No set length"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], [90, "1½ hours"], [120, "2 hours"], [180, "3 hours"], [240, "4 hours"], [1440, "All day"]];
+  const minutes = (n) => (n % 1440 === 0 ? plural(n / 1440, "day") : n % 60 === 0 ? plural(n / 60, "hour") : plural(n, "minute"));
+  function taskForm(t) {
+    return (
+      HEAD(t.length ? "Appointment" : "Task", tick(t)) +
+      `<div class="panel-body"><label>Title<input class="field" data-set="title" maxlength="200" autocomplete="off" /></label>` +
+      `<div class="pair"><label>Board<select class="field" data-set="board"></select></label><label>Column<select class="field" data-set="column"></select></label></div>` +
+      `<div class="pair"><label>Date<input class="field" type="date" data-set="date" /></label><label>Time<input class="field" type="time" data-set="time" /></label>` +
+      `<label>Lasts<select class="field" data-set="length"></select></label><label>Remind me<select class="field" data-set="remind"></select></label></div>` +
+      `<label>Repeats<select class="field" data-set="every"></select></label>` +
+      `<label>Priority<select class="field" data-set="priority">${options([["", "Normal"], ["high", "High"], ["low", "Low"]])}</select></label>` +
+      `<label>Place<span style="display:flex;gap:4px;align-items:center"><input class="field" data-set="place" list="places" maxlength="120" autocomplete="off" /><button type="button" class="icon-btn" data-act="place" aria-label="Show it on the map" title="Show it on the map">${icon("pin")}</button></span><datalist id="places"></datalist></label>` +
+      `<div class="label">Links<div class="chips" id="links"></div></div>` +
+      `<label>Notes<textarea class="field" rows="4" data-set="notes" maxlength="5000"></textarea></label></div>` +
+      `<div class="panel-foot"><button type="button" class="btn" data-act="askTask">Ask me about it</button><button type="button" class="icon-btn" data-act="searchTask" aria-label="Search the web for it" title="Search the web for it">${icon("search")}</button>${t.chat ? `<button type="button" class="icon-btn" data-act="chat" data-id="${esc(t.chat)}" aria-label="Open the conversation it came from" title="Open the conversation it came from">${icon("chat")}</button>` : ""}<span class="grow"></span><button type="button" class="icon-btn" data-bad data-act="removeTask" aria-label="Delete" title="Delete">${icon("trash")}</button></div>`
+    );
+  }
+  /** The usual ways to come round again from `due`, each as the rule Arcanus keeps (cron). */
+  function ways(due) {
+    const d = dateOf(due), at = isDay(due) ? "0 9" : `${d.getMinutes()} ${d.getHours()}`;
+    return [
+      [`${at} * * *`, "Every day"],
+      [`${at} * * 1-5`, "Every weekday"],
+      [`${at} * * ${d.getDay()}`, `Every ${d.toLocaleDateString([], { weekday: "long" })}`],
+      [`${at} ${d.getDate()} * *`, `Every month on day ${d.getDate()}`],
+      [`${at} ${d.getDate()} ${d.getMonth() + 1} *`, `Every year on ${d.toLocaleDateString([], { month: "long", day: "numeric" })}`],
+    ];
+  }
+  const label = (link) => (link.match(/^\[\[(?:.*\/)?([^/\]|]+)/)?.[1] ?? link.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""));
+  const chip = (link, i) =>
+    `<span class="chip"><button type="button" class="fact truncate" data-act="link" data-link="${esc(link)}" title="${esc(link)}">${icon(/^https?:/i.test(link) ? "globe" : "file", 13)}<span class="truncate">${esc(label(link))}</span></button>${i === undefined ? "" : `<button type="button" class="icon-btn" data-act="unlink" data-at="${i}" aria-label="Remove the link to ${esc(label(link))}">${icon("x", 13)}</button>`}</span>`;
+  function fillTask({ board: b, column, task: t }) {
+    const known = (list, value, words) => (value === undefined || list.some(([v]) => String(v) === String(value)) ? list : [...list, [value, words]]);
+    const normal = t.length ? "10 minutes before" : "At its time";
+    const remind = t.remind === 0 && !t.length ? undefined : t.remind; // at its time already
+    const list = {
+      board: s.boards.map((x) => [x.id, x.title]),
+      column: b.columns.map((c) => [c.name, c.name]),
+      length: known(LASTS, t.length, t.length && minutes(t.length)),
+      remind: known([["", normal], ...(t.length ? [[0, "When it starts"]] : [[10, "10 minutes before"]]), [30, "30 minutes before"], [60, "1 hour before"], [1440, "1 day before"]], remind, remind && `${minutes(remind)} before`),
+      every: [["", "Never"], ...known(ways(t.due ?? today()), t.every, capital(s.said[t.every] ?? "")), ["other", "Another way…"]],
+    };
+    for (const [name, all] of Object.entries(list)) put(control(name), options(all));
+    const values = { title: t.title, board: b.id, column: column.name, date: t.due?.slice(0, 10), time: t.due?.slice(11), length: t.length, remind, every: t.every, priority: t.priority, place: t.place, notes: t.notes };
+    for (const [name, value] of Object.entries(values)) {
+      const el = control(name);
+      if (el !== document.activeElement || el.tagName === "SELECT") el.value = value ?? "";
+    }
+    for (const name of ["time", "length"]) control(name).parentElement.hidden = !t.due;
+    control("remind").parentElement.hidden = !t.due || isDay(t.due);
+    $("panel").querySelector(".tick").setAttribute("aria-checked", String(t.done));
+    $("panel").querySelector('[data-act="place"]').disabled = !t.place;
+    put($("links"), `${t.links.map(chip).join("")}<button type="button" class="chip" data-act="addLink" data-key="addLink">${icon("plus", 13)}Add</button>`);
+  }
+  $("panel").addEventListener("change", (e) => {
+    const name = e.target.dataset.set;
+    if (!name || panel?.kind !== "task") return;
+    const { task: t, board: b } = found(panel.id);
+    const value = e.target.value;
+    const set = (change) => call("planner.task.set", t.id, change);
+    if (name === "column") return move(t.id, value);
+    if (name === "board") {
+      const to = s.boards.find((x) => x.id === value);
+      return move(t.id, (to.columns.find((c) => isDone(c.name) === t.done) ?? to.columns[0]).name, undefined, value);
+    }
+    if (name === "title") return value.trim() ? set({ title: value }) : void (e.target.value = t.title);
+    if (name === "date" || name === "time") {
+      const date = control("date").value, time = control("time").value;
+      if (date && date < "1970") return; // a year half typed
+      if (!date) return name === "date" ? set({ due: null, every: null, length: null, remind: null }) : undefined;
+      const due = time ? `${date}T${time}` : date;
+      // It keeps coming round the same way, from the new time.
+      const way = t.every ? ways(t.due).findIndex(([rule]) => rule === t.every) : -1;
+      return set({ due, ...(way >= 0 ? { every: ways(due)[way][0] } : {}) });
+    }
+    if (name === "every" && value === "other") {
+      e.target.value = t.every ?? "";
+      return ask(e.target, { label: "How often?", placeholder: "every 2 weeks on friday at 3pm" }, async (words) => {
+        const read = await call("planner.when", words);
+        if (read && read.next.length > 1) return call("planner.task.set", t.id, { every: read.rule, due: momentOf(new Date(read.next[0])) });
+        if (read !== false) toast("Say how often it comes round, like “every 2 weeks on friday at 3pm”.");
+        return false;
+      });
+    }
+    if (name === "length" || name === "remind") return set({ [name]: value === "" ? null : Number(value) });
+    set({ [name]: name === "notes" ? value : value || null });
+  });
+  // Places as you type them, from the ones Arcanus keeps on this device.
+  $("panel").addEventListener("input", async (e) => {
+    if (panel?.kind === "job") return readWhen(e.target);
+    if (e.target.dataset.set !== "place" || e.target.value.length < 2) return;
+    const all = await arcanus.call("map.suggest", e.target.value).catch(() => []);
+    if ($("places")) put($("places"), (all ?? []).slice(0, 6).map((p) => `<option value="${esc(p.name)}">${esc(p.detail)}</option>`).join(""));
+  });
+  /** Pick what a task or a note points at: what is open elsewhere in Arcanus, or an address. `then` gets the link. */
+  async function pickLink(anchor, then) {
+    const here = await call("planner.here");
+    if (!here) return;
+    menu(anchor, [
+      ...(here.page ? [[`The page “${here.page.title || here.page.value}”`, "globe", () => then(here.page.value)]] : []),
+      ...(here.file ? [[`The file ${here.file.title}`, "file", () => then(here.file.value)]] : []),
+      ["A web address or a file…", "link", () => ask(anchor, { label: "Link to", ok: "Add", placeholder: "https://… or tasks" }, (x) => then(/^https?:\/\/|^\[\[/i.test(x) ? x : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(x) && !/\.(md|txt|html?|js|ts|json)$/i.test(x) ? `https://${x}` : `[[${x.replace(/^\.arcanus\//, "").replace(/\.md$/i, "")}]]`))],
+    ]);
+  }
+
+  // A job: something to do and when, said in words and read back.
+  let script = null; // the scripts there are, asked for once
+  function jobForm(j) {
+    if (j?.kind === "check")
+      return `${HEAD("Heartbeat")}<div class="panel-body"><p class="hint">I look over your plan and speak up only about something new: what is overdue, and what starts soon.</p><label>How often<input class="field" data-job="when" value="${esc(s.said[j.rule] ?? j.rule)}" autocomplete="off" /></label><p class="hint" id="read" role="status"></p></div><div class="panel-foot"><button type="button" class="btn btn-primary" data-act="saveJob">Save</button><span class="grow"></span><button type="button" class="icon-btn" data-bad data-act="removeJob" aria-label="Delete" title="Delete">${icon("trash")}</button></div>`;
+    const kinds = [["remind", "Remind me"], ["ask", "Ask Arcanus"], ["script", "Run a script"]];
+    return (
+      HEAD(j ? "Job" : "New job") +
+      `<div class="panel-body"><label>What it does<select class="field" data-job="kind">${kinds.map(([v, w]) => `<option value="${v}"${v === j?.kind ? " selected" : ""}>${w}</option>`).join("")}</select></label>` +
+      `<label><span id="what-label"></span><textarea class="field" rows="3" data-job="what" maxlength="2000">${esc(j?.what)}</textarea><select class="field" data-job="script" hidden></select></label>` +
+      `<label>When<input class="field" data-job="when" value="${esc(j ? (s.said[j.rule] ?? j.rule) : "")}" placeholder="every weekday at 9" autocomplete="off" /></label><p class="hint" id="read" role="status"></p>` +
+      `<label>Name<input class="field" data-job="title" value="${esc(j?.title)}" maxlength="80" placeholder="Optional" autocomplete="off" /></label></div>` +
+      `<div class="panel-foot"><button type="button" class="btn btn-primary" data-act="saveJob">${j ? "Save" : "Add job"}</button><span class="grow"></span>${j ? `<button type="button" class="icon-btn" data-bad data-act="removeJob" aria-label="Delete" title="Delete">${icon("trash")}</button>` : ""}</div>`
+    );
+  }
+  const part = (name) => $("panel").querySelector(`[data-job="${name}"]`);
+  let reads = 0;
+  /** Show what the words mean, and which field the kind of job needs. */
+  async function readWhen(changed) {
+    const kind = part("kind")?.value;
+    if (kind && changed !== part("when")) {
+      $("what-label").textContent = { remind: "What to remind you of", ask: "What to ask, as you would in the chat", script: "Which script" }[kind];
+      part("what").hidden = kind === "script";
+      part("script").hidden = kind !== "script";
+      if (kind === "script") {
+        script ??= (await call("planner.scripts")) || [];
+        if (!part("script")) return;
+        const was = s.jobs.find((j) => j.id === panel.id)?.what;
+        put(part("script"), script.length ? script.map((x) => `<option value="${esc(x.name)}"${x.name === was ? " selected" : ""}>${esc(x.name)}</option>`).join("") : `<option value="">You have no scripts yet</option>`);
+      }
+    }
+    const words = part("when").value.trim(), mine = ++reads;
+    const read = words ? await arcanus.call("planner.when", words).catch(() => null) : null;
+    if (mine !== reads || !$("read")) return;
+    const next = (read?.next ?? []).map((x) => within(momentOf(new Date(x))));
+    $("read").toggleAttribute("data-bad", !!words && !next.length);
+    $("read").textContent = !words ? "Say it as you would in the chat, or as cron: 0 9 * * 1-5" : !read ? "I can't read that time. Try “every weekday at 9” or “friday at 3pm”." : !next.length ? "That time has passed." : `${capital(read.said)}. ${next.length > 1 ? `Next: ${next.join(", then ")}.` : ""}`;
+    return read;
+  }
+  async function saveJob() {
+    const was = s.jobs.find((j) => j.id === panel.id);
+    const kind = part("kind")?.value ?? "check";
+    const what = kind === "script" ? part("script").value : (part("what")?.value.trim() ?? "");
+    if (kind !== "check" && !what) return part(kind === "script" ? "script" : "what").focus();
+    const words = part("when").value.trim();
+    const same = was && words === (s.said[was.rule] ?? was.rule); // untouched: the rule stays exactly as it is
+    const read = same ? null : await readWhen(part("when"));
+    if (!same && !read?.next.length) return part("when").focus();
+    const title = part("title")?.value.trim();
+    const data = { kind, what, ...(title ? { title } : was && kind !== "check" ? { title: what.slice(0, 80) } : {}), ...(same ? {} : { rule: read.rule }) };
+    const id = was ? await call("planner.job.set", was.id, data) : await call("planner.job.add", data);
+    if (id === false) return;
+    if (!was) lit = id;
+    shut();
+  }
+
+  // —— Notes: Arcanus's memory, one file each ——
+  const note = { id: "", tail: "", text: "", timer: 0, saving: Promise.resolve() }; // id "new": not saved yet. `tail`: the links Arcanus keeps under it
+  const TAIL = /\n*<!-- Related: [\s\S]*?-->\s*$/;
+  /** The day a note was kept, from its file's name (which has it in UTC). */
+  const written = (id) => {
+    const at = new Date(id.replace(/^(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)-(\d\d).*$/, "$1T$2:$3:$4Z"));
+    return isNaN(at) ? id : sayDay(dayOf(at));
+  };
+  const first = (text) => text.replace(/^[#>\s*-]+/, "").split("\n")[0];
+  function drawNotes() {
+    const want = $("note-find").value.trim().toLowerCase();
+    const list = s.notes.filter((n) => n.text.toLowerCase().includes(want));
+    put(
+      $("note-list"),
+      list
+        .map((n) => {
+          const rest = n.text.split("\n").slice(1).join(" ").trim() || written(n.id);
+          return `<button type="button" class="note-item" data-act="note" data-id="${esc(n.id)}" data-key="note-${esc(n.id)}"${n.id === note.id ? ' aria-current="true"' : ""}><span class="truncate">${esc(first(n.text))}</span><span class="sub truncate">${esc(rest)}</span></button>`;
+        })
+        .join("") || `<p class="empty" style="padding-top:12px">${want ? "No note says that." : "No notes yet. Write one, or say “remember that…” in the chat."}</p>`,
+    );
+    $("notes").toggleAttribute("data-open", !!note.id);
+    const gone = note.id && note.id !== "new" && !note.fresh && !s.notes.some((n) => n.id === note.id);
+    if (gone) note.id = "";
+    put(
+      $("note-edit"),
+      note.id
+        ? `<textarea id="note-text" aria-label="Note" placeholder="Write anything. I recall it when we talk about it. [[Link]] to another note by its name." data-key="note-text"></textarea><div class="note-foot"><button type="button" class="icon-btn note-back" data-act="noteBack" aria-label="All notes" title="All notes">${icon("back")}</button><span class="chips grow" id="note-links"></span><button type="button" class="icon-btn" data-act="noteLink" aria-label="Link something" title="Link something">${icon("link")}</button><button type="button" class="icon-btn" data-act="noteAsk" aria-label="Ask me about it" title="Ask me about it">${icon("chat")}</button><button type="button" class="icon-btn" data-act="noteGraph" aria-label="Show it in the Graph Engine" title="Show it in the Graph Engine">${icon("graph")}</button><button type="button" class="icon-btn" data-bad data-act="noteRemove" aria-label="Delete" title="Delete">${icon("trash")}</button></div>`
+        : `<div class="blank"><h2>What should I remember?</h2><p>A note is my memory: I recall it when we talk about it, and the Graph Engine links it to the rest.</p><button type="button" class="btn btn-primary" data-act="noteNew">Write a note</button></div>`,
+    );
+    noteLinks();
+  }
+  function noteLinks() {
+    if (!note.id) return;
+    const links = [...`${note.text}\n${note.tail}`.matchAll(/\[\[[^\]\n]+\]\]/g)].map((m) => m[0]);
+    put($("note-links"), [...new Set(links)].map((x) => chip(x)).join(""));
+  }
+  async function openNote(id) {
+    keepNote();
+    const text = id === "new" ? "" : await call("planner.note.read", id);
+    if (text === false) return;
+    const tail = (text ?? "").match(TAIL)?.[0] ?? "";
+    Object.assign(note, { id, tail, text: (text ?? "").slice(0, (text ?? "").length - tail.length).trimEnd(), fresh: false });
+    drawNotes(); // its page is there to fill, whichever view is shown by now
+    $("note-text").value = note.text;
+    noteLinks();
+    if (id === "new") $("note-text").focus();
+  }
+  /** Save what you wrote, one save after another, so an older one can't land last. */
+  function keepNote() {
+    clearTimeout(note.timer);
+    if (!note.timer || !note.id) return;
+    note.timer = 0;
+    const { id, tail, text } = note;
+    if (!text.trim()) return; // an emptied note is kept as it was: deleting is its own button
+    note.saving = note.saving.then(async () => {
+      const at = id === "new" ? (note.made ?? null) : id;
+      const saved = await call("planner.note.save", at, text + tail);
+      if (saved && id === "new") {
+        note.made = saved;
+        if (note.id === "new") Object.assign(note, { id: saved, fresh: true }), draw();
+      }
+    });
+  }
+  $("note-edit").addEventListener("input", (e) => {
+    note.text = e.target.value;
+    clearTimeout(note.timer);
+    note.timer = setTimeout(keepNote, 700);
+    noteLinks();
+  });
+  $("note-edit").addEventListener("focusout", (e) => e.target.id === "note-text" && keepNote());
+  $("note-find").addEventListener("input", () => draw());
+  const newNote = () => {
+    keepNote();
+    note.saving.then(() => {
+      note.made = null;
+      openNote("new");
+    });
+  };
+  $("note-new").addEventListener("click", newNote);
+
+  // —— Mind map ——
+  const mind = { id: "", title: "", branches: [], at: "", editing: null, past: [], saving: 0, zoom: 1 }; // at: the branch chosen, as "0.2.1"; "" is the middle
+  const pen = document.createElement("canvas").getContext("2d");
+  const parts = (at) => (at ? at.split(".").map(Number) : []);
+  const branch = (at) => parts(at).reduce((b, i) => b.children[i], { text: mind.title, children: mind.branches });
+  const above = (at) => at.split(".").slice(0, -1).join(".");
+  const under = (at, i) => (at ? `${at}.${i}` : String(i));
+  const drawing = () => JSON.stringify([mind.title, mind.branches]);
+  function placed() {
+    const nodes = [];
+    let y = 0;
+    const walk = (b, at, level, x) => {
+      const style = getComputedStyle($("map"));
+      pen.font = `${level === 1 ? 600 : 400} 14px ${style.getPropertyValue("--font-ui") || style.fontFamily}`;
+      const node = { b, at, level, x, w: Math.round(Math.max(72, Math.min(320, pen.measureText(mind.editing?.at === at ? `${b.text}        ` : b.text).width + 30))) };
+      nodes.push(node);
+      node.kids = b.children.map((c, i) => walk(c, under(at, i), level + 1, x + node.w + 48));
+      node.y = node.kids.length ? (node.kids[0].y + node.kids.at(-1).y) / 2 : (y += 42) - 42;
+      return node;
+    };
+    walk({ text: mind.title, children: mind.branches }, "", 1, 0);
+    return nodes;
+  }
+  function drawMap() {
+    put($("map-pick"), s.maps.map((m) => `<option value="${esc(m.id)}">${esc(m.title)}</option>`).join(""));
+    const m = s.maps.find((x) => x.id === ui.map) ?? s.maps[0];
+    for (const id of ["map-pick", "map-menu", "map-tools"]) $(id).hidden = !m;
+    if (!m) {
+      mind.id = "";
+      return put($("map"), `<div class="blank" style="height:100%"><h2>Think it out as a map</h2><p>Start from one idea and branch out. A branch can become a board of tasks, and a board can become a map.</p><button type="button" class="btn btn-primary" data-act="mapNew">New mind map</button></div>`);
+    }
+    $("map-pick").value = m.id;
+    if (mind.id !== m.id) Object.assign(mind, { id: m.id, at: "", editing: null, past: [], zoom: 1 });
+    if (!mind.editing && !mind.saving) Object.assign(mind, { title: m.title, branches: structuredClone(m.branches) });
+    while (mind.at && !branch(above(mind.at))?.children[parts(mind.at).at(-1)]) mind.at = above(mind.at);
+    const nodes = placed();
+    const [w, h] = [Math.max(...nodes.map((n) => n.x + n.w)), Math.max(...nodes.map((n) => n.y)) + 32];
+    const lines = nodes.flatMap((n) => n.kids.map((k) => `<path d="M${n.x + n.w} ${n.y + 16}C${n.x + n.w + 24} ${n.y + 16} ${k.x - 24} ${k.y + 16} ${k.x} ${k.y + 16}"/>`));
+    const boxes = nodes.map((n) => {
+      const here = n.at === mind.at, edit = mind.editing?.at === n.at;
+      return `<div class="node" role="treeitem" aria-level="${n.level}" aria-selected="${here}" tabindex="${here ? 0 : -1}" data-at="${n.at}" data-key="node-${n.at}" style="left:${n.x}px;top:${n.y}px;width:${n.w}px" title="${esc(n.b.text)}">${edit ? `<input value="${esc(n.b.text)}" maxlength="200" aria-label="Its words" />` : `<span class="truncate">${esc(n.b.text)}</span>`}</div>`;
+    });
+    put($("map"), `<div class="map-canvas" role="tree" aria-label="${esc(mind.title)}" style="width:${w}px;height:${h}px;zoom:${mind.zoom}"><svg aria-hidden="true" width="${w}" height="${h}">${lines.join("")}</svg>${boxes.join("")}</div>`);
+    const input = $("map").querySelector("input");
+    if (input && document.activeElement !== input) input.focus(), input.select();
+    const tool = (name) => $("map-tools").querySelector(`[data-do="${name}"]`);
+    for (const name of ["sibling", "remove"]) tool(name).disabled = !mind.at;
+    tool("tasks").disabled = !branch(mind.at).children.length;
+    tool("undo").disabled = !mind.past.length;
+  }
+  function choose(at) {
+    mind.at = at;
+    draw();
+    const el = $("map").querySelector(`[data-at="${at}"]`);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  /** Keep the map as it is drawn now, with `at` chosen. Until that is done, nothing older is drawn over it. */
+  async function saveMap(at) {
+    mind.saving++;
+    choose(at);
+    await call("planner.map.save", mind.id, mind.title, mind.branches);
+    mind.saving--;
+  }
+  function addNode(to) {
+    const { children } = branch(to);
+    const was = drawing();
+    children.push({ text: "", children: [] });
+    startEdit(under(to, children.length - 1), was);
+  }
+  function startEdit(at, was = "") {
+    mind.at = at;
+    mind.editing = { at, was };
+    draw();
+    $("map").querySelector("input")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  /** Take what was typed. A new branch left empty goes away again. */
+  function endEdit(text, cancel = false) {
+    const { at, was } = mind.editing;
+    mind.editing = null;
+    const b = branch(at), words = cancel ? b.text : text.trim() || b.text;
+    if (!words) {
+      branch(above(at)).children.pop();
+      return choose(above(at));
+    }
+    if (words === b.text) return choose(at);
+    mind.past.push(was || drawing());
+    if (at) b.text = words;
+    else mind.title = words;
+    saveMap(at);
+  }
+  const TOOLS = {
+    child: () => addNode(mind.at),
+    sibling: () => addNode(mind.at && above(mind.at)),
+    edit: () => startEdit(mind.at),
+    remove: () => {
+      if (!mind.at) return;
+      mind.past.push(drawing());
+      branch(above(mind.at)).children.splice(parts(mind.at).at(-1), 1);
+      saveMap(above(mind.at));
+    },
+    undo: () => {
+      const was = mind.past.pop();
+      if (!was) return;
+      [mind.title, mind.branches] = JSON.parse(was);
+      saveMap("");
+    },
+    tasks: async () => {
+      const b = branch(mind.at);
+      const id = await call("planner.board.add", b.text, b.children.map((c) => c.text));
+      if (id) (ui.board = id), view("board"), toast(`Made the ${b.text} board, with ${plural(b.children.length, "task")}.`);
+    },
+    in: () => zoom(1.2),
+    out: () => zoom(1 / 1.2),
+    fit: () => {
+      const { offsetWidth: w, offsetHeight: h } = $("map").querySelector(".map-canvas");
+      mind.zoom = Math.max(0.3, Math.min(1, ($("map").clientWidth - 64) / w, ($("map").clientHeight - 64) / h));
+      draw();
+      $("map").scrollTo(0, 0);
+    },
+  };
+  const zoom = (by) => {
+    mind.zoom = Math.max(0.3, Math.min(2.5, mind.zoom * by));
+    draw();
+  };
+  $("map-tools").addEventListener("click", (e) => {
+    const tool = e.target.closest("[data-do]");
+    if (tool) TOOLS[tool.dataset.do]();
+  });
+  $("map").addEventListener("click", (e) => {
+    const node = e.target.closest(".node");
+    if (node && !e.target.closest("input")) choose(node.dataset.at);
+  });
+  $("map").addEventListener("dblclick", (e) => e.target.closest(".node") && !mind.editing && TOOLS.edit());
+  $("map").addEventListener("focusout", (e) => e.target.tagName === "INPUT" && mind.editing && e.target.isConnected && endEdit(e.target.value));
+  $("map").addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") {
+      if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape" && e.key !== "Tab")) return;
+      e.preventDefault();
+      endEdit(e.target.value, e.key === "Escape");
+      if (e.key === "Tab" && !e.shiftKey) TOOLS.child();
+      return;
+    }
+    if (!e.target.closest(".node")) return;
+    const at = mind.at, i = parts(at).at(-1), kids = branch(at).children.length;
+    const to = { ArrowRight: kids ? under(at, 0) : null, ArrowLeft: at ? above(at) : null, ArrowUp: at && i > 0 ? under(above(at), i - 1) : null, ArrowDown: at && i < branch(above(at)).children.length - 1 ? under(above(at), i + 1) : null }[e.key];
+    if (typeof to === "string") return e.preventDefault(), choose(to);
+    // Shift+Tab still leaves the map, as it leaves anything else.
+    const does = e.key === "z" && (e.ctrlKey || e.metaKey) ? "undo" : e.ctrlKey || e.metaKey || e.altKey ? null : { Tab: e.shiftKey ? null : "child", Enter: at ? "sibling" : "child", F2: "edit", Delete: "remove", Backspace: "remove" }[e.key];
+    if (does) e.preventDefault(), TOOLS[does]();
+  });
+  $("map-pick").addEventListener("change", (e) => {
+    ui.map = e.target.value;
+    draw();
+  });
+  const newMap = (anchor) =>
+    ask(anchor, { label: "New mind map", ok: "Start", placeholder: "The idea in the middle" }, async (title) => {
+      const id = await call("planner.map.add", title);
+      if (id) (ui.map = id), draw(), setTimeout(() => choose(""));
+      return id;
+    });
+  $("map-new").addEventListener("click", (e) => newMap(e.currentTarget));
+  $("map-menu").addEventListener("click", (e) =>
+    menu(e.currentTarget, [
+      ["Open its file", "file", () => open("file", `.arcanus/planner/maps/${mind.id}.md`)],
+      ["Show it in the Graph Engine", "graph", () => open("graph", `.arcanus/planner/maps/${mind.id}.md`)],
+      ["Delete mind map", "trash", () => call("planner.map.remove", mind.id), true],
+    ]),
+  );
+
+  // —— Every other press ——
+  const task = () => found(panel.id).task;
+  const ACTS = {
+    task: (el) => show({ kind: "task", id: el.dataset.id }),
+    tick: (el) => finish(el.dataset.id),
+    job: (el) => show({ kind: "job", id: el.dataset.id }),
+    shut: () => shut(),
+    addTo: (el) => {
+      const { column } = el.closest(".column").dataset;
+      ask(el, { label: `New task in ${column}`, ok: "Add", placeholder: "Call Ana friday 3pm" }, async (line) => {
+        const id = await call("planner.quick", line, { board: board().id, column });
+        if (id) reveal(id);
+        return id;
+      });
+    },
+    columnMenu: (el) => {
+      const { column } = el.closest(".column").dataset, b = board();
+      menu(el, [
+        ["Rename column", "pencil", () => ask(el, { label: "Column name", value: column }, (name) => call("planner.column.rename", b.id, column, name))],
+        ["Delete column", "trash", () => call("planner.column.remove", b.id, column), true],
+      ]);
+    },
+    keepNew: () => keepDraft(),
+    keepHere: () => keepDraft(board().id),
+    dropDraft: () => call("planner.draft.drop"),
+    noticeDone: () => (finish(s.notice.task), ACTS.dismiss()),
+    snooze: async () => {
+      const at = momentOf(new Date(Date.now() + 600_000));
+      if (await call("planner.job.add", { kind: "remind", title: s.notice.title, what: s.notice.title, rule: at })) ACTS.dismiss();
+    },
+    dismiss: () => {
+      ui.dismissed = s.notice.at;
+      draw();
+    },
+    // A press on a day, or on an hour of it, is where the next appointment goes.
+    pick: (el, e) => {
+      const hour = el.classList.contains("hours") ? Math.floor((e.clientY - el.getBoundingClientRect().top) / 22) / 2 : null;
+      go(narrow.matches || ui.mode === "month" ? el.dataset.day : cal.day, el.dataset.day + (hour === null ? "" : `T${two(Math.floor(hour))}:${hour % 1 ? "30" : "00"}`));
+      if (!narrow.matches) $("event-add").focus();
+    },
+    day: (el) => {
+      if (narrow.matches) return go(el.dataset.day, el.dataset.day);
+      cal.picked = el.dataset.day;
+      show({ kind: "day", id: el.dataset.day });
+    },
+    toggle: (el) => {
+      const j = s.jobs.find((x) => x.id === el.dataset.id);
+      j.on = !j.on;
+      draw();
+      call("planner.job.set", j.id, { on: j.on });
+    },
+    run: (el) => call("planner.job.run", el.dataset.id),
+    chat: (el) => open("chat", el.dataset.id),
+    notify: () => call("planner.notify"),
+    saveJob: () => saveJob(),
+    removeJob: () => call("planner.job.remove", panel.id),
+    removeTask: () => call("planner.task.remove", panel.id),
+    place: () => open("place", task().place),
+    askTask: () => open("ask", `Help me with this task: ${task().title}`),
+    searchTask: () => open("search", task().title),
+    link: ({ dataset: { link } }) => open(/^https?:/i.test(link) ? "web" : "file", link),
+    unlink: (el) => call("planner.task.set", panel.id, { links: task().links.filter((_, i) => i !== Number(el.dataset.at)) }),
+    addLink: (el) => pickLink(el, (link) => call("planner.task.set", panel.id, { links: [...task().links, link] })),
+    note: (el) => openNote(el.dataset.id),
+    noteNew: () => newNote(),
+    noteBack: () => {
+      keepNote();
+      note.id = "";
+      draw();
+    },
+    noteLink: (el) =>
+      pickLink(el, (link) => {
+        const field = $("note-text");
+        field.setRangeText(`${/\S$/.test(field.value.slice(0, field.selectionStart)) ? " " : ""}${link}`, field.selectionStart, field.selectionEnd, "end");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.focus();
+      }),
+    noteAsk: () => note.text.trim() && open("ask", `What do you make of this note of mine: ${note.text.trim().slice(0, 300)}`),
+    noteGraph: () => note.id !== "new" && open("graph", `.arcanus/memory/${note.id}`),
+    noteRemove: async () => {
+      clearTimeout(note.timer);
+      note.timer = 0;
+      const { id } = note;
+      note.id = "";
+      if (id !== "new") await call("planner.note.remove", id);
+      draw();
+    },
+    mapNew: (el) => newMap(el),
+  };
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]");
+    if (el) ACTS[el.dataset.act](el, e);
+  });
+  document.addEventListener("keydown", (e) => {
+    const el = e.target;
+    if (e.key === "Escape" && panel && !document.querySelector("[popover]:popover-open")) return shut();
+    if (el.getAttribute?.("role") !== "button") return;
+    if (e.key === "Enter" || e.key === " ") return e.preventDefault(), el.click();
+    // Alt and an arrow move a card, for who doesn't drag.
+    const f = e.altKey && el.closest(".card") && found(el.dataset.id);
+    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!f || !way) return;
+    e.preventDefault();
+    const at = f.column.tasks.indexOf(f.task), to = f.board.columns[f.board.columns.indexOf(f.column) + way[0]];
+    if (way[0] ? !to : !f.column.tasks[at + way[1]]) return;
+    move(f.task.id, to.name, way[0] ? undefined : f.column.tasks[at + (way[1] < 0 ? -1 : 2)]?.id);
+  });
+
+  // —— What Arcanus sends ——
+  let undone = Date.now();
+  const release = () => held && ((held = false), setTimeout(draw));
+  addEventListener("pointerdown", () => ((held = true), (lit = "")), true);
+  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, release, true);
+  // A list that was open, or the whole page left: neither says the button is up again. A field left by the press itself isn't that.
+  addEventListener("change", (e) => e.target.tagName === "SELECT" && release(), true);
+  addEventListener("blur", (e) => e.target === window && release());
+  addEventListener("pointermove", (e) => !e.buttons && release());
+
+  const kepts = arcanus.call("store.get", "ui").then((saved) => Object.assign(ui, saved), () => {}); // nothing kept yet
+  arcanus.on("plan", (plan) =>
+    kepts.then(() => {
+      sent = plan;
+      s = structuredClone(plan);
+      // The chat asked for a view, and what to show on it. Each ask is followed once.
+      if (plan.show.n && plan.show.n !== ui.shown) {
+        const { view: name, id, day, n } = plan.show;
+        Object.assign(ui, { shown: n, view: name, ...(name === "board" && id ? { board: id } : {}), ...(name === "map" && id ? { map: id } : {}) });
+        panel = null;
+        if (name === "calendar") Object.assign(cal, { day: day || today(), picked: "" });
+        if (name === "notes" && id && plan.ready) openNote(id);
+        lit = id;
+      }
+      if (plan.undo && plan.undo.at > undone) {
+        undone = plan.undo.at;
+        toast(plan.undo.label, { label: "Undo", action: () => call("planner.undo") });
+      }
+      if (plan.ready && ui.view === "calendar") slots();
+      draw();
+    }),
+  );
+  setInterval(() => !mind.editing && draw(), 60_000); // what is late, and the line at now
+</script>

@@ -33,7 +33,7 @@ export const coreOf = () => "", toThem = same, keepTurns = same, lookupQuery = s
 export const nextNote = nothing, teach = later, enter = () => {};
 // harness
 export const addressed = nothing, presence = nothing, aboutOpen = no, needsReasoning = no, answersCall = nothing, missedName = nothing;
-export const asYou = same, asSelf = same, toYours = same, unnarrated = same, keepPronouns = same, keepYears = same, courteous = same;
+export const asYou = same, asSelf = same, toYours = same, unnarrated = same, notByMyName = same, keepPronouns = same, keepYears = same, courteous = same;
 export const assemble = () => ({ sections: [], report: [], used: 0 }), chatTurns = (content) => [{ role: "user", content }], liveTurns = nothing;
 export const deskSections = () => [], earlier = () => "", factsBlock = () => "", greeting = () => "hi", slug = same, titleFor = () => "";
 export const EARLIER = "", CALL_TURNS = [], NOT_ORDERS = "", ONLY_ASKED = "";
@@ -41,6 +41,8 @@ export const EARLIER = "", CALL_TURNS = [], NOT_ORDERS = "", ONLY_ASKED = "";
 export const deviceCommand = nothing, movedOn = () => {}, plainText = same, sentTooSoon = no, writeNote = later;
 export const thought = () => "t", settle = () => {}, revise = () => {}, interrupted = () => {};
 export const MAP = "map.html", mapContext = () => "", savedCard = nothing, asLinks = () => undefined, go = later, SEARCH = "";
+// planner
+export const draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {};
 // workspace
 export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
 export const writeFile = later, createSkill = later, fileCommand = nothing, guardrails = later, instructions = later, linkedNotes = list, memories = list;

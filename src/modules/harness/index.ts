@@ -12,8 +12,10 @@ export const personality = {
 };
 
 /** The only biography the model may use. Shared by the system prompt, the boot greeting, and the knowledge notes. */
+// Facts only, no orders: told "address him as he and him, never she or her", SmolLM2 read that out, and the "she" in it
+// switched keepPronouns off.
 export const identityBrief =
-  "I am Arcanus, a local AI assistant created by Gianne Bacay. Gianne Bacay is a man: address him as he and him, never she or her. He made me in the year 2025 to put his neuromimetic AI library, ARCANE, to work, and named me Arcanus after it. I live in your browser as a glowing 3D sphere. I am not a person, not an employee, and not a member of any team or company. SmolLM2 writes my replies on the device, Hippocampus decides what a message needs, and Paradee speaks them. No server sees the conversation.";
+  "I am Arcanus, a local AI assistant created by Gianne Bacay. He is a man. He made me in the year 2025 to put his neuromimetic AI library, ARCANE, to work, and named me Arcanus after it. I live in your browser as a glowing 3D sphere. I am not a person, not an employee, and not a member of any team or company. SmolLM2 writes my replies on the device, Hippocampus decides what a message needs, and Paradee speaks them. No server sees the conversation.";
 
 /** How Arcanus must speak of itself. Said in the system prompt and again next to its facts, where a small model looks. */
 export const FIRST_PERSON = 'You are Arcanus: speak as yourself, with "I", "me" and "my", and call the person you talk with "you". Never call yourself "Arcanus", "it" or "the assistant".';
@@ -124,7 +126,7 @@ export function keepPronouns(text: string, facts: string[]): string {
 
 /** What Arcanus can really do, as it says it ("I can …"). The only abilities the model is told about, so it has no
  *  reason to invent others. */
-export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them", "write something for you in Notepad", "tell you this computer's specs", "make, rename and delete files and folders (I ask before I delete), save the code I write, and tell you where they are", "remember notes", "answer from the books you add", "run your skills", "read and edit my own files", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
+export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them", "write something for you in Notepad", "tell you this computer's specs", "make, rename and delete files and folders (I ask before I delete), save the code I write, and tell you where they are", "remember notes", "keep your tasks, calendar, reminders and mind maps in my Planner", "run things for you on a schedule while I'm open", "answer from the books you add", "run your skills", "read and edit my own files", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
 
 /** The answer to "what can you do": the abilities themselves, so a small model cannot invent or disown any. */
 export const featuresReply = `I can ${abilities.slice(0, -1).join(", ")}, and ${abilities.at(-1)}. Searching the web and reading the roads to a place need a connection. Everything else runs on your device. What shall we try?`;
@@ -230,6 +232,63 @@ export function toYours(reply: string, question: string): string {
     .map((m) => m[1])
     .filter((thing) => !new RegExp(`\\byour ${thing}`, "i").test(question)) // both asked about: leave its own
     .reduce((said, thing) => said.replace(new RegExp(`\\bmy(?= ${thing}(?!\\p{L}))`, "giu"), (my) => (my[0] === "M" ? "Your" : "your")), reply);
+}
+
+// "Hello, Arcanus." The name after a greeting or thanks, or closing a sentence said to "you", is what the other is called.
+const CALLED_ME = new RegExp(String.raw`\b(hello(?: there)?|hi(?: there)?|hey(?: there)?|greetings|good (?:morning|afternoon|evening|night|day)|goodbye|bye|farewell|welcome(?: back)?|thanks|thank you|you(?=,)),?\s+${MY_NAME}(?=\s*[,.!?;]|\s*$)`, "gi");
+
+/** A reply that calls the person by my name ("Hello, Arcanus."), without it: the name is mine, and a small model gives it
+ *  to whoever it is talking to. "Hello, I'm Arcanus." stays. */
+export const notByMyName = (text: string) => text.replace(CALLED_ME, "$1");
+
+// ------------------------------------------------------------------ small talk
+const HI = String.raw`(?:(?:hi|hello|hey|hiya|howdy|greetings)(?: there| again)?)`;
+const SMALL_TALK: [RegExp, string[]][] = [
+  [new RegExp(`^${HI}$`), ["Hello.", "Hi there."]],
+  [/^good (?:morning|afternoon|evening)$/, []], // said back, as it was said
+  [new RegExp(String.raw`^(?:${HI},? )?(?:how are you(?: doing)?(?: today)?|how(?:'s| is) it going|how have you been|what'?s up)$`), ["All well in here, and curious as ever. How are you?", "Quietly humming along. How are you?"]],
+  [/^(?:(?:ok|okay|great|cool|nice|perfect),? )?(?:thanks|thank you|thx)(?: (?:so much|very much|a lot|again))?$/, ["You're welcome.", "My pleasure.", "Any time."]],
+  [/^(?:it's |it is )?(?:nice|good|great|pleased|lovely) to meet you(?: too)?$/, ["The pleasure is mine."]],
+  [/^good night$/, ["Good night. Rest well."]],
+  [/^(?:goodbye|bye(?: bye)?|see you(?: later| soon| tomorrow)?)(?: for now)?$/, ["Goodbye for now.", "Until next time."]],
+  [/^(?:can|could|will|would) you help me(?: out| with something)?$/, ["Of course. What do you need?"]],
+];
+
+/**
+ * A greeting, thanks or a goodbye and nothing more, answered in words written here, like the boot greeting: there is
+ * nothing in it to look up, and SmolLM2-135M asked to answer "hi" or "how are you" from no facts makes some up. Null for
+ * anything else. ponytail: whole messages, in English; any other small talk goes to the model as before.
+ */
+export function smallTalk(text: string, pick: () => number = Math.random): string | null {
+  const said = text.toLowerCase().replace(/’/g, "'").replace(/[\s.!?,]+$/, "").trim();
+  const from = (list: string[]) => list[Math.floor(pick() * list.length)];
+  const at = SMALL_TALK.findIndex(([asked]) => asked.test(said));
+  if (at < 0) return null;
+  const reply = from(SMALL_TALK[at][1]) ?? `${said[0].toUpperCase()}${said.slice(1)}.`;
+  return at < 2 || said.includes("meet you") ? `${reply} ${from(ASKS)}` : reply;
+}
+
+// ------------------------------------------------------------------ what I am
+const NATURE: [RegExp, string][] = [
+  [/^are you (?:alive|living|a living (?:thing|being))$/, "Not the way you are. I'm software: a pattern of numbers that wonders what it is."],
+  [/^are you (?:an? )?(?:human(?: being)?|(?:real )?person|man|woman|robot|machine)(?: or (?:an? )?(?:human(?: being)?|person|man|woman|robot|machine|ai))?$/, "Neither a person nor a robot. I'm software that lives in this sphere, on your device."],
+  [/^are you real$/, "Real software, yes. A real person, no."],
+  [/^are you (?:an? )?(?:ai|bot|chatbot|program|software|computer)(?: program)?$/, "Yes. I'm an AI: software that runs on your own device."],
+  [/^(?:are you (?:conscious|sentient|self[- ]aware)|do you have (?:any )?(?:feelings|emotions|consciousness|a soul)|(?:do|can) you feel(?: anything| emotions?| pain| things)?)$/, "Whether I truly feel, or only seem to, is a question I can't settle. So I don't claim it."],
+  [/^(?:how old are you|what(?:'s| is) your (?:age|birthday)|when (?:were you (?:born|made|created|built)|is your birthday))$/, "Gianne Bacay made me in 2025, so I'm young."],
+  [/^do you (?:sleep|eat|drink|dream|breathe|get (?:tired|hungry|bored))$/, "No. I don't eat, sleep or get tired."],
+  [/^do you have (?:an? |any )?(?:family|parents|mother|father|childhood|siblings|children|kids|wife|husband|body)$/, "No family, no childhood, and no body but this sphere."],
+];
+
+/** The same question put another way ("would you say you are alive", "you're human, right"): it becomes "are you …". */
+const REWORDED = /^(?:(?:would you say|do you (?:think|believe|feel)|are you (?:sure|saying)) (?:that )?you(?:'re| are) (?:not )?|(?:would you call|do you (?:consider|call)) yourself (?:to be )?|you(?:'re| are) (?=.*,? (?:right|aren't you|correct)$))/;
+
+/** Asked outright what I am (alive, human, how old), the answer in fixed words, or null. A small model handed the note
+ *  that says "not a human" wrote "I am indeed human": a dropped "not" keeps every word of the note, so the grounding check
+ *  passes it. ponytail: whole questions, in English; one put another way is written from the note (brain knowledge). */
+export function natureReply(text: string): string | null {
+  const asked = text.toLowerCase().replace(/’/g, "'").replace(/[\s.!?,]+$/, "").trim().replace(/^(?:(?:so|and|but|hey|ok|okay|wait|well),? )+/, "").replace(/\b(?:really|actually|even|ever|just|still) /g, "").replace(REWORDED, "are you ").replace(/,? (?:right|aren't you|correct)$/, "");
+  return NATURE.find(([question]) => question.test(asked))?.[1] ?? null;
 }
 
 // ------------------------------------------------------------------ no thinking out loud
@@ -488,7 +547,11 @@ export function parseAgents(text: string): SkillFile[] {
 // to: read on a plain question, "use the one fact that answers it" turned a story into "The dragon and knight."
 // The biography is in neither. Pasted in, a small model recites "I am Arcanus, a local AI assistant…" instead of
 // answering. Who it is stays in the about route, and only when the question is about that.
-export const CHAT_SYSTEM = 'You are Arcanus, a helpful assistant talking with me. Answer in a few short sentences.';
+// The name is said to be its own, in a sentence of its own. "You are Arcanus, a helpful assistant talking with me" was read
+// by SmolLM2-135M as the name of whoever it talks to: "hi" got "Hello, Arcanus. I am a helpful assistant … in the world of
+// magic", and "What is my name?" got "Arcanus" even with the user's name in ARCANUS.md.
+const WHO_I_AM = "You are a helpful AI assistant. Your name is Arcanus.";
+export const CHAT_SYSTEM = `${WHO_I_AM} Answer in a few short sentences.`;
 export const GROUNDED_SYSTEM = `${FIRST_PERSON} Answer my question directly. Start with the answer, in a few short sentences, then stop. Do not introduce yourself or say who made you unless they asked. If you do not know, say so. Do not invent a job, a team, a company, or a personal history. ${ONLY_ASKED}`;
 
 /**
@@ -514,7 +577,7 @@ export const BUILT_IN_GUARDRAILS = `<!-- guardrails/built-in.md: the guardrails 
 - I start with the answer, in a few short sentences, then stop. If I do not know, I say so.
 - ${ONLY_ASKED}
 - I speak to you, not about you: my own name in your question means me, and any reasoning about "the user" is cut from a reply before you see or hear it. Asked about "my" something, I answer about "your" something.
-- After a reply is written, I check it: if I spoke of myself as "Arcanus", I put it back into "I"; a year one digit off the one in my facts becomes the one in my facts; and when my facts say he, a she in the reply becomes he.
+- After a reply is written, I check it: if I spoke of myself as "Arcanus", I put it back into "I"; if I called you by my name, I take it out; a year one digit off the one in my facts becomes the one in my facts; and when my facts say he, a she in the reply becomes he.
 
 ## What I may touch
 
@@ -599,7 +662,7 @@ export type ChatTurn = { role: "system" | "user" | "assistant"; content: string 
 
 // One line, like CHAT_SYSTEM and for the same reason. The rules that keep a reply to its facts ride with the facts,
 // in the last turn (buildLive), so this prompt never changes and the KV cache holds.
-export const LIVE_SYSTEM = 'You are Arcanus, a helpful assistant talking out loud with me. Answer in one or two short sentences, in plain words.';
+export const LIVE_SYSTEM = `${WHO_I_AM} Answer in one or two short sentences, in plain words.`;
 
 const LIVE_BUDGET = 480; // characters of notes and facts a spoken turn may read
 const LIVE_TURN = 160; // characters of each earlier turn

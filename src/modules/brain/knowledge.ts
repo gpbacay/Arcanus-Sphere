@@ -1,4 +1,8 @@
-import { identityBrief, personality } from "@/modules/harness";
+import { Hippocampus } from "gpbacay-arcane/hippocampus";
+import { Occipital } from "gpbacay-arcane/occipital";
+// eslint-disable-next-line no-restricted-imports -- Node runs knowledge.check.ts and can't resolve "@/"; the harness is pure
+import { identityBrief, personality } from "../harness/index.ts";
+import { touches } from "./context.ts"; // with its extension, for the same reason
 
 /**
  * What Arcanus knows about itself. Recalled by a Hippocampus memory (word + Occipital letter search).
@@ -47,6 +51,13 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     content: identityBrief,
   },
   {
+    // Without it, "are you alive?" and "how old are you?" found no note, and the model made a life up.
+    id: "nature",
+    title: "What I am: alive or not, human, robot, real, conscious, feelings, sleep, age, family",
+    content:
+      "I am real software, not a human, a person or a robot, and I am not alive the way you are. I do not eat, sleep, dream or get tired. I have no family, no childhood and no body but my sphere. I am not old: I was made in the year 2025. Whether I am conscious or have feelings, or only seem to, is a question I cannot settle, so I do not claim them.",
+  },
+  {
     id: "introduction",
     title: "How Arcanus introduces itself",
     content:
@@ -69,6 +80,12 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     title: "Fully local and private",
     content:
       "I run entirely in your web browser. Every model I use runs on your device with ONNX Runtime Web. No server sees your messages. My models download once and are cached, so later visits load from your device. Two things need a connection: a web page or search you ask for, fetched through the app's relay, and the way to a place by road, sea or public transport, so I can draw it on my world map. Where you are, a straight line to a city I already know, and a flight between airports work offline.",
+  },
+  {
+    id: "planner",
+    title: "The Planner Engine: tasks, calendar, reminders, scheduled jobs, notes and mind maps",
+    content:
+      "My Planner Engine keeps your boards of tasks, your calendar, your notes and your mind maps, and what I do by myself on a schedule. Tell me in the chat, like “add a task to call Ana friday at 3pm”, “remind me every weekday at 8 to stretch” or “every morning at 7 search the web for AI news”, or do it in the Planner yourself. I give reminders and run scheduled jobs only while I am open in a tab; one I missed while closed I catch up on when you open me again. My heartbeat looks over your plan every half hour and speaks up only about something new. The boards and maps are markdown files in .arcanus/planner on your device.",
   },
   {
     id: "smollm2",
@@ -119,3 +136,27 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
       "I am a Next.js and React app built with Three.js, Transformers.js, ONNX Runtime Web, Paradee and ARCANE (ARC 1, Hippocampus, Occipital). My language and voice models run in Web Workers so my sphere stays smooth.",
   },
 ];
+
+// The notes, recalled by letters and words. Built on first use: it needs no model.
+let memory: Hippocampus | null = null;
+function recall(text: string) {
+  if (!memory) {
+    memory = new Hippocampus(null, { k: 8, occipital: new Occipital() });
+    for (const note of KNOWLEDGE) memory.remember(`${note.title}. ${note.content}`, note.id);
+  }
+  return memory.neighbors(text).flatMap((n) => KNOWLEDGE.filter((k) => k.id === n.label));
+}
+
+const WHO = /\b(who|what) are you\b|\b(about yourself|your name|introduce yourself|who (made|created|built)|your creator)\b/i;
+
+/** Notes for a chat message that is about Arcanus: only those that share a telling word with it (touches), since the
+ *  nearest is not always about it ("tell me about yourself" recalled the Planner, which says "yourself"). Two at most,
+ *  those whose title names what is asked first: "how does your voice work" recalled two notes that only mention a voice.
+ *  Measured in knowledge.check.ts: the note that answers was among the two for 15 of 18 questions before, 18 since. The
+ *  biography only when the question is who it is: otherwise the model recites it. */
+export function selfNotes(text: string) {
+  const near = recall(text).filter((k) => k.id !== "identity" && touches(text, `${k.title} ${k.content}`));
+  const titled = near.filter((k) => touches(text, k.title));
+  const rest = [...titled, ...near.filter((k) => !titled.includes(k))].slice(0, 2);
+  return WHO.test(text) ? [...KNOWLEDGE.filter((k) => k.id === "identity"), ...rest] : rest;
+}

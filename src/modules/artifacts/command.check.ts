@@ -24,6 +24,7 @@ const cases: [string, unknown][] = [
   ["delete the clock artifact", { kind: "delete", name: "clock" }],
   ["remove clock.html", { kind: "delete", name: "clock.html" }],
   ["restore the world map", { kind: "restore", name: "world map" }],
+  ["hide the planner", { kind: "disable", name: "planner" }],
   ["open the knowledge graph", { kind: "open", name: "knowledge graph" }],
   ["open the graph engine", { kind: "open", name: "graph engine" }],
   ["rename the clock artifact to Big Clock", { kind: "rename", name: "clock", to: "Big Clock" }],

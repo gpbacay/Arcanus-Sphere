@@ -3,12 +3,13 @@
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
 import { almanac, pastAsked, recallAbout, recallOlder, recallPast, type Recalled, asksForFact, coreOf, asksName, nameIn, toThem, factsIn, followUp, fresh, keepTurns, meantOf, newTopic, enter, unknownOfYours, asksForExact, halfAsked, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, asYou, presence, toYours, unnarrated, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, asYou, notByMyName, presence, toYours, unnarrated, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn, plainText, sentTooSoon, writeNote } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
+import { draftSentTooSoon, planNote, plannerChat, plannerCommand } from "@/modules/planner";
 import { go, SEARCH } from "@/modules/web";
 import { asLinks } from "@/shared/html";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
@@ -91,6 +92,8 @@ const VOICE_TOKENS = 48; // a sentence or two. The first clause is spoken as soo
 const NO_MODEL =
   "My language model couldn't load on this device, so I can't write that reply right now. I can still tell the time, do math and answer questions about myself. Try again once SmolLM2 shows ready.";
 
+/** The conversation whose message is being carried out: what a task made from it is linked back to. */
+let answering = "";
 /** The conversation whose words the voice was last given. "": none, or the greeting. */
 let voiceFor = "";
 /** Set by talk() around send(): the message about to be answered was spoken, not typed. */
@@ -177,6 +180,7 @@ function recalledSections(text: string, user: Msg, talk: Turn[]) {
   ];
 }
 const GUARD = "Guardrails you must never break (guardrails/rules.md)";
+const PLANNED = "On their planner now";
 
 /** Files picked with @, until their close button. `quiet` was removed and stays out of the reply until attached again. */
 export const held = new Store({ files: [] as string[], quiet: [] as string[] });
@@ -205,8 +209,9 @@ export function releaseHeld() {
   if (pane.state.pinned) pin(null);
 }
 
-/** What a message is sent with, copied before send clears the chips. Each reply carries its own. */
-type Reading = { files: string[]; quiet: string[]; pinned: typeof pane.state.pinned };
+/** What a message is sent with, copied before send clears the chips. Each reply carries its own. `alone`: other
+ *  conversations aren't recalled into it (a scheduled job's would be the one it was asked for in). */
+type Reading = { files: string[]; quiet: string[]; pinned: typeof pane.state.pinned; alone?: boolean };
 const readingNow = (files = held.state.files): Reading => ({ files: [...files], quiet: [...held.state.quiet], pinned: pane.state.pinned });
 
 // ponytail: 2400 characters of an attached file, sent with the question. A spoken turn can still cut it to its own budget.
@@ -290,11 +295,11 @@ function deskRef({ files, pinned }: Reading) {
 const answeredNothing = (m: Msg) => m.role === "assistant" && /^(?:Stopped\b|That didn't run|My language model couldn't load|I won't guess|You haven't told me|I only caught part)/.test(m.text);
 
 /** The conversation itself: not commands, and not the boot greeting. A reply that only recited the biography, or one that
- *  answered nothing, is dropped too, or the next reply copies it, as it would narration in an older saved reply. */
+ *  answered nothing, is dropped too, or the next reply copies it, as it would narration, or you called by my name, in an older saved reply. */
 const conversed = (prior: Msg[]) =>
   prior
     .filter((m) => !m.kind && m.text && !recited(m) && !answeredNothing(m))
-    .map((m) => (m.role === "assistant" ? { ...m, text: unnarrated(m.text) } : m))
+    .map((m) => (m.role === "assistant" ? { ...m, text: notByMyName(unnarrated(m.text)) } : m))
     .filter((m) => m.text);
 
 /** Recalled notes as the model reads them: what was learned about you, without "the user" (brain toThem). */
@@ -321,6 +326,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, reading: Reading, 
       { label: plan.source ?? "Facts you may use", text: plan.source ? factsBlock(own, plan.source) : ownBlock, priority: 0 },
       ...desk.map((s) => ({ ...s, priority: 1 })),
       { label: CORE, text: coreOf(notes), priority: 1 },
+      { label: PLANNED, text: planNote(user.text), priority: 1 },
       ...recalledSections(user.text, user, talk),
       { label: "Notes you remembered", text: listNotes(recalled), priority: 1 },
       // Last, so the spoken question is read right after the file.
@@ -364,7 +370,9 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     open.length ? linkedNotes(open).catch(() => []) : [],
     sitting ? whereItSits(sitting).catch(() => "") : "",
   ]);
+  const planned = planNote(text);
   const sources = [
+    planned ? thought("retrieve", "Looked at your planner", { parents: [from], detail: planned.split("\n")[0] }) : null,
     passages.length ? thought("retrieve", `Found ${passages.length} passages in your books`, { parents: [from], results: [...new Set(passages.map((p) => p.book))] }) : null,
     recalled.length ? thought("retrieve", `Recalled ${recalled.length} of your notes`, { parents: [from], results: recalled.map((n) => n.id) }) : null,
     pinned ? thought("retrieve", "Reading what you're showing me", { parents: [from], results: [pinned.label] }) : null,
@@ -378,7 +386,8 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     [
       { label: EARLIER, text: earlier(talk.slice(0, -HISTORY)), priority: 3 },
       { label: CORE, text: coreOf(notes), priority: 1 },
-      ...recalledSections(text, user, talk),
+      { label: PLANNED, text: planned, priority: 1 },
+      ...(reading.alone ? [] : recalledSections(text, user, talk)),
       { label: GUARD, text: guard, priority: 0 },
       { label: STANDING, text: rules, priority: 1 },
       { label: `Instructions for the /${skill?.name} skill`, text: skill?.body ?? "", priority: 0 },
@@ -787,7 +796,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     const code = made?.kind === "code" ? made : null;
     const kept = Boolean(code || forNotepad); // what the model writes here is a file's or a page's: read, not spoken
     // A "yes" or a folder that waited in line was sent before the question it would answer: it stays asked.
-    if (!skill && ((deviceCommand(asked)?.kind === "answer" && sentTooSoon(user.at)) || ((made?.kind === "answer" || made?.kind === "place") && madeSentTooSoon(user.at)))) {
+    if (!skill && ((deviceCommand(asked)?.kind === "answer" && sentTooSoon(user.at)) || ((made?.kind === "answer" || made?.kind === "place") && madeSentTooSoon(user.at)) || (plannerCommand(asked)?.kind === "answer" && draftSentTooSoon(user.at)))) {
       const line = "You sent that before I asked. Say it again if that is your answer.";
       settle(decision, { content: "Sent before the question", detail: "the question is still open" });
       say(line);
@@ -814,6 +823,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     // A question about a file or artifact already open is not a web search, even when the vote says web.
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
     const local = !skill && (aboutAttached(asked, reading) || aboutOpen(asked, ref.paths, ref.artifact));
+    answering = chatId;
     let plan: Plan = skill
       ? { route: "skill", trace: [{ label: "Read the message", description: user.text }, { label: `Skill · /${skill.name}`, description: skill.path }] }
       : await think(asked, { local, stale, conversation: chatId });
@@ -975,7 +985,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     const strict = Boolean(plan.facts?.length && !plan.source);
     const own = (s: string) => {
       const kept = keepPronouns(keepYears(strict ? asSelf(s) : s, built.evidence), built.evidence);
-      return skill ? kept : toYours(kept, asked); // an agent's work is a document: its "my" is left as written
+      return skill ? kept : notByMyName(toYours(kept, asked)); // an agent's work is a document: its "my" is left as written
     };
     // About itself, a sentence after the first that its notes don't back is the model inventing a life ("I was trained
     // for two years before she left"): it is not said, and the reply ends there.
@@ -1499,6 +1509,55 @@ export function send(text: string) {
 }
 
 chatLine.send = send; // the File System's terminal and Run menu hand lines to the chat through this
+
+// ------------------------------------------------------------------ the planner's clock (modules/planner)
+
+/** Something the clock says: under what is on screen, kept out of what the model reads, and aloud after what is being said. */
+plannerChat.tell = (text, from) => {
+  const chat = currentChat();
+  if (!chat || chat.id === from) return; // you are looking at the conversation it was answered in
+  push(chat.id, { id: crypto.randomUUID(), role: "assistant", text, at: Date.now(), kind: "notice" });
+  if (!power.state.on) return;
+  voiceFor = chat.id;
+  sayAll(text);
+};
+
+plannerChat.here = () => answering || chatStore.state.currentId;
+
+plannerChat.open = (id) => {
+  if (!chatStore.state.chats.some((c) => c.id === id)) return false;
+  select(id);
+  openPane("chat");
+  return true;
+};
+
+const QUIET = 20_000;
+/** Nothing is being written or said, and you have sent nothing for a while: a job of the clock's can take its turn. */
+const idle = () => {
+  const mic = listen.state.state;
+  return !Object.keys(live.state.replies).length && !teams.size && !queued.state.items.length && !mic.hearing && !mic.writing && Date.now() - (currentChat()?.messages.findLast((m) => m.role === "user")?.at ?? 0) > QUIET;
+};
+
+/** A message Arcanus sends itself on a schedule, answered like one of yours in a conversation of the job's own. */
+plannerChat.ask = async (title, text, into) => {
+  for (let i = 0; i < 300 && !idle(); i++) await new Promise((resolve) => setTimeout(resolve, 2000)); // ten minutes at most: then it takes its turn anyway
+  if (!power.state.on) throw new Error("I was switched off before it ran.");
+  let id = chatStore.state.chats.find((c) => c.id === into)?.id;
+  if (!id) {
+    const { currentId, replyTo, editingId } = chatStore.state;
+    id = newChat(title.slice(0, 40));
+    select(currentId); // you stay where you are, in the middle of what you were writing
+    chatStore.set({ replyTo, editingId });
+  }
+  const message: Msg = { id: crypto.randomUUID(), role: "user", text: text.slice(0, MAX), at: Date.now() };
+  // What is open on screen when it runs is not what it is about, and neither is the chat it was asked for in.
+  const quiet = [...ide.state.tabs.map((tab) => tab.path), runningArtifact(pane.state)].filter(Boolean);
+  // ponytail: a job's conversation keeps its last 40 messages, or one that runs every hour would grow for good.
+  await answer(id, chatStore.state.chats.find((c) => c.id === id)!.messages.slice(-40), message, { reading: { files: [], quiet, pinned: null, alone: true } });
+  const messages = chatStore.state.chats.find((c) => c.id === id)?.messages ?? [];
+  const reply = messages.slice(messages.findIndex((m) => m.id === message.id) + 1).find((m) => m.role === "assistant")?.text ?? "";
+  return { chat: id, reply: reply === "Stopped." ? "" : reply };
+};
 
 /** Replace a user message with `text` and answer it again; everything after it is dropped. */
 export function resend(id: string, text: string) {

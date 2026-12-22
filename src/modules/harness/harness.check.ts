@@ -1,6 +1,6 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, addressed, CHAT_SYSTEM, natureReply, notByMyName, smallTalk, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -28,7 +28,9 @@ assert.ok(fit.used <= 150);
 for (const line of PERSONALITY_REPLIES) assert.match(line, /curious/i);
 assert.ok(PERSONALITY_REPLIES.includes(personalityReply()));
 assert.match(identityBrief, /Gianne Bacay/);
-assert.match(identityBrief, /address him as he and him, never she or her/);
+assert.match(identityBrief, /He is a man/);
+// Said as a fact, not as an order: a small model read the order out, and its "she" switched the pronoun guard off.
+assert.equal(keepPronouns("She made me in 2025.", [identityBrief]), "He made me in 2025.");
 assert.match(identityBrief, /not a member of any team/);
 assert.match(introduction, /^I'm Arcanus, .*Gianne Bacay/);
 // Arcanus knows itself in its own voice, and speaks as itself.
@@ -231,4 +233,26 @@ assert.equal(toYours("I think my dog's name is Rex.", "what's my dog's name"), "
 assert.equal(toYours("My name is Arcanus.", "who made you?"), "My name is Arcanus.");
 assert.equal(toYours("My nameplate is gold.", "what is my name?"), "My nameplate is gold.");
 assert.equal(toYours("My favorite is blue.", "my favorite is red, what is your favorite?"), "My favorite is blue.");
+// The person is never called by my name; my name said as my own stays.
+for (const [wrote, reads] of [
+  ["Hello, Arcanus. I am a helpful assistant.", "Hello. I am a helpful assistant."],
+  ["Hello, Arcanus, Sir. I am here.", "Hello, Sir. I am here."], // kept in an older conversation
+  ["Goodbye Arcanus!", "Goodbye!"],
+  ["Thank you, Arcanus.", "Thank you."],
+  ["How are you, Arcanus?", "How are you?"],
+  ["Good morning, Arcanus", "Good morning"],
+]) assert.equal(notByMyName(wrote), reads, wrote);
+for (const mine of ["Hello, I'm Arcanus.", "Hello! I am Arcanus, your assistant.", "I am your assistant, Arcanus.", "Nice to meet you. Arcanus is my name.", "Welcome to the Arcanus Sphere."]) assert.equal(notByMyName(mine), mine);
+// The prompt says whose name it is. "You are Arcanus, a helpful assistant talking with me" was read as the other's name.
+for (const system of [CHAT_SYSTEM, LIVE_SYSTEM]) assert.match(system, /Your name is Arcanus\./);
+// Small talk is composed: nothing in it to look up, and a small model asked for it makes a life up. Whole messages only.
+for (const [said, reply] of [["hi", /^Hello\. .+\?$/], ["Hey there!", /^Hello\. /], ["good morning", /^Good morning\. .+\?$/], ["how are you?", /How are you\?$/], ["what's up", /How are you\?$/], ["Thanks a lot!", /welcome/i], ["nice to meet you", /pleasure/i], ["bye", /^Goodbye/], ["good night", /^Good night/], ["can you help me with something?", /^Of course\./]] as const) assert.match(smallTalk(said, () => 0) ?? "", reply, said);
+for (const said of ["hi, what is the capital of France?", "thanks, now delete it", "how are you made", "can you help me write a letter", "good morning in Spanish", "ok", "yes"]) assert.equal(smallTalk(said), null, said);
+// What it is, asked outright, is answered in fixed words: handed the note that says "not a human", SmolLM2-135M wrote "I am
+// indeed human" and "I am 20 years old". A question that only holds such a word is not about me.
+for (const [asked, reply] of [["are you alive?", /^Not the way you are/], ["Are you a human or a robot?", /^Neither/], ["are you real", /^Real/], ["are you an AI?", /^Yes/], ["do you have feelings?", /can't settle/], ["are you conscious?", /can't settle/], ["so how old are you?", /2025/], ["when were you born", /2025/], ["do you ever sleep?", /^No/], ["do you have a family?", /^No/]] as const) assert.match(natureReply(asked) ?? "", reply, asked);
+// The same questions put another way.
+for (const [asked, reply] of [["Would you say you are alive?", /^Not the way you are/], ["You're human, right?", /^Neither/], ["are you sure you are not human", /^Neither/], ["do you consider yourself conscious", /can't settle/]] as const) assert.match(natureReply(asked) ?? "", reply, asked);
+for (const asked of ["you are right", "are you sure you are right", "do you think humans are alive"]) assert.equal(natureReply(asked), null, asked);
+for (const asked of ["do you have tips to sleep better?", "are humans alive", "are you alive to the risk of rain", "how old is the universe", "do you know how old Rome is", "are you there?", "are you sure?", "do you feel like writing a poem"]) assert.equal(natureReply(asked), null, asked);
 console.log("point of view ok");

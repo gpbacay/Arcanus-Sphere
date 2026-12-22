@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canListen, listen } from "@/modules/listen";
 import { chosenModel, cloudModel, cloudSaved, llm, llmEngine, MODELS, runsQwen, setModelSize, type ModelSize } from "@/modules/llm";
 import { voice } from "@/modules/voice";
 import { fileCatalog, fileNames, ide, shortPath, workspace } from "@/modules/workspace";
 import { pane, pin, runningArtifact } from "@/shared/pane";
 import { power } from "@/shared/power";
-import { useStore } from "@/shared/store";
+import { Store, useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { COMMANDS, attach, detach, held, queued, send, stop, talk, unqueue, useBusyHere } from "./conversation";
 import { mentionQuery, rankFiles, withMention } from "./mention";
@@ -15,6 +15,10 @@ import { heardLine, Icon } from "./parts";
 import { MAX, chatStore, setReplyTo } from "./store";
 
 export const COMPOSER_ID = "arcanus-composer";
+
+/** What is typed and not sent. Kept here, so it is still there when the chat moves between its panel and the Graph Engine. */
+const drafting = new Store({ text: "" });
+const setDraft = (text: string) => drafting.set({ text });
 
 const yes = () => true;
 const never = () => () => undefined;
@@ -60,7 +64,8 @@ function ModelPick() {
   );
 }
 
-export function Composer() {
+/** `children`: a row over the message box, as wide as it is (the way back from a delete). */
+export function Composer({ children }: { children?: ReactNode }) {
   const replyTo = useStore(chatStore, (s) => s.replyTo);
   const voiceOn = !useStore(voice.state, (s) => s.off);
   const talking = useStore(listen.state, (s) => s.on);
@@ -79,8 +84,8 @@ export function Composer() {
   const running = useStore(pane, runningArtifact);
   const files = useStore(held, (s) => s.files);
   const quiet = useStore(held, (s) => s.quiet);
-  const [draft, setDraft] = useState("");
-  const [cursor, setCursor] = useState(0);
+  const draft = useStore(drafting, (s) => s.text);
+  const [cursor, setCursor] = useState(draft.length);
   const [active, setActive] = useState(0);
   const [mentionClosed, setMentionClosed] = useState(false);
   const listed = useStore(fileCatalog, (s) => s);
@@ -170,6 +175,7 @@ export function Composer() {
         submit();
       }}
     >
+      {children}
       {/* Sent while Arcanus was still answering: each goes in turn, or is taken back. */}
       {waiting
         .filter((w) => w.chatId === chatId)

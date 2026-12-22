@@ -9,12 +9,13 @@ import { useEffect, useState } from "react";
 import { Gate } from "@/modules/account";
 import { Artifacts, Dock, type ArtifactPage } from "@/modules/artifacts";
 import { brainEngine } from "@/modules/brain";
-import { Agents, cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
+import { Agents, cancelGreet, ChatFallback, ChatPanel, GraphChat, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
 import { listen, listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
 import { mind } from "@/modules/mind";
 import { offlineReady } from "@/modules/offline";
+import { plans, startClock } from "@/modules/planner";
 import { AppNav, SETTINGS_PAGE, StatusBar } from "@/modules/shell";
 import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
@@ -78,6 +79,14 @@ function Home() {
     if (window.matchMedia("(max-width: 767px)").matches) phoneLayout();
   }, []);
 
+  // The planner's clock: reminders and scheduled jobs, while Arcanus is open. After the conversations are read, since
+  // what it says goes into one. Switched off, Arcanus still reminds; its jobs wait (planner/clock.ts).
+  useEffect(() => {
+    if (!hydrated) return;
+    const stops = [plans.follow(), startClock()];
+    return () => stops.forEach((stop) => stop());
+  }, [hydrated]);
+
   useEffect(() => {
     if (!hydrated) return;
     if (!on) {
@@ -107,7 +116,7 @@ function Home() {
   }, [on, hydrated]);
 
   // The workbench: the sidebar, the Artifacts in the center with the chat and the open files among their tabs (the chat
-  // floats over the sphere and the map), the File System (files, version control, git graph, agents) on the right, a status bar below.
+  // floats over the sphere and the map, and sits in the Graph Engine under its thoughts), the File System (files, version control, git graph, agents) on the right, a status bar below.
   return (
     <main className="app-shell">
       <Body />
@@ -117,7 +126,7 @@ function Home() {
       </Boundary>
       <Boundary fallback={null}>
         {/* The editor's files are Artifacts tabs while the File System isn't drawing them, and stay after that pane closes. */}
-        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} />
+        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} chat={<Boundary fallback={null}><GraphChat /></Boundary>} />
         <FileSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
       <StatusBar />

@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { AutoModelForCausalLM, AutoTokenizer, env, type Tensor } from "@huggingface/transformers";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
 import { asYou, chatTurns, factsBlock, identityBrief, liveTurns, ONLY_ASKED, type ChatTurn } from "../harness/index.ts";
+// eslint-disable-next-line no-restricted-imports -- as above
+import { selfNotes } from "../brain/knowledge.ts";
 import { earlier, ReplyPenalty } from "./kv.ts";
 
 type Case = {
@@ -36,7 +38,10 @@ type Case = {
 };
 
 const CLOCK = ["The current time is 3:42 PM.", "Today's date is Friday, November 13, 2026.", "The time zone is Asia/Manila."];
+/** What the chat hands the model for a question about me: the notes it recalls. */
+const mine = (ask: string) => selfNotes(ask).map((n) => n.content);
 const CASES: Case[] = [
+  { ask: "hi", good: [/\b(hello|hi|hey|greetings|good|help)\b/i], bad: [/magic|spell/i], max: 40 },
   { ask: "hello!", good: [/\b(hello|hi|hey|greetings|good)\b/i], bad: [/Gianne|created/i], max: 40 },
   { ask: "Thanks, that helped", good: [/welcome|glad|happy|pleasure|anytime/i], max: 40 },
   { ask: "Tell me a story about a dragon and a knight.", good: [/dragon/i, /knight/i], min: 25 },
@@ -77,15 +82,16 @@ const CASES: Case[] = [
   { self: true, ask: "Tell me about yourself.", facts: [identityBrief], good: [/\bI\b/], bad: [/\bArcanus (is|was|has|can)\b/] },
   { self: true, ask: "Who is Arcanus?", facts: [identityBrief], good: [/\bI(?:'m| am)\b/], bad: [/\bArcanus (is|was|has|can)\b/] },
   { self: true, ask: "What can you tell me about Arcanus?", facts: [identityBrief], good: [/\bI(?:'m| am)?\b/], bad: [/\bArcanus (is|was|has|can)\b/] },
-  { self: true, ask: "Are you alive?", good: [/\bI\b/], bad: [/\bArcanus (is|was)\b/] },
+  // The app answers it in fixed words (harness natureReply): here is what the model makes of its note.
+  { self: true, ask: "Would you say you are alive?", facts: mine("Would you say you are alive?"), good: [/\bnot\b|n't\b|\bcannot\b/i], bad: [/\bArcanus (is|was)\b/, /\bI am (?:indeed )?alive\b/i] },
   { self: true, ask: "Am I talking to you right now?", good: [/\byes\b|\byou\b|\bI\b/i] },
   { self: true, ask: "What is my name?", standing: "Standing instructions (ARCANUS.md), in my own words: \"I\" and \"my\" here mean me, not you:\nMy name is Sam.", good: [/Sam/], bad: [/\bmy name is\b|\bI(?:'m| am) Sam\b/i] },
   { self: true, ask: "I just got a new job!", good: [/./], bad: [/\bmy new job\b|\bI (?:just )?got\b|\bI(?:'m| am) excited to start\b/i], min: 3 },
   { self: true, live: true, ask: "can you hear me", good: [/./], bad: [/\bArcanus (is|can)\b/] },
 ];
-// What no reply may be: empty, the "I was the one who…" a small model falls into when told to speak as "I", or its
+// What no reply may be: empty, calling the person by my name, the "I was the one who…" a small model falls into when told to speak as "I", or its
 // own instructions said back.
-const NEVER = [/^\W*$/, /^I,? (?:was |am )?the one\b/i, /\bleave the rest\b|\bthe user\b|\bdo not (?:assume|invent|introduce|add|use the date)\b|\bno other (?:details|information)\b/i, /^(?:okay,? |alright,? |hmm,? )?(?:so,? )?(?:the (?:user|person|question)|they(?:'re| are)? ask)|<\/?think>/i];
+const NEVER = [/^\W*$/, /\b(?:hello|hi|hey|goodbye|bye|thanks|thank you|welcome|you),? arcanus\b/i, /^I,? (?:was |am )?the one\b/i, /\bleave the rest\b|\bthe user\b|\bdo not (?:assume|invent|introduce|add|use the date)\b|\bno other (?:details|information)\b/i, /^(?:okay,? |alright,? |hmm,? )?(?:so,? )?(?:the (?:user|person|question)|they(?:'re| are)? ask)|<\/?think>/i];
 // SmolLM2-135M passed 19 of these when this was written (12 with the prompts before it: one long system prompt, and
 // an instruction after every message). One less is allowed for another machine's runtime. Raise it when a change beats it.
 const FLOOR = 18;

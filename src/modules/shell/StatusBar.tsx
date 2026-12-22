@@ -1,12 +1,14 @@
 "use client";
 
-import { Cpu, Mic, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bell, CalendarClock, Cpu, Mic, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { account } from "@/modules/account";
 import { useBusy } from "@/modules/chat";
 import { listen } from "@/modules/listen";
 import { cloudModel, cloudSaved, llm, MODELS } from "@/modules/llm";
 import { MAP } from "@/modules/location";
 import { useOnline } from "@/modules/offline";
+import { agenda, dateOf, planner, sayRule, showPlanner } from "@/modules/planner";
 import { voice } from "@/modules/voice";
 import { credits, pane, shownAt } from "@/shared/pane";
 import { power } from "@/shared/power";
@@ -33,6 +35,27 @@ function MapCredits() {
         )}
       </span>
     </span>
+  );
+}
+
+/** The reminder just given, else the next thing on your calendar within a day. Pressed, it opens the Planner there. */
+function NextUp() {
+  const boards = useStore(planner, (s) => s.boards);
+  const notice = useStore(planner, (s) => s.notice);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const said = notice && now.getTime() - notice.at < 10 * 60_000 ? notice.text : "";
+  const next = said ? undefined : agenda(boards, now, new Date(now.getTime() + 86_400_000)).find((x) => !x.done && x.at.length > 10 && dateOf(x.at)! > now);
+  if (!said && !next) return null;
+  const text = said || `${next!.title}, ${sayRule(next!.at, now)}`;
+  return (
+    <button type="button" className="status-item status-next" title={`${text}. Open the Planner`} onClick={() => (next ? showPlanner("calendar", { id: next.id, day: next.at.slice(0, 10) }, true) : showPlanner("board", {}, true))}>
+      {said ? <Bell size={12} aria-hidden /> : <CalendarClock size={12} aria-hidden />}
+      <span className="truncate">{text}</span>
+    </button>
   );
 }
 
@@ -70,6 +93,7 @@ export function StatusBar() {
           Listening
         </span>
       ) : null}
+      <NextUp />
       <span className="status-gap" />
       <MapCredits />
       <span className="status-item" title={online ? "Online: only the pages and searches you ask for leave this device" : "Offline: everything but the web still works"}>

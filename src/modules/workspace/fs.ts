@@ -9,6 +9,8 @@
 //   .arcanus/knowledge/*.md|txt  books and documents you add; Arcanus answers from their passages (brain/shelf.ts)
 //   .arcanus/artifacts/          its artifacts, the .html pages its Artifacts pane runs (the Graph of Thought is
 //                                one), each a tab there; data/ holds what each keeps (arcanus.call("store.set", …))
+//   .arcanus/planner/*.md        the planner's boards and calendar, with maps/ (mind maps) and schedule.json, what runs
+//                                by itself (modules/planner)
 //   .arcanus/saved/              what Arcanus saves: replies (/save), and what an artifact saves (file.save)
 //   .arcanus/scripts/*.js        scripts: small programs that work through Arcanus's files and tools, run with
 //                                /script or when a message asks for what one does (modules/codemode)
@@ -378,6 +380,8 @@ const ARTIFACTS_LINE = "- artifacts/ — replies and pages I saved, and my artif
 const ARTIFACTS_NOW =
   "- artifacts/ — my artifacts: the .html pages my Artifacts pane runs, like the Graph of Thought; data/ holds what each keeps\n- saved/ — replies and pages I saved (/save)\n";
 
+const PLANNER_LINE = "- planner/ — my planner: a file for each board, my calendar, mind maps, and schedule.json, what I do by myself\n";
+
 const SELF_MD = `# Arcanus
 
 I am Arcanus, a local assistant Gianne Bacay made in 2025. Gianne Bacay is a man: he and him, never she or her. I live in this browser as a gold 3D sphere. I am not a person, an employee, or part of a team.
@@ -399,7 +403,7 @@ This pane is my file manager and my editor. My own files live in .arcanus/:
 - skills/ — run with /name, like [[skills/eli5/SKILL|/eli5]]
 - memory/ — notes I recall
 - knowledge/ — books I answer from
-${ARTIFACTS_NOW}- scripts/ — ${SCRIPTS_LINE}
+${ARTIFACTS_NOW}${PLANNER_LINE}- scripts/ — ${SCRIPTS_LINE}
 - source/ — my own source code, at localhost
 
 Ctrl+S saves the file that is open. ${LINKING}
@@ -436,6 +440,7 @@ const LINKED: [string, string, string][] = [
   [`${HOME}/self.md`, "Ctrl+S saves the file that is open.\n", `Ctrl+S saves the file that is open. ${LINKING}\n`],
   [`${HOME}/self.md`, ARTIFACTS_LINE, `${ARTIFACTS_LINE}- scripts/ — ${SCRIPTS_LINE}\n`],
   [`${HOME}/self.md`, ARTIFACTS_LINE, ARTIFACTS_NOW],
+  [`${HOME}/self.md`, ARTIFACTS_NOW, `${ARTIFACTS_NOW}${PLANNER_LINE}`],
 ];
 
 /** The scripts a new home starts with. Each says what it does in its first comment line, and how it is asked for in
@@ -626,7 +631,7 @@ export async function writeArtifactData(artifact: string, data: Record<string, u
 /** Forget what an artifact kept: when the artifact itself is deleted. */
 export const removeArtifactData = (artifact: string) => remove(dataPath(artifact)).catch(() => undefined);
 /** The artifacts Arcanus ships (public/artifacts/). Each is copied into .arcanus/artifacts, where it is yours to edit. */
-export const BUILT_IN_ARTIFACTS = ["sphere.html", "graph-of-thought.html", "search-engine.html", "world-map.html"];
+export const BUILT_IN_ARTIFACTS = ["sphere.html", "graph-of-thought.html", "search-engine.html", "world-map.html", "planner-engine.html"];
 /** `off`: turned off, kept as <name>.off, so it has no tab and a shipped one isn't copied back in. */
 export type Artifact = { name: string; path: string; text: string; off?: boolean };
 const OFF = ".off";

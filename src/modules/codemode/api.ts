@@ -4,6 +4,7 @@
 // MCP tool. dispatcher() is the one way in, for scripts (run.ts) and for artifacts (artifacts/bridge.ts) alike: it
 // checks the call, asks you when the policy says to, and only then runs it.
 import { callTool, listTools, type Tool } from "@/modules/harness";
+import { everyTask, parseWhen, planner, plans } from "@/modules/planner";
 import { browse, search } from "@/modules/web";
 import { artifacts, artifactTitle as titleOf, listFiles, makeFolder, memories, newArtifact, readFile, remember, removeFile, renameFile, searchFiles, writeFile } from "@/modules/workspace";
 import { challenge } from "@/shared/html";
@@ -36,6 +37,18 @@ const RUN: Record<ApiName, (...args: never[]) => unknown> = {
   },
   "memory.list": () => memories(),
   "memory.remember": (note: string) => remember(note),
+  "plan.tasks": async () => {
+    await plans.load();
+    return everyTask(planner.state.boards).map(({ board, column, task: { id, title, done, due, priority, place } }) => ({ id, title, board: board.title, column: column.name, done, due, priority, place }));
+  },
+  "plan.addTask": async (title: string, when?: string, board?: string) => {
+    const read = when ? parseWhen(when) : null;
+    if (when && !read) throw new Error(`"${when}" isn't a time I can read. Try "friday at 3pm" or "every monday".`);
+    await plans.load();
+    const on = board && planner.state.boards.find((b) => b.id === board || b.title.toLowerCase() === board.toLowerCase());
+    if (board && !on) throw new Error(`I have no board called ${board}.`);
+    return (await plans.addTask({ title, ...(read ? plans.timing(read) : {}), ...(on ? { board: on.id } : {}) })).task.id;
+  },
   "web.search": async (query: string) => (await search(query)).results.map(({ title, url, snippet }) => ({ title, url, snippet })),
   "web.read": async (url: string) => {
     if (!/^https?:\/\//i.test(url)) throw new Error(`${url} isn't a web address.`);

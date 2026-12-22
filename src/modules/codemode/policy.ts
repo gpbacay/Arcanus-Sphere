@@ -33,6 +33,8 @@ export const API = [
   { name: "artifacts.open", params: [["name", "text"]], returns: "void", description: "Show an artifact in my Artifacts pane.", effect: "read" },
   { name: "memory.list", params: [], returns: "{ id: string; text: string }[]", description: "Every note I remember, without its comments. Ids start with the date they were kept.", effect: "read" },
   { name: "memory.remember", params: [["note", "text"]], returns: "string", description: "Keep a note. Returns its path.", effect: "write" },
+  { name: "plan.tasks", params: [], returns: "{ id: string; title: string; board: string; column: string; done: boolean; due?: string; priority?: string; place?: string }[]", description: 'Every task and appointment on my planner. "due" is a day ("2026-12-25") or a time ("2026-12-25T15:00").', effect: "read" },
+  { name: "plan.addTask", params: [["title", "text"], ["when", "text?"], ["board", "text?"]], returns: "string", description: 'Put a task on my planner. "when" is in words ("friday at 3pm"). Returns its id.', effect: "write" },
   { name: "web.search", params: [["query", "text"]], returns: "{ title: string; url: string; snippet: string }[]", description: "Search the web. Asks first.", effect: "outside" },
   { name: "web.read", params: [["url", "text"]], returns: "{ title: string; url: string; text: string }", description: "Read a web page as text. Asks first.", effect: "outside" },
   { name: "describe", params: [["path", "text?"]], returns: "string", description: 'What a script can call, as TypeScript declarations: all of it, or one part ("fs", "tools.get_forecast").', effect: "read" },

@@ -4,13 +4,14 @@
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Hippocampus } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
-import { connectionNote, KNOWLEDGE } from "./knowledge";
-import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
+import { connectionNote, KNOWLEDGE, selfNotes } from "./knowledge";
+import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, natureReply, personalityReply, smallTalk, type Tool } from "@/modules/harness";
 import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
-import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
+import { plannerAction, plannerCommand } from "@/modules/planner";
 import { openArtifact, openPane, showWork } from "@/shared/pane";
 import { challenge, plainText, type Page, type Result } from "@/shared/html";
 import { spokenLine } from "@/modules/voice";
@@ -33,25 +34,6 @@ export type Skill = Route & {
    *  is over: call it right before doing anything outside Arcanus (a click, a page opened, a tool call). */
   run?(text: string, guard: () => void): Outcome | null | Promise<Outcome | null>;
 };
-
-// Knowledge notes, recalled by letters and words. Built on first use: it needs no model.
-let memory: Hippocampus | null = null;
-function recall(text: string) {
-  if (!memory) {
-    memory = new Hippocampus(null, { k: 2, occipital: new Occipital() });
-    for (const note of KNOWLEDGE) memory.remember(`${note.title}. ${note.content}`, note.id);
-  }
-  return memory.neighbors(text).flatMap((n) => KNOWLEDGE.filter((k) => k.id === n.label));
-}
-
-const WHO = /\b(who|what) are you\b|\b(your name|introduce yourself|who (made|created|built)|your creator)\b/i;
-
-/** Notes for a chat message that is about Arcanus. The biography only when the question is who it is: otherwise the model recites it. */
-export function selfNotes(text: string) {
-  const identity = KNOWLEDGE.filter((k) => k.id === "identity");
-  const rest = recall(text).filter((k) => k.id !== "identity");
-  return WHO.test(text) ? [...identity, ...rest] : rest;
-}
 
 const route = (name: string) => ROUTES.find((r) => r.route === name)!;
 
@@ -271,7 +253,14 @@ async function openSites(sites: string[], by: string): Promise<Outcome> {
   };
 }
 
-export const CHAT: Skill = route("chat");
+export const CHAT: Skill = {
+  ...route("chat"),
+  run(text) {
+    const small = smallTalk(text);
+    const reply = small ?? natureReply(text);
+    return reply ? { step: { label: small ? "Small talk" : "What I am", description: "From the harness, not the language model" }, reply } : null;
+  },
+};
 
 export const SKILLS: Skill[] = [
   CHAT,
@@ -279,6 +268,20 @@ export const SKILLS: Skill[] = [
     ...route("personality"),
     run() {
       return { step: { label: "Personality", description: "From the harness, not the language model" }, reply: personalityReply() };
+    },
+  },
+  {
+    ...route("planner"),
+    async run(text, guard) {
+      const command = plannerCommand(text);
+      if (!command) return null;
+      try {
+        // A new note is linked to the ones it bears on, as /remember does.
+        const done = await plannerAction(command, guard, async (note) => recallNotes(note, await memories()).map((n) => n.id));
+        return done && { step: { label: done.label, description: done.by ?? "My planner, not the language model", results: done.results }, reply: done.reply };
+      } catch (err) {
+        return { step: { label: "My planner", description: errorText(err) }, reply: `I couldn't do that: ${errorText(err)}` };
+      }
     },
   },
   {
@@ -308,6 +311,8 @@ export const SKILLS: Skill[] = [
   {
     ...route("about"),
     async run(text) {
+      const nature = natureReply(text);
+      if (nature) return { step: { label: "What I am", description: "From the harness, not the language model" }, reply: nature };
       if (FEATURES.test(text)) return { step: { label: "My abilities", description: "From the harness, not the language model" }, reply: featuresReply };
       // Who made Arcanus, where it comes from and why it is called Arcanus: facts for SmolLM2 to phrase, from lore.md
       // in its own files (so editing that file changes the answer), or the built-in notes when the file is gone.
@@ -326,7 +331,7 @@ export const SKILLS: Skill[] = [
       if (!notes.length && !live.length) return null;
       const step = { label: "Recalled from memory", results: [...notes.map((k) => k.title), ...(live.length ? [navigator.onLine ? "online now" : "offline now"] : [])] };
       // Who it is stays a fixed introduction. Anything else, including who made it, is written by SmolLM2.
-      if (/\b(who are you|what are you|introduce yourself)\b/i.test(text)) return { step, reply: introduction };
+      if (/\b(who are you|what are you|introduce yourself|about yourself)\b/i.test(text)) return { step, reply: introduction };
       return { step, facts: [...live, ...notes.map((k) => k.content)] };
     },
   },

@@ -10,6 +10,7 @@ import { Store, IDLE, errorText, type Engine, type LoadState } from "@/shared/st
 import { HOME, madeMovedOn, readFile, scripts, workspace, writeFile } from "@/modules/workspace";
 import { listTools, toolPhrasings } from "@/modules/harness";
 import { movedOn } from "@/modules/device";
+import { plannerMovedOn } from "@/modules/planner";
 import type { MapCard } from "@/modules/location";
 import type { Result } from "@/shared/html";
 import type { Hippocampus, Example } from "gpbacay-arcane/hippocampus";
@@ -32,8 +33,10 @@ export function enter(conversation: string) {
   rememberTrip(null);
   movedOn();
   madeMovedOn();
+  plannerMovedOn();
 }
-import { CHAT, SKILLS, selfNotes } from "./skills";
+import { selfNotes } from "./knowledge";
+import { CHAT, SKILLS } from "./skills";
 
 export interface Plan {
   /** A skill's route, or "chat". */
@@ -180,13 +183,14 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   if (decided.route !== "location") rememberTrip(null); // the talk moved on: "how long will it take" is no longer about that trip
   if (decided.route !== "device") movedOn(); // a question left open ("Shall I click Delete?") is dropped, not answered by a later yes
   if (decided.route !== "make") madeMovedOn(); // and so is "Shall I create …?", and what "it" was
+  if (decided.route !== "planner") plannerMovedOn(); // and a drafted plan waiting for a yes
   if (decided.route !== "location" && decided.route !== "web") setSubject(null); // the skills that run set the next one
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
   // are bare expressions, whose only words are numbers, and numbers would vote math for any message holding them. Not
   // device or source: they are decided by their claim alone (routes.ts). Not a follow-up: its words came from before.
-  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script" && decided.route !== "make") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
+  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script" && decided.route !== "make" && decided.route !== "planner") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
   const voters = decided.neighbors.slice(0, 3);
   const why = decided.claimed
     ? ` · ${decided.claimed}, so ${decided.route}`

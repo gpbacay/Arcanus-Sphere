@@ -22,6 +22,8 @@ const KNOWN: Record<string, string> = {
   "world map": "world-map.html",
   "map engine": "world-map.html",
   map: "world-map.html",
+  "planner engine": "planner-engine.html",
+  planner: "planner-engine.html",
   "graph engine": "knowledge-graph",
   "knowledge graph": "knowledge-graph",
 };

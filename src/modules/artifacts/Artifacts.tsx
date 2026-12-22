@@ -6,11 +6,11 @@
 // code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. The Graph Engine is
 // both: its 3D graph is built in, and the Graph of Thought beside it is a file. A file runs
 // sealed in a frame (seal.ts) and reaches Arcanus only through the bridge (bridge.ts).
-import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, Orbit, PanelRight, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { CalendarCheck, AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, Orbit, PanelRight, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { choosing, AR_ENGINE, CHAT, chatFloats, closeSettings, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
+import { choosing, AR_ENGINE, CHAT, chatFloats, closeSettings, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, SETTINGS, THOUGHTS, useChatInGraph, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -24,7 +24,7 @@ export type ArtifactPage = { id: string; label: string; icon: LucideIcon; view: 
 /** `key`: unique in the strip. A file open in the editor is a tab of the editor page (id "editor"), with its `path`. */
 type Tab = Omit<ArtifactPage, "view"> & { key: string; hint?: string; view?: ReactNode; file?: Artifact; path?: string; dirty?: boolean; close?: () => void };
 
-const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "search-engine.html": Search, "world-map.html": MapPin };
+const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "search-engine.html": Search, "world-map.html": MapPin, "planner-engine.html": CalendarCheck };
 /** The chat's tab. The chat itself is drawn over this pane (chat/ChatPanel.tsx), so what you were typing outlives a change of tab. */
 const CHAT_TAB: Tab = { key: CHAT, id: CHAT, label: "Chat", hint: "talk with Arcanus", icon: MessageSquare };
 const shipped = (file: Artifact) => BUILT_IN_ARTIFACTS.includes(file.name);
@@ -41,12 +41,13 @@ const fileTab = (file: Artifact): Tab => ({
 
 /** The Artifacts, in whichever section they were put. Rendered only while open, so a closed pane costs nothing. */
 /** `ar`: View in AR, drawn beside the AR Engine when it asks (its camera and QR code can't work sealed). */
-export function Artifacts({ pages, ar }: { pages: ArtifactPage[]; ar?: ReactNode }) {
+/** `chat`: the chat, drawn in the Graph Engine under the Graph of Thought while it is open there. */
+export function Artifacts({ pages, ar, chat }: { pages: ArtifactPage[]; ar?: ReactNode; chat?: ReactNode }) {
   const { home, at, wide, front } = usePlace("artifacts");
-  return home ? <ArtifactsPane pages={pages} ar={ar} at={at} wide={wide} front={front} /> : null;
+  return home ? <ArtifactsPane pages={pages} ar={ar} chat={chat} at={at} wide={wide} front={front} /> : null;
 }
 
-function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; ar?: ReactNode; at: Section | null; wide: boolean; front: boolean }) {
+function ArtifactsPane({ pages, ar, chat, at, wide, front }: { pages: ArtifactPage[]; ar?: ReactNode; chat?: ReactNode; at: Section | null; wide: boolean; front: boolean }) {
   const arOpen = useStore(pane, (s) => s.arOpen);
   const chosen = useStore(pane, (s) => s.artifact);
   const back = useStore(pane, (s) => s.artifactBack);
@@ -116,6 +117,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   // The Graph of Thought, beside the Graph Engine's 3D graph. None while it is turned off.
   const thoughtsOpen = useStore(pane, (s) => s.thoughts);
   const list = active?.id === GRAPH ? files?.find((f) => f.name === THOUGHTS) : undefined;
+  const chatHere = useChatInGraph() && active?.id === GRAPH; // under the thoughts, or alone while they are hidden or off
   // The chat floats over the AR Engine and the map (globals.css, data-float). The page inside is told how much of it
   // that covers, measured from where the composer is drawn: across the foot on a phone, else down one side, or (the map,
   // on a wide window) down the middle.
@@ -255,14 +257,15 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
               </aside>
             ) : null}
           </div>
-        ) : list ? (
-          // Side by side, or the thoughts under the graph where the pane is narrow (globals.css).
+        ) : list || chatHere ? (
+          // Side by side, or the thoughts and the chat under the graph where the pane is narrow (globals.css).
           <div className="graph-room">
             <div className="art-split">
               <div className="art-main">{active!.view}</div>
-              {thoughtsOpen ? (
+              {(list && thoughtsOpen) || chatHere ? (
                 <aside className="thought-drawer" aria-label="Graph of Thought">
-                  <Frame file={list} label={artifactTitle(list)} fill />
+                  {list && thoughtsOpen ? <Frame file={list} label={artifactTitle(list)} fill /> : null}
+                  {chatHere ? chat : null}
                 </aside>
               ) : null}
             </div>

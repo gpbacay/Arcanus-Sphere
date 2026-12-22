@@ -87,7 +87,7 @@ const OPENS = /^(?:what|who|whom|whose|where|when|why|how|which|is|are|was|were|
 const FILLER = /^(?:(?:ok|okay|so|now|hey|hi|hello|please|alright|um|uh|well|arcanus|btw|by the way)[,!.\s]+)+/i;
 /** Words that ask, or could be in any talk, without saying what it is about. */
 const ABOUT_NOTHING = new Set(
-  ("example examples detail details list short shorter longer simple simpler simply terms again better different other " +
+  ("yourself example examples detail details list short shorter longer simple simpler simply terms again better different other " +
     "thing things question answer summary summarize help want need like let lets new continue expand elaborate clarify " +
     "translate rewrite rephrase format table bullet points word words sentence way ways kind type best times talk topic " +
     "subject something unrelated else note people time use used using year years first last get got take find start " +

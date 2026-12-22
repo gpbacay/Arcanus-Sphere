@@ -23,8 +23,9 @@ export const THOUGHTS = "graph-of-thought.html";
 export const CHAT = "chat";
 /** Settings, a tab only while it is open: a page built into Arcanus (it takes passwords and keys, which a sealed file must not see). */
 export const SETTINGS = "settings";
-/** The artifacts an open chat floats over: the AR Engine ("" is the tab shown at the start, the same one) and the map. */
-export const chatFloats = (artifact: string) => ["", AR_ENGINE, "world-map.html"].includes(artifact);
+/** The artifacts an open chat stays with: it floats over the AR Engine ("" is the tab shown at the start, the same one)
+ *  and the map, and sits in the Graph Engine under its thoughts (chatInGraph). */
+export const chatFloats = (artifact: string) => ["", AR_ENGINE, "world-map.html", GRAPH].includes(artifact);
 
 /** The section a page is in, or null when it is closed. The chat's is the Artifacts'. */
 export function sectionOf(s: View, page: Page): Section | null {
@@ -46,6 +47,10 @@ export function shownAt(s: View, page: Page): Section | null {
 
 /** A wide window shows the chat: its tab is the one in use, or it is open over the artifact that is. */
 export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || (s.chat && chatFloats(s.artifact)));
+
+/** The chat is drawn in the Graph Engine, under the thoughts it makes, and not in its own panel: there is one chat. Not on
+ *  a phone, where it is a page of its own. */
+export const chatInGraph = (s: View, narrow: boolean) => !narrow && s.artifact === GRAPH && chatShown(s);
 
 /** The File System is drawing the editor itself: that section is expanded, or the File System sits in the center. */
 export const filesDrawEditor = (s: View) => (s.expanded !== null && s[s.expanded] === "files") || shownAt(s, "files") === "center";

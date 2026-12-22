@@ -304,11 +304,6 @@ body {
   width: calc(100% - 16px);
   max-width: calc(var(--chat-w) - 16px);
 }
-.panel > .undo {
-  width: calc(100% - 16px);
-  max-width: calc(var(--chat-w) - 16px);
-  margin: 0 0 8px;
-}
 
 /* The chat lies over the orb: only its header, messages and composer take clicks, so the orb can be dragged between
    them, the chat open or minimized. Minimized, the header stays at the top and the composer at the bottom. */
@@ -1250,15 +1245,15 @@ img.site-icon {
   background: color-mix(in srgb, var(--on-primary) var(--state-pressed), var(--primary));
 }
 
-/* Deletes apply at once; this bar offers the way back for a few seconds. */
+/* Deletes apply at once; this bar offers the way back for a few seconds. In the chat it is a row of the composer, so it is
+   as wide as the message box wherever that goes. Its 16px corner is its button's 12px plus the 4px between them. */
 .undo {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 12px 8px;
   padding: 4px 4px 4px 16px;
-  border-radius: var(--shape-md);
+  border-radius: var(--shape-lg);
   background: var(--surface-container-high);
   font: var(--body-medium);
 }
@@ -3794,6 +3789,40 @@ button.md-wiki:hover {
   min-height: 0;
   border-left: 1px solid var(--outline-variant);
 }
+/* The chat, while it is open here: under the thoughts it makes, in the same column. Minimized, its header and its message
+   box stay at the foot; with the thoughts hidden it has the column to itself. */
+.graph-chat {
+  --msg-trace-w: 100%;
+  display: flex;
+  flex: 0 0 56%;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+}
+.graph-chat:first-child {
+  flex: 1;
+  border-top: 0;
+}
+.graph-chat[data-min] {
+  flex: none;
+  margin-top: auto;
+}
+.graph-chat > .panel-head {
+  flex: none;
+  min-height: 40px;
+  border: 0;
+  border-bottom: 1px solid var(--outline-variant);
+  border-radius: 0;
+}
+.graph-chat[data-min] > .panel-head {
+  margin-bottom: 12px;
+}
+/* At the foot of the screen, its conversations menu opens upward. */
+.graph-chat[data-min] .panel-menu > .menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
 /* No room for both side by side: the list goes under the graph. */
 @container graph-room (max-width: 759px) {
   .graph-room > .art-split {
@@ -3806,6 +3835,9 @@ button.md-wiki:hover {
     flex: 0 0 48%;
     border-top: 1px solid var(--outline-variant);
     border-left: 0;
+  }
+  .thought-drawer:has(.graph-chat:not([data-min])) {
+    flex-basis: 64%;
   }
 }
 .note-graph {
@@ -4567,12 +4599,7 @@ button.md-wiki:hover {
   width: auto;
   max-width: none;
 }
-.panel > .undo {
-  width: auto;
-  max-width: none;
-  margin: 0 8px 8px;
-}
-.panel[data-at] > :is(.thread, .composer, .undo) {
+.panel[data-at] > :is(.thread, .composer) {
   align-self: center;
   width: 100%;
   max-width: 760px;
@@ -4730,7 +4757,7 @@ button.md-wiki:hover {
     width: 100%;
     max-width: var(--chat-w);
   }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > :is(.panel-head, .undo) {
+  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
     width: calc(100% - 16px);
     max-width: calc(var(--chat-w) - 16px);
   }
@@ -4757,7 +4784,7 @@ button.md-wiki:hover {
   .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > * {
     align-self: flex-start;
   }
-  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > :is(.panel-head, .undo) {
+  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .panel-head {
     margin-inline: 8px;
   }
 }
@@ -4976,6 +5003,18 @@ button.md-wiki:hover {
 .status-item[data-bad] {
   color: var(--error);
 }
+/* What is next on the calendar: as long as there is room for, and pressed to open the Planner. */
+.status-item.status-next {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 320px;
+}
+.status-next:hover {
+  color: var(--on-surface);
+}
+.status-next svg {
+  flex: none;
+}
 .status-item[data-live] {
   color: var(--primary);
 }
@@ -4983,7 +5022,7 @@ button.md-wiki:hover {
   flex: 1;
 }
 /* The map's credits give way before anything else in the bar does. */
-.status-item:not(.status-credits) {
+.status-item:not(.status-credits, .status-next) {
   flex: none;
 }
 .status-credits {
@@ -5136,7 +5175,7 @@ button.md-wiki:hover {
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .thread {
     pointer-events: none; /* its messages scroll it */
   }
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > :is(.panel-head, .undo) {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .panel-head {
     margin: 8px 8px 0;
     border: 1px solid var(--outline-variant);
     background: var(--surface-container);

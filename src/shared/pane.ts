@@ -3,8 +3,9 @@
 // also floats over the AR Engine and the map while it is open (`chat`). Any page fits any section, and any page can be closed. A side section can be expanded over the center; the center's page then moves to the other side, and that
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
+import { useIsMobile } from "./hooks/use-mobile";
 import { Store, useStore } from "./store";
-import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, closed, GRAPH, offChat, onlyChat, filesDrawEditor, picked, placed, sectionOf, SETTINGS, settingsClosed, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
+import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatInGraph, chatOpened, chatShown, closed, GRAPH, offChat, onlyChat, filesDrawEditor, picked, placed, sectionOf, SETTINGS, settingsClosed, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
 
 export { AR_ENGINE, CHAT, chatFloats, chatShown, dockInArtifacts, editorInArtifacts, GRAPH, filesDrawEditor, runningArtifact, sectionOf, SECTIONS, SETTINGS, shownAt, THOUGHTS } from "./sections";
 export type { Docked, Page, Section, Side } from "./sections";
@@ -52,6 +53,12 @@ export function usePlace(page: Page) {
   const wide = useStore(pane, (s) => !!s.expanded && s.expanded === sectionOf(s, page));
   const front = useStore(pane, (s) => s.front === page);
   return { home, at, wide, front };
+}
+
+/** The chat is in the Graph Engine now (sections.ts chatInGraph): it draws the chat, and the chat's own panel doesn't. */
+export function useChatInGraph() {
+  const narrow = useIsMobile();
+  return useStore(pane, (s) => chatInGraph(s, narrow));
 }
 
 const phone = () => globalThis.matchMedia?.("(max-width: 767px)").matches ?? false;
