@@ -3,6 +3,8 @@
 //   with the last subject put back in, so it routes like the question it continues.
 // - factsIn: what the user says about themself ("I live in Digos"), as notes kept in .arcanus/memory. Each has a key,
 //   so a newer fact on the same thing replaces the older one ("I moved to Davao") instead of piling up beside it.
+import { Hippocampus } from "gpbacay-arcane/hippocampus";
+import { Occipital } from "gpbacay-arcane/occipital";
 import { same, stem, words } from "./shelf.ts";
 
 /** What the last web search or place was about; forgotten once the talk moves on (brain.ts). */
@@ -107,6 +109,7 @@ const shares = (asked: string[], text: string) => {
  */
 export function newTopic(message: string, turns: { role: string; content: string }[]): boolean {
   const text = message.trim().replace(/’/g, "'").replace(FILLER, "");
+  if (pastAsked(text)) return false; // asked about what was said: nothing new to start
   const asked = topicWords(text);
   if (!asked.length || !turns.some((t) => t.role === "user" && topicWords(t.content).length)) return false;
   if (!CHANGED.test(text) && (LEANS.test(text) || !OPENS.test(text))) return false;
@@ -253,9 +256,13 @@ export function coreOf(notes: { id: string; text: string }[], chars = 400): stri
   return out;
 }
 
-/** Turns that fell out of the window, as exchanges (a question and the reply to it), so recall can bring back the one
- *  a message is about: what Letta calls recall memory. Each is cut short; `id` is its place in the conversation. */
-export function exchanges(turns: { role: string; content: string }[], chars = 280): { id: string; text: string }[] {
+/**
+ * Turns that fell out of the window, as exchanges (a question and the reply to it), so recall can bring back the one
+ * a message is about: what Letta calls recall memory. `id` is its place in the conversation. They are searched whole
+ * and cut only when read (excerpt): cut at 280 characters before indexing, a fact at the end of a long reply could not
+ * be found. ponytail: the first 4,000 characters of each side, so a pasted book doesn't stall the indexing.
+ */
+export function exchanges(turns: { role: string; content: string }[], chars = 4000): { id: string; text: string }[] {
   const cut = (s: string) => (s.length > chars ? `${s.slice(0, chars)}…` : s);
   const out: { id: string; text: string }[] = [];
   turns.forEach((t, i) => {
@@ -283,4 +290,132 @@ export function archive(chats: { id: string; title: string; turns: { role: strin
     )
     .sort((a, b) => a.at - b.at)
     .slice(-most);
+}
+
+// ------------------------------------------------------------------ recall
+
+const recallers = new Map<string, { key: string; memory: Hippocampus }>();
+
+/** The `k` notes most like `text`, by words and `letters` (Hippocampus + Occipital). Nothing when none share a word. */
+export function recallNotes<T extends { id: string; text: string }>(text: string, all: T[], k = 2, slot = "notes", letters = true): T[] {
+  const key = JSON.stringify(all);
+  let kept = recallers.get(slot);
+  if (kept?.key !== key) {
+    const memory = new Hippocampus(null, { k, occipital: letters ? new Occipital() : null });
+    for (const note of all) memory.remember(note.text, note.id);
+    recallers.set(slot, (kept = { key, memory }));
+  }
+  return kept.memory.neighbors(text).flatMap((n) => all.filter((note) => note.id === n.label));
+}
+
+/** Up to `k` of `all` recalled for `text`, and only those about it (touches): the nearest is not always. */
+export const recallAbout = <T extends { id: string; text: string }>(text: string, all: T[], k: number, slot: string, letters = true) =>
+  recallNotes(text, all, k + 2, slot, letters)
+    .filter((n) => touches(text, n.text))
+    .slice(0, k);
+
+/** `text` in at most `chars`, cut around where it says the most of what is `asked` (stems); from its start when none. */
+function around(text: string, asked: string[], chars: number): string {
+  if (text.length <= chars) return text;
+  const size = Math.max(0, chars - 2); // room for the two "…"
+  const hits = [...text.matchAll(/\p{L}{3,}/gu)].filter((m) => asked.some((a) => same(stem(m[0].toLowerCase()), a))).map((m) => m.index);
+  const held = (at: number) => hits.filter((h) => h >= at && h < at + size * 0.75).length;
+  const best = hits.reduce((top, at) => (held(at) > held(top) ? at : top), hits[0] ?? 0);
+  const from = Math.max(0, Math.min(best - Math.floor(size / 4), text.length - size));
+  return `${from ? "…" : ""}${text.slice(from, from + size).trim()}${from + size < text.length ? "…" : ""}`;
+}
+
+/** An exchange ("Q: …\nA: …") in at most `chars`. The reply gets most of the room: it holds what was said. */
+function excerpt(exchange: string, question: string, chars: number): string {
+  if (exchange.length <= chars) return exchange;
+  const asked = topicWords(question);
+  const at = exchange.indexOf("\nA: ");
+  if (at < 0) return around(exchange, asked, chars);
+  const q = around(exchange.slice(0, at), asked, Math.round(chars / 3));
+  return `${q}\nA: ${around(exchange.slice(at + 4), asked, chars - q.length - 4)}`;
+}
+
+// ------------------------------------------------------------------ asked by when
+
+// A question about our own talk ("did we talk", "you told me", "our chat"), and the time it asks about.
+const ASKING = /^(?:(?:so|and|hey|ok(?:ay)?)[,\s]+)*(?:what|which|when|who|how|did|do|does|can|could|will|would|have|tell|remind|show|list|recap|summari[sz]e)\b|\?\s*$/i;
+const OUR_TALK = /\b(?:(?:did|have|had) (?:we|i|you)(?: \w+)? (?:talk|discuss|say|said|ask|chat|speak|spoke|mention|tell|told)|(?:we|i|you)(?:'ve| have| had)? (?:talked|discussed|said|asked|chatted|spoke|spoken|mentioned|told)|(?:was|were) (?:we|i|you) (?:talking|discussing|saying|asking|chatting)|our (?:last )?(?:talk|chat|conversation)s?)\b/i;
+// ponytail: days, weeks and months. A weekday ("on Monday") or a date finds nothing by time; add it here if asked for.
+const WHEN = /\b(?:the day before yesterday|yesterday|last night|today|this morning|(\d{1,3}|a|one|two|three|four|five|six|seven) days? ago|this week|last week|this month|last month)\b/i;
+const COUNTS: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+/** Words of asking about our talk: they say nothing about which thing was talked of. */
+const TALK_WORDS = new Set("ask asked asking talk talked talking discuss discussed discussing say said saying chat chatted chatting spoke spoken speak mention mentioned tell told remind recap summarize summarise conversation".split(" "));
+
+/** The time `question` asks our talk about ("what did we talk about yesterday?"), as [from, to) on this device's
+ *  clock and in the words that said it; null when it isn't such a question. */
+export function pastAsked(question: string, now = Date.now()): { from: number; to: number; said: string } | null {
+  const text = question.trim().replace(/’/g, "'");
+  const found = ASKING.test(text) && OUR_TALK.test(text) ? text.match(WHEN) : null;
+  if (!found) return null;
+  const said = found[0].toLowerCase();
+  const today = new Date(now);
+  const day = (back: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
+  const month = (back: number) => new Date(today.getFullYear(), today.getMonth() - back, 1).getTime();
+  const monday = (today.getDay() + 6) % 7; // days since this week's Monday
+  const count = found[1] ? (COUNTS[found[1].toLowerCase()] ?? Number(found[1])) : 0;
+  const [from, to] =
+    count ? [day(count), day(count - 1)]
+    : said === "the day before yesterday" ? [day(2), day(1)]
+    : said === "yesterday" || said === "last night" ? [day(1), day(0)]
+    : said === "this week" ? [day(monday), day(-1)]
+    : said === "last week" ? [day(monday + 7), day(monday)]
+    : said === "this month" ? [month(0), day(-1)]
+    : said === "last month" ? [month(1), month(0)]
+    : [day(0), day(-1)];
+  return { from, to, said };
+}
+
+// ------------------------------------------------------------------ what was said before
+
+/** What was said, in at most `chars` characters: a section that cuts itself around what was asked (harness assemble). */
+export type Recalled = (chars: number) => string;
+type Chatted = { id: string; title: string; turns: { role: string; content: string; at: number }[] };
+type Said = ReturnType<typeof archive>[number];
+
+const nothing: Recalled = () => "";
+
+const quoted = (e: Said, question: string): Recalled => (chars) => {
+  const head = `In ${e.where}:\n`;
+  return `${head}${excerpt(e.text, question, chars - head.length)}`;
+};
+
+/** The exchange of these earlier turns that `question` is most about. */
+export function recallOlder(question: string, turns: { role: string; content: string }[]): Recalled {
+  const [e] = recallAbout(question, exchanges(turns), 1, "turns", false);
+  return e ? (chars) => excerpt(e.text, question, chars) : nothing;
+}
+
+/**
+ * What was said before that `question` is about. Asked by its words, the exchange of another conversation than `here`
+ * (whose older turns recallOlder reads). Asked by time, what was said then, in any conversation, `here` too: the one
+ * that names what is asked about, or else what was asked, newest first.
+ * Letters (Occipital) are left out: touches() drops a match with no word in common anyway, and on 300 exchanges of
+ * 2,000 characters they made the index ten times slower.
+ */
+export function recallPast(question: string, chats: Chatted[], here?: string, now = Date.now()): Recalled {
+  const when = pastAsked(question, now);
+  if (!when) {
+    const [e] = recallAbout(question, archive(chats.filter((c) => c.id !== here)), 1, "archive", false);
+    return e ? quoted(e, question) : nothing;
+  }
+  const then = archive(chats, Infinity).filter((e) => e.at >= when.from && e.at < when.to).reverse();
+  if (!then.length) return (chars) => `Nothing was said ${when.said} in the conversations kept on this device.`.slice(0, chars);
+  const about = words(question.toLowerCase().replace(when.said, "")).filter((w) => !ABOUT_NOTHING.has(w) && !TALK_WORDS.has(w)).map(stem);
+  const hit = about.length ? then.find((e) => shares(about, e.text)) : undefined;
+  if (hit) return quoted(hit, question);
+  return (chars) => {
+    let out = `Asked ${when.said}, newest first:`;
+    for (const e of then) {
+      const q = e.text.split("\nA: ")[0].slice(3).replace(/\s+/g, " ");
+      const line = `- ${q.length > 80 ? `${q.slice(0, 80)}…` : q}`;
+      if (out.length + line.length + 1 > chars) break;
+      out += `\n${line}`;
+    }
+    return out.slice(0, chars);
+  };
 }

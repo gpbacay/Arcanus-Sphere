@@ -124,7 +124,7 @@ export function keepPronouns(text: string, facts: string[]): string {
 
 /** What Arcanus can really do, as it says it ("I can …"). The only abilities the model is told about, so it has no
  *  reason to invent others. */
-export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them", "tell you this computer's specs", "remember notes", "answer from the books you add", "run your skills", "read and edit my own files", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
+export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them", "write something for you in Notepad", "tell you this computer's specs", "make files and folders, save the code I write, and tell you where they are", "remember notes", "answer from the books you add", "run your skills", "read and edit my own files", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
 
 /** The answer to "what can you do": the abilities themselves, so a small model cannot invent or disown any. */
 export const featuresReply = `I can ${abilities.slice(0, -1).join(", ")}, and ${abilities.at(-1)}. Searching the web and reading the roads to a place need a connection. Everything else runs on your device. What shall we try?`;
@@ -627,7 +627,14 @@ export function liveTurns(history: ChatTurn[], said: string, context: Section[] 
   };
 }
 
-export type Section = { label: string; text: string; /** Lower goes in first when space is short. */ priority: number };
+export type Section = {
+  label: string;
+  text: string;
+  /** Lower goes in first when space is short. */
+  priority: number;
+  /** This section in `chars`, for one that cutting from the end would rob of what matters (a recalled reply). */
+  cut?: (chars: number) => string;
+};
 export type Assembled = { sections: { label: string; text: string }[]; report: { label: string; chars: number; of: number }[]; used: number };
 
 /**
@@ -642,6 +649,7 @@ export function assemble(sections: Section[], budget: number): Assembled {
   for (const section of [...given].sort((a, b) => a.priority - b.priority)) {
     const text = section.text.trim();
     if (text.length <= left) kept.set(section, text);
+    else if (left >= 80 && section.cut) kept.set(section, section.cut(left));
     else if (left >= 80) {
       const head = text.slice(0, left - 1);
       const end = head.lastIndexOf("\n");

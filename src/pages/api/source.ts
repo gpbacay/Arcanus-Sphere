@@ -5,6 +5,7 @@
 //   POST /api/source { op: "read", path }     -> { text }          (404 when it isn't there)
 //   POST /api/source { op: "write", path, text } | { op: "mkdir", path } | { op: "remove", path } | { op: "rename", path, to }
 //   POST /api/source { op: "files" }          -> { files }         (every file git tracks or would track)
+//   POST /api/source { op: "places" }         -> { folders }       (your home, Desktop, Documents, Downloads …)
 //   POST /api/source { op: "search", query, matchCase?, wholeWord?, regex?, limit? } -> { hits, more } (git grep)
 //   POST /api/source { op: "git", args }      -> { out, code }     (one git command, see gitArgs)
 //   POST /api/source { op: "run", path, line } -> the output, streamed as it comes (one shell line in that folder:
@@ -22,6 +23,7 @@
 // ponytail: a symlink inside the project that points outside it is followed. Check realpath if the project ever holds one.
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
@@ -46,6 +48,23 @@ function at(rel: unknown, needsName = false, pc = false) {
   const parts = sourceParts(rel);
   if (needsName && !parts.length) throw new Error("That is my whole source, not a file or folder in it.");
   return path.join(ROOT, ...parts);
+}
+
+/** Where this computer keeps your folders, forward slashes, "root" for a disk without a letter. Windows often moves
+ *  Desktop and Documents into OneDrive, so it is asked rather than assumed. */
+async function places() {
+  const home = os.homedir();
+  const folders: Record<string, string> = { home };
+  for (const name of ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"]) folders[name.toLowerCase()] = path.join(home, name);
+  if (process.platform === "win32") {
+    const ask = ["Desktop", "MyDocuments", "MyPictures", "MyMusic", "MyVideos"].map((f) => `[Environment]::GetFolderPath('${f}')`);
+    const out = await new Promise<string>((resolve) =>
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${ask.join("; ")}`], { windowsHide: true, timeout: 20_000 }, (_err, stdout) => resolve(stdout)),
+    );
+    const found = out.split(/\r?\n/).map((line) => line.trim());
+    ["desktop", "documents", "pictures", "music", "videos"].forEach((key, i) => found[i] && (folders[key] = found[i]));
+  }
+  return Object.fromEntries(Object.entries(folders).map(([key, at]) => [key, at.startsWith("/") ? `root${at}` : at.replace(/\\/g, "/")]));
 }
 
 /** One git command in the project. It never waits for a password or an editor: there is no one at this terminal. */
@@ -232,6 +251,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (listed.code) throw new Error(listed.out);
         return res.json({ files: listed.out.split("\n").filter(Boolean) });
       }
+      case "places":
+        return res.json({ folders: await places() });
       case "search": {
         if (typeof body.query !== "string" || !body.query.trim()) throw new Error("Words to search for are needed.");
         // git grep: tracked and untracked files, never ignored ones; -I skips binaries. The search engine's options:

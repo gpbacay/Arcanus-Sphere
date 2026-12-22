@@ -1,8 +1,8 @@
 "use client";
 
 // Arcanus on this computer: what it is (specs), opening apps, and working them through open computer use (the
-// /api/device route). Each user command is one action; Arcanus never chains actions on its own, so text it reads
-// from a page or a window can't steer it.
+// /api/device route). Arcanus does the one action you ask for, or the steps you list, and never chains actions of its
+// own, so text it reads from a page or a window can't steer it.
 import { recallNotes, type Outcome } from "@/modules/brain";
 import { errorText } from "@/shared/store";
 import { appLines, deviceUsed, expectAnswer, focusTarget, looks, parseTree, pickElement, risky, riskyKey, scrollTarget, SHORTCUTS, specLines, typedKeys, type Command, type Element, type Specs } from "./command";
@@ -86,13 +86,16 @@ let lastApp: string | undefined;
 let last: Extract<Command, { kind: "scroll" | "shortcut" | "key" }> | null = null;
 
 /** What Arcanus asked about before doing it ("Shall I click Delete?"): done only if the next thing said is yes. */
-type Held = { app: string } & ({ key: string } | { element: Element; how?: "double" | "right" });
+type Held = { app: string; /** the steps you listed after this one, done once you say yes */ then?: Command[] } & ({ key: string } | { element: Element; how?: "double" | "right" });
 let held: Held | null = null;
 
-function ask(what: Held, reply: string, why: string): Outcome {
+/** An outcome that leaves the rest of a list of steps undone: it failed, or it waits for your yes. */
+type Step = Outcome & { halted?: boolean };
+
+function ask(what: Held, reply: string, why: string): Step {
   held = what;
   expectAnswer(true);
-  return { step: { label: "Asked first", description: why }, reply };
+  return { step: { label: "Asked first", description: why }, reply, halted: true };
 }
 
 const shortcutKey = (name: keyof typeof SHORTCUTS) => {
@@ -101,6 +104,7 @@ const shortcutKey = (name: keyof typeof SHORTCUTS) => {
 };
 
 const STATE = { include_screenshot: false, max_tree_nodes: 600 };
+const WHOLE = 10_000; // characters of each element's text, instead of 500: what was typed may be at a document's end
 
 /** Typos ("clik sav") miss the plain title match; Hippocampus with Occipital matches by letters too. */
 function recallElement(elements: ReturnType<typeof parseTree>, target: string) {
@@ -109,7 +113,7 @@ function recallElement(elements: ReturnType<typeof parseTree>, target: string) {
 }
 
 /** Click, then look: open computer use reports a click as done even when the app ignored it. */
-async function click(app: string, { index, role, title }: Element, how: "double" | "right" | undefined, before: string): Promise<Outcome> {
+async function click(app: string, { index, role, title }: Element, how: "double" | "right" | undefined, before: string): Promise<Step> {
   const after = await act("click", { app, element_index: index, ...(how === "double" ? { click_count: 2 } : how === "right" ? { mouse_button: "right" } : {}) });
   const name = title || role;
   const did = how === "double" ? "Double-clicked" : how === "right" ? "Right-clicked" : "Clicked";
@@ -123,33 +127,104 @@ async function click(app: string, { index, role, title }: Element, how: "double"
   return {
     step: { label: did, description: `open computer use · click · ${app}`, results: [`${index} ${role} ${name}`, ...(landed ? [] : ["the window didn't change"])] },
     reply: landed ? `${did} "${name}" in ${app}.` : `I clicked "${name}" in ${app}, but I don't see anything change.`,
+    halted: !landed,
   };
+}
+
+/** A window just opened takes a moment to exist: look until it does, up to 8 s. */
+async function appeared(app: string, guard: () => void) {
+  for (let i = 0; i < 16; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    guard();
+    if (await act("get_app_state", { app, ...STATE }).then(() => true, () => false)) return;
+  }
+}
+
+/**
+ * Put `text` on a blank page in Notepad (the model wrote it, or you quoted it). Notepad reopens your earlier tabs, so a
+ * page with words in it is never written on: a new one is opened, and without one nothing is written.
+ */
+export async function writeNote(text: string, guard: () => void = () => undefined): Promise<{ label: string; reply: string }> {
+  const app = await openApp("Notepad");
+  if (!app) return { label: "No such app", reply: "I don't find Notepad here." };
+  await appeared(app, guard);
+  const look = async () => parseTree(await act("get_app_state", { app, ...STATE, text_limit: WHOLE }));
+  const page = (elements: Element[]) => elements.find((e) => /^(?:document|edit)$/.test(e.role));
+  const blank = (e?: Element) => Boolean(e) && !/\bValue: /.test(e!.title);
+  let elements = await look();
+  if (!blank(page(elements))) {
+    guard();
+    await pressKey(app, "ctrl+n", elements);
+    elements = await look();
+  }
+  const sheet = page(elements);
+  if (!sheet || !blank(sheet)) return { label: "Nothing written", reply: "I couldn't get a blank page in Notepad, so I wrote nothing over what's there." };
+  guard();
+  await act("set_value", { app, element_index: sheet.index, value: text });
+  const first = text.trim().split("\n")[0].trim().slice(0, 40); // the window shows line breaks its own way
+  const shown = page(await look())?.title.includes(first);
+  return shown ? { label: "Typed into Notepad", reply: "It's in Notepad, on a page of its own, not saved." } : { label: "Not seen", reply: "I sent it to Notepad, but I don't see it there, so check the window." };
+}
+
+/**
+ * The steps you listed ("open Notepad and type hello"), in order, each done after the one before it. It stops at the
+ * first that fails or that needs your yes, and after a yes carries on. "Stop" ends it between steps (guard).
+ */
+export async function operateSteps(steps: Command[], question: string, guard: () => void = () => undefined): Promise<Outcome> {
+  const said: string[] = [];
+  for (const [i, command] of steps.entries()) {
+    let out: Step | null;
+    try {
+      if (steps[i - 1]?.kind === "open" && lastApp) await appeared(lastApp, guard);
+      out = await operate(command, question, guard);
+    } catch (err) {
+      guard(); // stopped: nothing more to say
+      out = { step: { label: "Failed" }, reply: `I couldn't: ${errorText(err)}`, halted: true };
+    }
+    out ??= { step: { label: "No such app" }, reply: command.kind === "open" ? `I don't find an app called ${command.app} here.` : "I don't know which app that is for.", halted: true };
+    if (out.reply) said.push(out.reply);
+    if (out.facts) return { ...out, step: { ...out.step, results: [...said, ...(out.step.results ?? [])] } }; // a last "read"
+    if (out.halted) {
+      const rest = steps.slice(i + 1);
+      if (held && rest.length) held.then = rest; // operate clears `held` first, so it is this step's question
+      else if (rest.length) said.push(`I stopped there, so ${rest.length === 1 ? "the last step isn't" : `the last ${rest.length} steps aren't`} done.`);
+      return { step: { label: held ? "Asked first" : "Stopped partway", description: `step ${i + 1} of ${steps.length}`, results: said }, reply: said.join(" ") };
+    }
+  }
+  return { step: { label: `Did ${steps.length} steps`, description: "open computer use · in the order you said", results: said }, reply: said.join(" ") };
 }
 
 /**
  * Carry out a device command. Null hands the message on to the language model (an app that isn't there).
  * `guard` throws once the turn is over (brain think): it is called after each look at the window, right before acting.
  */
-export async function operate(command: Command, question: string, guard: () => void = () => undefined): Promise<Outcome | null> {
+export async function operate(command: Command, question: string, guard: () => void = () => undefined): Promise<Step | null> {
+  if (command.kind === "write") return null; // the language model writes it first (chat/conversation, writeNote)
   const waiting = held;
   held = null; // any other command drops what was asked
   expectAnswer(false);
   if (command.kind === "answer") {
     if (!waiting) return null;
     if (!command.yes) return { step: { label: "Left it alone", description: "You said no" }, reply: "Okay, I won't." };
-    const { app } = waiting;
+    const { app, then } = waiting;
+    // What was listed after the step you just allowed.
+    const carryOn = async (first: Step): Promise<Step> => {
+      if (!then?.length || first.halted) return first;
+      const more = await operateSteps(then, question, guard);
+      return { ...more, reply: [first.reply, more.reply].filter(Boolean).join(" ") };
+    };
     const state = await act("get_app_state", { app, ...STATE });
     guard();
     const elements = parseTree(state);
     if ("key" in waiting) {
       await pressKey(app, waiting.key, elements);
-      return { step: { label: "Pressed a key", description: `open computer use · press_key · ${app}`, results: [waiting.key] }, reply: `Pressed ${waiting.key} in ${app}.` };
+      return carryOn({ step: { label: "Pressed a key", description: `open computer use · press_key · ${app}`, results: [waiting.key] }, reply: `Pressed ${waiting.key} in ${app}.` });
     }
     // The window may have changed while you decided: only the very thing that was asked about is clicked.
     const same = elements.filter((e) => e.role === waiting.element.role && e.title === waiting.element.title);
     const element = same.find((e) => e.index === waiting.element.index) ?? (same.length === 1 ? same[0] : null);
-    if (!element) return { step: { label: "Looked again", description: "What I asked about has changed" }, reply: `"${waiting.element.title}" isn't where it was, so I left it alone.` };
-    return click(app, element, waiting.how, state);
+    if (!element) return { step: { label: "Looked again", description: "What I asked about has changed" }, reply: `"${waiting.element.title}" isn't where it was, so I left it alone.`, halted: true };
+    return carryOn(await click(app, element, waiting.how, state));
   }
   if (command.kind === "again") {
     if (!last || (command.scale !== 1 && last.kind !== "scroll")) return null;
@@ -172,7 +247,7 @@ export async function operate(command: Command, question: string, guard: () => v
   const app = command.app ?? lastApp;
   if (!app) {
     if (command.kind === "type") return null; // "type something" with nothing open is likely chat
-    return { step: { label: "Which app?", description: "No app named and none used yet" }, reply: `Which app? For example: "${command.kind === "read" ? "read the Notepad window" : "click Save in Notepad"}".` };
+    return { step: { label: "Which app?", description: "No app named and none used yet" }, reply: `Which app? For example: "${command.kind === "read" ? "read the Notepad window" : "click Save in Notepad"}".`, halted: true };
   }
   lastApp = app;
   const repeats = command.kind === "scroll" || command.kind === "shortcut" || command.kind === "key";
@@ -181,7 +256,7 @@ export async function operate(command: Command, question: string, guard: () => v
   const via = (tool: string) => `open computer use · ${tool} · ${app}`;
 
   // Every action needs a fresh look first: element indexes, and the app itself, come from get_app_state.
-  const state = await act("get_app_state", { app, ...STATE, ...(command.kind === "read" ? { text_limit: 1000 } : {}) });
+  const state = await act("get_app_state", { app, ...STATE, ...(command.kind === "read" ? { text_limit: 1000 } : command.kind === "type" ? { text_limit: WHOLE } : {}) });
   guard();
   const elements = parseTree(state);
 
@@ -190,8 +265,15 @@ export async function operate(command: Command, question: string, guard: () => v
     // type_text posts window messages, which apps like Calculator and the new Notepad ignore while reporting success.
     // When the text doesn't show up, type it as real keystrokes instead.
     const seen = (tree: string) => parseTree(tree).map((e) => e.title).join("\n").split(command.text).length; // names, not frame numbers
-    const keys = seen(after) > seen(state) ? null : typedKeys(command.text);
-    if (keys) for (const key of keys) await pressKey(app, key, elements);
+    // type_text answers with the window cut at 500 characters, so a miss is checked with one more, whole look.
+    const shown = seen(after) > seen(state) || seen(await act("get_app_state", { app, ...STATE, text_limit: WHOLE })) > seen(state);
+    const keys = shown ? null : typedKeys(command.text);
+    if (!shown && !keys) return { step: { label: "Not typed", description: via("type_text"), results: [command.text] }, reply: `I sent that to ${app}, but I don't see it there, so I can't say it was typed.`, halted: true };
+    if (keys)
+      for (const key of keys) {
+        guard(); // "stop" ends the typing too
+        await pressKey(app, key, elements);
+      }
     return { step: { label: "Typed", description: via(keys ? "press_key" : "type_text"), results: [command.text] }, reply: `Typed it into ${app}.` };
   }
   if (command.kind === "key" || command.kind === "shortcut") {
@@ -215,7 +297,7 @@ export async function operate(command: Command, question: string, guard: () => v
   const named = pickElement(elements, command.target, command.role);
   const element = named ?? recallElement(elements, command.target);
   if (!element) {
-    return { step: { label: "Looked for it", description: via("get_app_state"), results: [`${elements.length} elements, none named "${command.target}"`] }, reply: `I don't see "${command.target}" in ${app}.` };
+    return { step: { label: "Looked for it", description: via("get_app_state"), results: [`${elements.length} elements, none named "${command.target}"`] }, reply: `I don't see "${command.target}" in ${app}.`, halted: true };
   }
   const { how } = command;
   // The closest name is a guess, and a misheard word finds one too: it is asked about, never clicked.

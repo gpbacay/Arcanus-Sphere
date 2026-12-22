@@ -53,6 +53,9 @@ const files = (pc: boolean) => ({
 export const sourceFs = files(false);
 export const pcFs = files(true);
 
+/** Where this computer keeps your Desktop, Documents and the rest, as This PC names places. */
+export const knownFolders = async () => (await call<{ folders: Record<string, string> }>({ op: "places" })).folders;
+
 /** Every file of the source that git tracks or would track. */
 export const sourceFiles = async () => (await call<{ files: string[] }>({ op: "files" })).files;
 

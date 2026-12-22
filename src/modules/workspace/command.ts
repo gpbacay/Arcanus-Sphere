@@ -141,3 +141,126 @@ export function redirect(line: string): { command: string; to?: string; append?:
   }
   return { command: line.trim() };
 }
+
+// ------------------------------------------------------------------ making files and folders
+
+/** What a message asks Arcanus to make, or asks about what it made. `place` "" is none said: it goes in my own files. */
+export type MakeCommand =
+  | { kind: "folder"; name: string; place: string }
+  | { kind: "file"; name: string; place: string; content: string }
+  /** Code: the language model writes it, then it is saved (make.ts saveCode). `name` "" is none said. */
+  | { kind: "code"; name: string; place: string }
+  /** "Where is it?", or with `open`, "open it". */
+  | { kind: "where"; open: boolean }
+  /** The folder, after "Which folder?". */
+  | { kind: "place"; place: string }
+  /** Yes or no to "Shall I create …?". */
+  | { kind: "answer"; yes: boolean };
+
+let made = "", fresh = false, waiting: "yes" | "place" | null = null, askedAt = 0;
+const ASK_MS = 60_000;
+/** A file or folder was just made: a bare "where is it" or "open it" is about it. */
+export const noteMade = (path: string) => void ([made, fresh] = [path, true]);
+export const lastMade = () => made;
+/** Arcanus asked for a yes or a folder: for a minute, the next message may be it. */
+export const awaitReply = (what: "yes" | "place" | null) => void ([waiting, askedAt] = [what, Date.now()]);
+/** Whether a message sent at `sentAt` came before the question now waiting, so it can't be its answer. */
+export const madeSentTooSoon = (sentAt: number) => waiting !== null && sentAt < askedAt;
+/** The talk moved on: "it" is no longer what I made, and what I asked is dropped. */
+export const madeMovedOn = () => void ([fresh, waiting] = [false, null]);
+
+// A place as it is said: a folder the computer knows, my own files, a drive or a path, or "the X folder".
+const KNOWN_PLACE = String.raw`(?:(?:my|the|this)\s+)?(?:desktop|documents?|downloads?|pictures|music|videos|home|computer|device|pc|laptop|machine|disk|hard drive)(?:\s+(?:folder|directory))?`;
+const PLACE = String.raw`(?:${KNOWN_PLACE}|(?:(?:your|my|arcanus'?s?)\s+)?(?:own\s+)?(?:files|file system|filesystem|workspace)|(?:drive\s+)?[a-z]:(?:[\\/][^:*?"<>|]*)?|/[\w .\\/-]+|(?:[\w.-]+/)+[\w.-]*|(?:(?:the|my)\s+)?(?!(?:a|an|the|my|each|every|any|some|this|that|one|new)\s)[\w.-]+(?:\s+[\w.-]+)?\s+(?:folder|directory))`;
+const PREP = "(?:in|on|inside|under|at|to|into)";
+const PLACE_FIRST = new RegExp(String.raw`^${PREP}\s+(${PLACE})\s+((?:called|named)\s+.+)$`, "i");
+const PLACE_LAST = new RegExp(String.raw`^(.*?)(?:^|\s+)${PREP}\s+(${PLACE})$`, "i");
+const BARE_PLACE = new RegExp(String.raw`^(?:(?:save|put)\s+(?:it\s+)?)?(?:${PREP}\s+)?(${PLACE})(?:\s+please)?$`, "i");
+
+const ASKED = /^(?:(?:please|arcanus|hey arcanus|can you|could you|would you|now|also)[,\s]+)+/i;
+const YES_TO = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm)(?:\s+(?:please|do it|go ahead))?$/i;
+const NO_TO = /^(?:no|nope|don'?t|cancel|stop|never ?mind)(?:\s+(?:please|thanks|thank you|don'?t|do it))?$/i;
+const MAKE = /^(?:make|create|add|start|new|set up)\s+(?:me\s+)?(?:(?:a|an|another)\s+)?(?:new\s+)?(?:(?:empty|blank)\s+)?(?:(text|python|javascript|typescript|html|css|json|markdown)\s+)?(folder|directory|file)(?![\w-])(?!\s+system)\s*(.*)$/i;
+const CONTENT = /\s+(?:saying|containing|that says|with\s+(?:the\s+)?(?:text|content|words?))\s+([\s\S]+)$/i;
+const CONTENT_PLACE = /^([\s\S]*?)\s+(?:on|in|to)\s+((?:my|the)\s+(?:desktop|documents?|downloads?)(?:\s+folder)?|[a-z]:[\\/][^:*?"<>|]*)$/i;
+const CODE_ASKED = /^(?:(?:write|code|create|make|build|generate|implement|develop|program)\s+(?:me\s+)?(?:(?!(?:about|on|for|of|with|to|in|that|which)\s)[\w+#.'-]+\s+){0,4}?(?:script|program|function|code|snippet|app|game|web ?page|website|component|regex|html|css)\b(?!\s+of\b)|code\s+(?:me\s+)?(?:up\s+)?(?:a|an)\s|(?:give|send|show)\s+me\s+(?:[\w+#.'-]+\s+){0,3}?(?:code|script)\b)/i;
+const CODE_PLACE = new RegExp(String.raw`(?:\b(?:save|put|store|keep)(?:\s+(?:it|this|that|them|the (?:file|script|code)))?\s+${PREP}\s+(${PLACE})$|\b(?:script|program|code|app|page|website|function|file)\s+${PREP}\s+(${KNOWN_PLACE})\b)`, "i");
+const CODE_NAME = /\b(?:called|named)\s+["“']?([\w.-]*\w)|\bsave\s+(?:it\s+|this\s+|that\s+)?(?:as|to)\s+["“']?([\w-]+\.\w+)/i;
+const WHERE_MADE = /^(?:so\s+|and\s+)?where(?:'s|\s+is|\s+are|\s+was)?\s+(?:did\s+you\s+(?:save|put|create|make|store)\s+(?:it|that|them|(?:the|that|my)\s+(?:new\s+)?(?:file|folder|code|script))|(?:the|that|my)\s+(?:new\s+)?(?:file|folder|directory|code|script)(?:\s+you\s+(?:just\s+)?(?:made|created|saved|wrote))?(?:\s+(?:located|saved|stored|at))?)$/i;
+const WHERE_IT = /^(?:so\s+|and\s+)?(?:where(?:'s|\s+is|\s+was)\s+(?:it|that)(?:\s+(?:located|saved|stored))?(?:\s+at)?|where\s+did\s+(?:it|that)\s+go|(?:what(?:'s|\s+is)\s+)?(?:its|the)\s+(?:file\s+|full\s+)?path(?:\s+(?:of|to)\s+it)?)$/i;
+const OPEN_IT = /^(?:open|show(?:\s+me)?)\s+(?:it|that(?:\s+(?:file|folder))?|(?:the|that)\s+(?:new\s+)?(?:file|folder)(?:\s+you\s+(?:just\s+)?(?:made|created))?)$/i;
+const EXT: Record<string, string> = { text: "txt", python: "py", py: "py", javascript: "js", js: "js", typescript: "ts", ts: "ts", tsx: "tsx", jsx: "jsx", html: "html", css: "css", json: "json", markdown: "md", bash: "sh", sh: "sh", shell: "sh", powershell: "ps1", java: "java", c: "c", cpp: "cpp", "c++": "cpp", csharp: "cs", "c#": "cs", go: "go", rust: "rs", ruby: "rb", php: "php", sql: "sql" };
+
+const unquoted = (s: string) => s.trim().replace(/^["“']+|["”']+$/g, "").trim();
+
+function splitPlace(input: string): [string, string] {
+  const said = input.trim();
+  const first = said.match(PLACE_FIRST);
+  if (first) return [first[2].trim(), first[1].trim()];
+  const last = said.match(PLACE_LAST);
+  return last ? [last[1].trim(), last[2].trim()] : [said, ""];
+}
+
+function codeCommand(text: string): MakeCommand {
+  const place = text.match(CODE_PLACE), name = text.match(CODE_NAME);
+  return { kind: "code", name: name?.[1] ?? name?.[2] ?? "", place: place?.[1] ?? place?.[2] ?? "" };
+}
+
+/** The file or folder command in `input`, or null when it asks nothing of the kind. */
+export function makeCommand(input: string): MakeCommand | null {
+  const bare = input.trim().replace(/[.!?]+$/, "");
+  if (waiting && Date.now() - askedAt < ASK_MS) {
+    const said = bare.replace(/,/g, "").replace(/’/g, "'");
+    if (YES_TO.test(said)) return { kind: "answer", yes: true };
+    if (NO_TO.test(said)) return { kind: "answer", yes: false };
+    const place = waiting === "place" ? said.match(BARE_PLACE)?.[1] : undefined;
+    if (place) return { kind: "place", place };
+  }
+  const text = bare.replace(ASKED, "").replace(/\s+(?:please|for me)$/i, "").trim();
+  if (WHERE_MADE.test(text) || (fresh && WHERE_IT.test(text))) return { kind: "where", open: false };
+  if (fresh && OPEN_IT.test(text)) return { kind: "where", open: true };
+  if (/\bartifact\b/i.test(text)) return null; // the artifact route's
+  const m = text.match(MAKE);
+  if (!m) return CODE_ASKED.test(text) ? codeCommand(text) : null;
+  const folder = m[2].toLowerCase() !== "file";
+  let rest = ` ${m[3]}`, content = "", place = "";
+  const held = folder ? null : rest.match(CONTENT);
+  if (held) {
+    rest = rest.slice(0, held.index);
+    content = held[1];
+    const there = content.match(CONTENT_PLACE);
+    if (there) [content, place] = [there[1], there[2]];
+    content = unquoted(content);
+  } else if (!folder && /\b(?:that|which)\s+\w+|\bwith\s+(?:a\s+|the\s+)?(?:code|function|script)\b/i.test(rest)) return codeCommand(text); // it says what the file should do
+  rest = rest.trim();
+  const [named, where] = splitPlace(rest);
+  place ||= where;
+  let name = named.replace(/^(?:called|named)\s+/i, "").replace(/^for\s+(?:(?:my|the)\s+)?/i, "");
+  // Without "called", a long tail or one starting "in …" is a sentence about folders, not a name.
+  if (name === named && (/^(?:in|on|to|at|of|and|so|with|from)\b/i.test(name) || name.split(/\s+/).length > 5)) return null;
+  name = unquoted(name);
+  if (folder) return { kind: "folder", name: name || "New folder", place };
+  const ext = EXT[m[1]?.toLowerCase() ?? "text"];
+  return { kind: "file", name: !name ? `untitled.${ext}` : name.includes(".") ? name : `${name}.${ext}`, place, content };
+}
+
+/** The longest fenced block of a reply: its code, its language, and whether the reply ended before the block did. */
+export function codeBlock(reply: string): { lang: string; code: string; cut: boolean } | null {
+  const blocks = [...reply.matchAll(/```([\w+#-]*)[^\n]*\n([\s\S]*?)(```|$)/g)].map((m) => ({ lang: m[1].toLowerCase(), code: m[2].replace(/\n*$/, "\n"), cut: !m[3] }));
+  return blocks.filter((b) => b.code.trim()).sort((a, b) => b.code.length - a.code.length)[0] ?? null;
+}
+
+const SPOKEN = ["python", "javascript", "typescript", "html", "css", "java", "rust", "ruby", "php", "sql", "bash", "powershell"];
+const FILLER = new Set("write code create make build generate implement develop program give send show me a an the some please simple small basic new that which to for of in on with and it save put my your i can you script function file app page website snippet component".split(" ").concat(SPOKEN));
+
+/** The file name for code asked for with `ask`: the one said, else its own words. */
+export function codeName(ask: string, lang: string, name = ""): string {
+  const words = ask.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const ext = EXT[lang] ?? EXT[words.find((w) => SPOKEN.includes(w)) ?? ""] ?? "txt";
+  if (name) return /\.\w+$/.test(name) ? name : `${name}.${ext}`;
+  return `${words.filter((w) => !FILLER.has(w)).slice(0, 4).join("-") || "code"}.${ext}`;
+}
+
+const CLAIMS = /\bI(?:'ve|’ve| have)?\s+(?:(?:now|just|already|also|successfully)\s+)*(?:(?:created|saved|deleted|removed|moved|renamed)\b[^.!?\n]{0,60}\b(?:files?|folders?|director(?:y|ies))\b|(?:made|wrote|written)\s+(?:you\s+)?(?:a|an|the|that|your)\s+(?:new\s+)?(?:\w+\s+)?(?:file|folder|directory)\b)|\b(?:file|folder|directory)\b[^.!?\n]{0,60}\bhas been (?:created|saved|deleted|moved|renamed)\b/i;
+/** Whether a reply says a file was made or changed. The language model can do neither, so from it, that is made up. */
+export const claimsFileWork = (reply: string) => CLAIMS.test(reply);

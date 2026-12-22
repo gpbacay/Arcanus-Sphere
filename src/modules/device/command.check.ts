@@ -1,6 +1,6 @@
 // Run: node src/modules/device/command.check.ts
 import assert from "node:assert/strict";
-import { appLines, deviceCommand, deviceUsed, expectAnswer, focusTarget, keyName, looks, matchApp, movedOn, parseTree, pickElement, risky, riskyKey, scrollTarget, specLines, typedKeys, type Specs } from "./command.ts";
+import { appLines, deviceCommand, deviceSteps, deviceUsed, expectAnswer, focusTarget, keyName, looks, matchApp, movedOn, parseTree, pickElement, pickWindow, plainText, risky, riskyKey, scrollTarget, sentTooSoon, specLines, typedKeys, type Specs } from "./command.ts";
 
 assert.deepEqual(deviceCommand("launch spotify"), { kind: "open", app: "spotify", explicit: true });
 assert.deepEqual(deviceCommand("please open the calculator app"), { kind: "open", app: "calculator", explicit: true });
@@ -135,3 +135,63 @@ assert.equal(specLines(specs, "what are my specs").length, 6); // no gpu, batter
 assert.ok(specLines(specs, "how long has my pc been up")[0].includes("3 h 2 min"));
 
 console.log("device ok");
+
+// Steps you list yourself are done in order; anything else is one command, or none.
+movedOn();
+assert.deepEqual(deviceSteps("open notepad and type hello"), [{ kind: "open", app: "notepad", explicit: false }, { kind: "type", text: "hello", app: undefined }]);
+assert.deepEqual(deviceSteps("Open Notepad, type hello, and press enter.")?.map((s) => s.kind), ["open", "type", "key"]);
+assert.deepEqual(deviceSteps('type "click here and open" into notepad then press ctrl+s')?.[0], { kind: "type", text: "click here and open", app: "notepad" });
+assert.deepEqual(deviceSteps("scroll down and then go back")?.map((s) => s.kind), ["scroll", "shortcut"]);
+for (const said of ["type salt and pepper into notepad", "type hello, press any key to start", "open youtube and search asmr", "open facebook and youtube", "read the notepad window and click save", "launch spotify"]) {
+  assert.equal(deviceSteps(said), null, said);
+}
+console.log("steps ok");
+
+// Which window an app name means: its process, or a title that is the app's own, never one that only mentions it.
+const listed = [
+  "chrome -- chrome [running, pid=11, window=How to use Notepad - Google Chrome]",
+  "Code -- Code [running, pid=12, window=notepad.ts - Arcanus - Visual Studio Code]",
+  "Notepad -- Notepad [running, pid=13, window=Untitled - Notepad]",
+  "ApplicationFrameHost -- ApplicationFrameHost [running, pid=14, window=Calculator]",
+  "WINWORD -- WINWORD [running, pid=15, window=Document1 - Word]",
+  "msedge -- msedge [running, pid=16, window=New tab - Personal - Microsoft\u200b Edge]",
+  "explorer -- explorer [running, pid=17, window=Downloads - File Explorer]",
+  "Acrobat -- Acrobat [running, pid=18, window=bill.pdf - Adobe Acrobat Reader (64-bit)]",
+  "cmd -- cmd [running, pid=19, window=Alternatives to Notepad]",
+].join("\r\n");
+for (const [app, pid] of [["Notepad", "13"], ["notepad.exe", "13"], ["calculator", "14"], ["calc", "14"], ["Word", "15"], ["Microsoft Edge", "16"], ["File Explorer", "17"], ["explorer", "17"], ["chrome", "11"], ["Google Chrome", "11"], ["Adobe Acrobat", "18"], ["13", "13"]]) {
+  assert.equal(pickWindow(listed, app), pid, app);
+}
+assert.equal(pickWindow(listed.replace(/.*pid=13.*\r\n/, ""), "Notepad"), null); // closed: not a window that only mentions it
+assert.equal(pickWindow(listed, "search"), null);
+console.log("windows ok");
+
+// Writing into Notepad: the model writes (or you quote) the text, Arcanus puts it on a blank page.
+movedOn();
+for (const [said, what] of [
+  ["write a shopping list in notepad", "a shopping list"],
+  ["Please write a poem about rain into Notepad.", "a poem about rain"],
+  ["write me an email to Bob in a new notepad, please", "an email to Bob"],
+  ["open notepad and write a shopping list for pancakes", "a shopping list for pancakes"],
+  ["jot down buy milk on notepad", "buy milk"],
+  ["write a python script in notepad", "a python script"],
+]) {
+  assert.deepEqual(deviceCommand(said), { kind: "write", what, app: "notepad" }, said);
+}
+assert.deepEqual(deviceCommand('write "Buy milk, 2 eggs" in notepad'), { kind: "write", what: "Buy milk, 2 eggs", app: "notepad", exact: true });
+for (const said of ["write a shopping list", "write a story about a notepad", "how do I write in notepad", "write in notepad", "write a python script"]) {
+  assert.equal(deviceCommand(said), null, said);
+}
+assert.equal(deviceCommand("type hello into notepad")?.kind, "type"); // typed as it is, as before
+assert.equal(plainText("Sure! Here's your list:\n\n**Shopping**\n- eggs\n- milk\n\nLet me know if you want more."), "Shopping\n- eggs\n- milk");
+assert.equal(plainText("```text\n# Rain\nIt falls.\n```"), "Rain\nIt falls.");
+assert.equal(plainText("Here is the plan."), "Here is the plan."); // all there is: kept
+console.log("write ok");
+
+// A "yes" sent before the question was asked (it waited in line) is not its answer.
+movedOn();
+assert.equal(sentTooSoon(Date.now() - 5000), false); // nothing asked
+expectAnswer(true);
+assert.equal(sentTooSoon(Date.now() - 5000), true);
+assert.equal(sentTooSoon(Date.now() + 5), false);
+movedOn();

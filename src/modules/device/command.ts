@@ -8,6 +8,8 @@ export type Command =
   /** `role`: the kind of thing it was called ("the search field" -> field). `how`: a double or a right click. */
   | { kind: "click"; target: string; role?: string; how?: "double" | "right"; app?: string }
   | { kind: "type"; text: string; app?: string }
+  /** "Write a shopping list in Notepad": `what` the language model writes, or with `exact` the words you quoted. */
+  | { kind: "write"; what: string; app: "notepad"; exact?: boolean }
   | { kind: "key"; key: string; app?: string }
   /** A shortcut asked for by name. Without an app, only right after another command: "undo" is also something you say to a person. */
   | { kind: "shortcut"; name: keyof typeof SHORTCUTS; app?: string }
@@ -55,6 +57,8 @@ const ANSWER_MS = 60_000, RECENT_MS = 120_000;
 let askedAt = -Infinity, usedAt = -Infinity, canRepeat = false;
 /** Arcanus asked "Shall I …?": for a minute, a bare yes or no is the answer to it. */
 export const expectAnswer = (on: boolean) => void (askedAt = on ? Date.now() : -Infinity);
+/** Whether a message sent at `sentAt` came before the question now waiting, so it can't be its answer. */
+export const sentTooSoon = (sentAt: number) => sentAt < askedAt;
 /** A command was just carried out in an app. */
 export const deviceUsed = (repeatable = false) => void ([usedAt, canRepeat] = [Date.now(), repeatable]);
 /** When a command was last carried out, in an app or in Arcanus's browser: which of the two "click Save" is for. */
@@ -62,6 +66,17 @@ export const lastDeviceUse = () => usedAt;
 export const movedOn = () => void ([askedAt, canRepeat] = [-Infinity, false]);
 const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm)(?:\s+(?:please|do it|go ahead|click it|press it))?$/i;
 const NO = /^(?:no|nope|don'?t|cancel|stop|never ?mind)(?:\s+(?:please|thanks|thank you|don'?t|do it|click it|that))*$/i;
+
+// Asked to write something into Notepad, named at the end ("… in Notepad") or first ("open Notepad and write …").
+const NOTE = /^(?<first>open\s+(?:(?:the|a)\s+)?(?:new\s+)?notepad\s+(?:and|then)\s+)?(?:write|compose|draft|jot)(?:\s+down)?(?:\s+me)?\s+(?<what>.+?)(?<last>\s+(?:in|into|on)\s+(?:(?:the|my|a)\s+)?(?:new\s+)?notepad)?(?:,?\s+(?:for me|please))?$/i;
+
+/** What a model wrote, as a page of plain text: no code fence, Markdown marks, "Here's your list:" or offer of more. */
+export function plainText(reply: string): string {
+  const lines = reply.replace(/^\s*```[\w-]*[ \t]*$/gm, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").trim().split("\n");
+  if (lines.length > 1 && /^(?:sure|certainly|of course|absolutely|okay|ok|here(?:'s|’s| is| are))\b.*[:!.]$/i.test(lines[0].trim())) lines.shift();
+  if (lines.length > 1 && /^(?:let me know|i hope|hope this|feel free|would you like)\b/i.test(lines[lines.length - 1].trim())) lines.pop();
+  return lines.join("\n").trim();
+}
 
 const clean = (s: string) => s.trim().replace(/^(?:the|my)\s+/i, "").replace(APP_WORD, "").trim();
 
@@ -98,6 +113,11 @@ export function deviceCommand(input: string): Command | null {
   }
   const text = bare.replace(POLITE, "").trim();
   if (!text) return null;
+  const note = text.match(NOTE)?.groups;
+  if (note && (note.first || note.last)) {
+    const quoted = note.what.match(/^["“'](.+)["”']$/)?.[1];
+    return { kind: "write", what: quoted ?? note.what, app: "notepad", ...(quoted ? { exact: true } : {}) };
+  }
   const [asked, where] = splitApp(text);
   const shortcut = SAID.find(([said]) => said.test(asked));
   const recent = Date.now() - usedAt < RECENT_MS;
@@ -145,6 +165,33 @@ export function deviceCommand(input: string): Command | null {
   return null;
 }
 
+// ------------------------------------------------------------------ several steps in one message
+
+const VERB = String.raw`(?:open|launch|start|click|double[\s-]?click|right[\s-]?click|press|hit|tap|type|scroll|go back|go forward|reload|refresh|undo|read)\b`;
+const AND_THEN = new RegExp(String.raw`(?:\s*[,;])?\s+(?:and\s+then|then|and)\s+(?=${VERB})`, "i");
+const COMMA = new RegExp(String.raw`\s*[,;]\s*(?=${VERB})`, "i");
+
+/**
+ * "open Notepad, type hello and press enter": each step you listed, in order, or null when the message isn't a list of
+ * steps (one command, or words that aren't all commands). Only your message is read: a step never comes from a window.
+ * ponytail: unquoted text holding "and click …" is read as a step; quote what is to be typed when it does.
+ */
+export function deviceSteps(input: string): Command[] | null {
+  const quoted: string[] = [];
+  const text = input.trim().replace(/[.!?]+$/, "").replace(POLITE, "").replace(/["“][^"”]*["”]/g, (q) => `\u0000${quoted.push(q) - 1}\u0000`);
+  const joined = text.split(AND_THEN);
+  if (joined.length < 2) return null; // commas alone don't make a list: "type hello, press any key" is one thing to type
+  const parts = joined.flatMap((p) => p.split(COMMA)).map((p) => p.replace(/\u0000(\d+)\u0000/g, (_, i) => quoted[Number(i)]));
+  if (parts.length > 8) return null;
+  const steps = parts.map((part, i) => {
+    const said = SAID.find(([re]) => re.test(part));
+    const command: Command | null = said ? { kind: "shortcut", name: said[1] } : deviceCommand(part);
+    const fits = command && command.kind !== "apps" && command.kind !== "specs" && command.kind !== "again" && command.kind !== "answer" && command.kind !== "write";
+    return fits && (command.kind !== "read" || i === parts.length - 1) ? command : null; // what was read is the reply
+  });
+  return steps.every((s) => s !== null) ? steps : null;
+}
+
 // ------------------------------------------------------------------ apps on this device
 
 export type App = { name: string; id: string };
@@ -164,6 +211,31 @@ export function matchApp(apps: App[], query: string, exact = false): App | null 
   const words = q.split(" ");
   const by = (test: (n: string) => boolean) => apps.filter((a) => test(norm(a.name))).sort((a, b) => a.name.length - b.name.length)[0];
   return by((n) => n.startsWith(`${q} `)) ?? by((n) => words.every((w) => n.split(" ").includes(w))) ?? null;
+}
+
+/**
+ * The process id of the running window `app` names, from open computer use's list_apps: its process, else a window
+ * titled so, else a title whose own app part ("Untitled - Notepad") holds the name. Null when there is none: open
+ * computer use itself takes any title that merely mentions the name, such as a browser tab about Notepad.
+ */
+export function pickWindow(listed: string, app: string): string | null {
+  const plain = (s: string) => s.replace(/[\u200b-\u200f\ufeff]/g, "").toLowerCase().trim();
+  const said = plain(app).replace(/\.exe$/, "");
+  const name = ALIASES[said] ?? said;
+  const windows = [...listed.matchAll(/^(.+?) -- .*?\[running, pid=(\d+), window=(.*)\]\s*$/gm)].map((m) => ({ process: plain(m[1]), pid: m[2], title: plain(m[3]) }));
+  const ranks: ((w: (typeof windows)[number]) => boolean)[] = [
+    (w) => w.pid === said || w.process === said || w.process === name,
+    (w) => w.title === name,
+    (w) => {
+      const parts = w.title.split(/\s+[-–—|]\s+/);
+      return parts.length > 1 && ` ${parts[parts.length - 1]} `.includes(` ${name} `);
+    },
+  ];
+  for (const is of ranks) {
+    const hit = windows.find(is);
+    if (hit) return hit.pid;
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ what open computer use reports

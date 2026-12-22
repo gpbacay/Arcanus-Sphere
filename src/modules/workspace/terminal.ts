@@ -8,7 +8,7 @@
 // exact text: yours in the editor, or /write and /replace. Add a model-written edit when a model that can code is on board.
 import { go } from "@/modules/web";
 import { chatLine, openArtifact, pin } from "@/shared/pane";
-import { redirect, resolve, words, type SourceCommand } from "./command";
+import { noteMade, redirect, resolve, words, type SourceCommand } from "./command";
 import { GUARDRAILS, HOME, PC, SCRIPTS, SOURCE, changed, expand, git, list, makeFolder, onDisk, read, remove, rename, scripts, write } from "./fs";
 import { closeTab, ide, openDir, openFile } from "./ide";
 import { runShell, searchSource, source, sourceFiles, sourceGit } from "./source";
@@ -115,6 +115,7 @@ export function fileCommand(name: string, arg: string, cwd = ""): (() => Promise
       return async () => {
         const text = `${arg.slice(first.length).trim()}\n`;
         await write(path, text);
+        noteMade(path);
         await refresh(path);
         return `Wrote ${text.length} characters to ${path}.`;
       };
@@ -136,7 +137,7 @@ export function fileCommand(name: string, arg: string, cwd = ""): (() => Promise
     }
     case "/mkdir":
       if (!first) return usage("/mkdir <path> makes a folder.");
-      return async () => (await makeFolder(path), `Made ${path}/.`);
+      return async () => (await makeFolder(path), noteMade(path), `Made ${path}/.`);
     case "/mv":
       if (!first || !rest[0]) return usage("/mv <from> <to> renames or moves a file.");
       return async () => {

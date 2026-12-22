@@ -9,7 +9,8 @@ export type { FileHit, FindOptions, LineHit } from "./find";
 export { closeFile, ide, openFile, show as showTab, showFile } from "./ide";
 export { linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
-export { sourceCommand } from "./command";
+export { claimsFileWork, lastMade, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
+export { makeAction, saveCode } from "./make";
 export { TEMPLATE_KINDS } from "./templates";
 export {
   ARTIFACTS,

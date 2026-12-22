@@ -16,7 +16,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
-import { matchApp, type App, type Specs } from "@/modules/device/command";
+import { matchApp, pickWindow, type App, type Specs } from "@/modules/device/command";
 import { fromThisMachine } from "@/shared/loopback";
 
 const TOOLS = new Set(["list_apps", "get_app_state", "click", "perform_secondary_action", "scroll", "drag", "type_text", "press_key", "set_value"]);
@@ -51,6 +51,17 @@ function specs(): Specs {
   };
 }
 
+// ------------------------------------------------------------------ Windows' own lists
+
+/** What a PowerShell command prints; "" when it can't run. */
+const powershell = (command: string) =>
+  new Promise<string>((resolve) =>
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${command}`], { windowsHide: true, timeout: 20_000, maxBuffer: 8_000_000 }, (_err, stdout) => resolve(stdout ?? "")),
+  );
+
+// Every process that has a window, in the form list_apps writes: list_apps itself leaves out minimized ones.
+const WINDOWS = "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object ProcessName, Id | ForEach-Object { '{0} -- {0} [running, pid={1}, window={2}]' -f $_.ProcessName, $_.Id, $_.MainWindowTitle }";
+
 // ------------------------------------------------------------------ installed apps
 
 let appCache: { at: number; apps: App[] } | null = null;
@@ -60,9 +71,7 @@ async function installedApps(): Promise<App[]> {
   if (appCache && Date.now() - appCache.at < 5 * 60_000) return appCache.apps;
   let apps: App[] = [];
   if (process.platform === "win32") {
-    const out = await new Promise<string>((resolve) =>
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"], { windowsHide: true, timeout: 20_000, maxBuffer: 8_000_000 }, (_err, stdout) => resolve(stdout ?? "")),
-    );
+    const out = await powershell("Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress");
     const parsed: unknown = JSON.parse(out.trim() || "[]");
     apps = (Array.isArray(parsed) ? parsed : [parsed]).flatMap((a: { Name?: string; AppID?: string }) => (a?.Name && a.AppID ? [{ name: a.Name, id: a.AppID }] : []));
   } else {
@@ -157,14 +166,35 @@ function computer(): Peer {
   return peer;
 }
 
+// The window last looked at for each app name: element indexes belong to that look, so what follows it goes there too.
+const windows = new Map<string, string>();
+
+const textOf = (r: Reply) => (r.result?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
+
+/** Open computer use takes any window whose title mentions the app, so Arcanus picks it and hands over its process id. */
+async function windowOf(tool: string, app: string) {
+  const known = windows.get(app);
+  if (known && tool !== "get_app_state") return known;
+  const pid = pickWindow(await powershell(WINDOWS), app);
+  if (pid) windows.set(app, pid);
+  else windows.delete(app);
+  return pid;
+}
+
 async function callComputer(tool: string, args: Record<string, unknown>) {
   const peer = computer();
   const init = await peer.ready;
   if (init.error) throw new Error(init.error.message ?? "Computer use didn't start.");
+  // ponytail: Windows only, where that loose match was read in its code; check the others' when Arcanus runs there.
+  if (process.platform === "win32" && typeof args.app === "string") {
+    const pid = await windowOf(tool, args.app);
+    if (!pid) return { text: "", error: `No window of "${args.app}" is open.` };
+    args = { ...args, app: pid };
+  }
   const r = await send(peer, "tools/call", { name: tool, arguments: args });
   if (r.error) return { text: "", error: r.error.message ?? `${tool} failed.` };
   // Screenshots are dropped: Arcanus reads the accessibility tree, and a PNG would only weigh the reply down.
-  const text = (r.result?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n").trim();
+  const text = textOf(r);
   return r.result?.isError ? { text: "", error: text || `${tool} failed.` } : { text };
 }
 

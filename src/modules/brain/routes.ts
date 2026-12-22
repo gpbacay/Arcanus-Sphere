@@ -15,14 +15,17 @@
 import { Hippocampus, type Neighbor } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { findExpression, numerals, spoken, textAnswer } from "./tools.ts"; // with its extension, so Node runs routing.check.ts
+import { pastAsked } from "./context.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: location/geo.ts is pure
 import { placeAsk, rememberTrip, tripAsk, tripIn } from "../location/geo.ts";
 
 export { placeAsk, rememberTrip, tripAsk, tripIn };
 // eslint-disable-next-line no-restricted-imports -- Node runs routing.check.ts and can't resolve "@/"; command.ts is pure
-import { deviceCommand } from "../device/command.ts";
+import { deviceCommand, deviceSteps } from "../device/command.ts";
+// eslint-disable-next-line no-restricted-imports -- as above: web/navigate.ts is pure
+import { isSite } from "../web/navigate.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: workspace/command.ts is pure
-import { sourceCommand } from "../workspace/command.ts";
+import { makeCommand, sourceCommand } from "../workspace/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: artifacts/command.ts is pure
 import { artifactCommand, matchArtifact, type ArtifactCommand } from "../artifacts/command.ts";
 
@@ -37,6 +40,12 @@ export type Route = {
   /** Take a message before the vote, for what words can't show (a bare "12*7"). Returns the reason, or nothing. */
   claim?(text: string): string | undefined;
 };
+
+/** A list of steps for apps on this device. One that starts by opening a site I know is the browser's (web). */
+export function stepsIn(text: string) {
+  const steps = deviceSteps(text);
+  return steps && !(steps[0].kind === "open" && isSite(steps[0].app)) ? steps : null;
+}
 
 export const LINK = /\bhttps?:\/\/[^\s<>"')\]]+/i;
 export const ASK_WEB = /^(?:please\s+)?(?:search(?:\s+(?:the\s+)?(?:web|internet|online))?(?:\s+for)?|google|look\s+up|browse(?:\s+to)?|find\s+online)\s+/i;
@@ -136,6 +145,21 @@ export const ROUTES: Route[] = [
       "are you funny or serious",
       "what's your mood like",
     ],
+  },
+  {
+    // Before about and location: "a folder named arcanus" is not a question about my name, nor "where did you save
+    // it" a place to find on the map.
+    route: "make",
+    description: "Asks Arcanus to make a file or folder or to write code, or where what it made is",
+    // No seeds, and no vote, like source: makeCommand() reads every request it can carry out.
+    seeds: [],
+    claim(text) {
+      // Before about, web and device: the model writes it, so no search or note about me answers it instead.
+      if (deviceCommand(text)?.kind === "write") return "asked to write into Notepad";
+      const command = makeCommand(text);
+      if (!command) return undefined;
+      return command.kind === "where" ? "asked where what I made is" : command.kind === "code" ? "asked for code" : command.kind === "answer" || command.kind === "place" ? "answered what I asked" : `asked to make a ${command.kind}`;
+    },
   },
   {
     route: "about",
@@ -278,6 +302,7 @@ export const ROUTES: Route[] = [
     // the claim alone decides.
     seeds: [],
     claim(text) {
+      if (stepsIn(text)) return "asked for several steps on this device";
       const command = deviceCommand(text);
       if (!command || (command.kind === "open" && !command.explicit)) return undefined;
       return command.kind === "specs" ? "asked about this device" : command.kind === "open" ? "asked to open an app" : command.kind === "answer" ? "answered what I asked" : command.kind === "again" ? "asked for the same again" : `asked to ${command.kind === "apps" ? "list apps" : command.kind} on this device`;
@@ -365,12 +390,15 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   let route = claim?.route ?? (voted.label && voted.confidence >= SURE ? voted.label : "chat");
   // Seeds hold numbers ("what is 12 * 7"), so any "12" votes math. Math with nothing to compute is chat.
   if (route === "math" && !findExpression(text)) route = "chat";
-  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files") && !claim) route = "chat";
+  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files" || route === "make") && !claim) route = "chat";
   if (route === "script" && !claim && !aboutScript(text, voted.neighbors.filter((n) => n.label === "script").map((n) => n.text))) route = "chat";
   // Looked up, unless a tool or a script of yours does it: it votes above the clock and the model, which would guess.
   let claimed = claim?.why;
   if (!claimed && (route === "chat" || route === "time" || route === "web") && FORECAST.test(text)) [route, claimed] = ["web", FORECASTED];
+  // "What did we chat about today?" is for the model and its memory: by its words it voted for the clock.
+  const past = !claim && pastAsked(text) !== null;
+  if (past) [route, claimed] = ["chat", undefined];
   const unmatched = !voted.neighbors.length;
-  const aboutSelf = route === "chat" && TO_YOU.test(text) && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
+  const aboutSelf = !past && route === "chat" && TO_YOU.test(text) && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
   return { route, claimed, label: voted.label, confidence: voted.confidence, aboutSelf, neighbors: voted.neighbors };
 }

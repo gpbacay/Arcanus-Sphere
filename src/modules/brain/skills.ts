@@ -7,17 +7,17 @@ import { Occipital } from "gpbacay-arcane/occipital";
 import { connectionNote, KNOWLEDGE } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, personalityReply, type Tool } from "@/modules/harness";
 import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
-import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, risky, type Command } from "@/modules/device";
-import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
+import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
 import { openArtifact, openPane } from "@/shared/pane";
 import { challenge, plainText, type Page } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, tripIn, type ArtifactCommand, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, stepsIn, tripIn, type ArtifactCommand, type Route } from "./routes";
 import { setSubject } from "./context";
-import { recallNotes } from "./brain"; // used only inside run(), so brain.ts importing SKILLS from here is no problem
+import { recallNotes } from "./context";
 import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } from "./tools";
 
 /**
@@ -274,6 +274,30 @@ export const SKILLS: Skill[] = [
     },
   },
   {
+    ...route("make"),
+    async run(text, guard) {
+      const note = deviceCommand(text);
+      if (note?.kind === "write") {
+        madeMovedOn(); // "Shall I create …?" is dropped, or a later yes would answer it
+        if (!note.exact) return null; // the language model writes it, then it is typed (chat/conversation)
+        try {
+          const done = await writeNote(note.what, guard);
+          return { step: { label: done.label, description: "The words you quoted, not the language model" }, reply: done.reply };
+        } catch (err) {
+          return { step: { label: "Notepad", description: errorText(err) }, reply: `I couldn't write it: ${errorText(err)}` };
+        }
+      }
+      const command = makeCommand(text);
+      if (!command) return null;
+      try {
+        const done = await makeAction(command, guard); // null for code: the language model writes it, then it is saved
+        return done && { step: { label: done.label, description: "My files, not the language model", results: done.results }, reply: done.reply };
+      } catch (err) {
+        return { step: { label: "My files", description: errorText(err) }, reply: `I couldn't make that: ${errorText(err)}` };
+      }
+    },
+  },
+  {
     ...route("about"),
     async run(text) {
       if (FEATURES.test(text)) return { step: { label: "My abilities", description: "From the harness, not the language model" }, reply: featuresReply };
@@ -425,9 +449,14 @@ export const SKILLS: Skill[] = [
   {
     ...route("device"),
     async run(text, guard) {
-      const command = deviceCommand(text);
+      const steps = stepsIn(text);
+      const command = steps ? steps[0] : deviceCommand(text);
       if (!command) return null;
       try {
+        if (steps) {
+          if (forBrowser(command)) return { step: { label: "One at a time", description: "My browser takes one command per message" }, reply: "In my browser I do one thing per message. Say the first step." };
+          return await operateSteps(steps, text, guard);
+        }
         if (forBrowser(command)) {
           const acted = await actOnPage(command, risky, guard);
           if (acted) return (usedBrowser(), acted);

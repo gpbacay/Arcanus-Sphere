@@ -1,7 +1,7 @@
 // Run: node src/modules/workspace/command.check.ts   (Node 22.18+ strips the types)
 // The guard on Arcanus's source (paths, git arguments) and the messages that ask for the source.
 import assert from "node:assert/strict";
-import { artifactsTouched, diskParts, gitArgs, hidden, redirect, resolve, sourceCommand, sourceParts, words } from "./command.ts";
+import { artifactsTouched, awaitReply, claimsFileWork, codeBlock, codeName, diskParts, gitArgs, hidden, madeMovedOn, madeSentTooSoon, makeCommand, noteMade, redirect, resolve, sourceCommand, sourceParts, words } from "./command.ts";
 
 // The Artifacts pane reads its pages again only when a change could touch them; an artifact's own data never does.
 const A = ".arcanus/artifacts";
@@ -66,3 +66,72 @@ for (const bad of ["", "Users", "C:/../x", "CC:/x"]) assert.throws(() => diskPar
 assert.deepEqual(redirect("echo hi > a.txt"), { command: "echo hi", to: "a.txt", append: false });
 assert.deepEqual(redirect('echo "a > b" >> "my file.txt"'), { command: 'echo "a > b"', to: "my file.txt", append: true });
 assert.deepEqual(redirect('echo "a > b"'), { command: 'echo "a > b"' });
+
+// ------------------------------------------------------------------ making files and folders
+const folder = (name: string, place = "") => ({ kind: "folder", name, place });
+const file = (name: string, place = "", content = "") => ({ kind: "file", name, place, content });
+for (const [said, want] of [
+  ["create a folder named Hello World", folder("Hello World")],
+  ["Can you create a folder called Hello World?", folder("Hello World")],
+  ["new folder Hello World", folder("Hello World")],
+  ["make a folder", folder("New folder")],
+  ["create a folder on my desktop named Hello World", folder("Hello World", "my desktop")],
+  ["create a folder named Letters to Mom in the projects folder", folder("Letters to Mom", "the projects folder")],
+  ["make a file named notes", file("notes.txt")],
+  ["create a python file called main", file("main.py")],
+  ["make a file todo.txt on my desktop saying buy milk", file("todo.txt", "my desktop", "buy milk")],
+  ["create a file called todo.txt containing milk and eggs on my desktop", file("todo.txt", "my desktop", "milk and eggs")],
+  ["create a folder named web in C:\\Projects", folder("web", "C:\\Projects")],
+  ["make a file hi.txt saying hello in C:\\Some Where\\x", file("hi.txt", "C:\\Some Where\\x", "hello")],
+] as const) assert.deepEqual(makeCommand(said), want, said);
+
+for (const [said, name, place] of [
+  ["write a python script that prints hello world", "", ""],
+  ["code me a calculator in html", "", ""],
+  ["make a python file called main.py that prints hi", "main.py", ""],
+  ["write a script that lists my photos and save it to my desktop", "", "my desktop"],
+  ["write a python script in my documents folder that sorts numbers", "", "my documents folder"],
+  ["write a script that cleans up files in my downloads", "", ""],
+] as const) assert.deepEqual(makeCommand(said), { kind: "code", name, place }, said);
+
+for (const said of [
+  "how do I create a folder in Windows", "create a folder in windows", "make a new artifact called timer", "make a timer artifact",
+  "can you write me a haiku about rain", "write a code of conduct", "run the backup script", "where is your source code",
+  "where is the eiffel tower", "create a file system in rust", "yes", "desktop", "where is it", "open it",
+]) assert.equal(makeCommand(said), null, said);
+
+// "It" is what was just made, until the talk moves on. Asked for by name, where it is is always answered.
+noteMade("Hello World");
+assert.deepEqual(makeCommand("where is it located?"), { kind: "where", open: false });
+assert.deepEqual(makeCommand("open it"), { kind: "where", open: true });
+madeMovedOn();
+assert.equal(makeCommand("where is it located?"), null);
+assert.deepEqual(makeCommand("where did you save it?"), { kind: "where", open: false });
+assert.deepEqual(makeCommand("where is the folder you created"), { kind: "where", open: false });
+awaitReply("yes");
+assert.deepEqual(makeCommand("Yes, please."), { kind: "answer", yes: true });
+assert.deepEqual(makeCommand("no"), { kind: "answer", yes: false });
+assert.equal(makeCommand("desktop"), null);
+awaitReply("place");
+assert.deepEqual(makeCommand("on my desktop"), { kind: "place", place: "my desktop" });
+assert.deepEqual(makeCommand("C:\\Projects"), { kind: "place", place: "C:\\Projects" });
+assert.equal(makeCommand("what is the weather"), null);
+madeMovedOn();
+assert.equal(makeCommand("desktop"), null);
+
+assert.deepEqual(codeBlock("Here:\n```python\nprint('hi')\n```\nDone."), { lang: "python", code: "print('hi')\n", cut: false });
+assert.deepEqual(codeBlock("```js\nlet a = 1"), { lang: "js", code: "let a = 1\n", cut: true });
+assert.equal(codeBlock("No code here."), null);
+assert.equal(codeName("write a python script that prints hello world", "python"), "prints-hello-world.py");
+assert.equal(codeName("code me a calculator in html", ""), "calculator.html");
+assert.equal(codeName("write it", "js", "add"), "add.js");
+
+for (const said of [`I created a folder named "Hello World", Sir.`, "I've just saved the file for you.", "I made you a new folder.", "The file has been created on your desktop."]) assert.equal(claimsFileWork(said), true, said);
+for (const said of ["To create a folder, right-click and choose New.", "I can create folders.", "I made a mistake in my last answer.", "You saved the file yesterday."]) assert.equal(claimsFileWork(said), false, said);
+// A "yes" sent before "Shall I create …?" was asked is not its answer.
+assert.equal(madeSentTooSoon(Date.now() - 5000), false); // nothing asked
+awaitReply("yes");
+assert.equal(madeSentTooSoon(Date.now() - 5000), true);
+assert.equal(madeSentTooSoon(Date.now() + 5), false);
+awaitReply(null);
+console.log("files ok");

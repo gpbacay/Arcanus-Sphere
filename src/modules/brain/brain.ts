@@ -7,11 +7,10 @@
 // and from /teach, a correction. What it learned is kept in .arcanus/routing.json, which you can read and edit.
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Store, IDLE, errorText, type Engine, type LoadState } from "@/shared/store";
-import { HOME, readFile, scripts, workspace, writeFile } from "@/modules/workspace";
+import { HOME, madeMovedOn, readFile, scripts, workspace, writeFile } from "@/modules/workspace";
 import { listTools, toolPhrasings } from "@/modules/harness";
 import { movedOn } from "@/modules/device";
-import { Hippocampus, type Example } from "gpbacay-arcane/hippocampus";
-import { Occipital } from "gpbacay-arcane/occipital";
+import type { Hippocampus, Example } from "gpbacay-arcane/hippocampus";
 import { syncShelf } from "./library";
 import { arc1 } from "./arc1";
 import { ASK_WEB, FORECASTED, GO, LINK, decide, rememberTrip, routerMemory, toMe } from "./routes";
@@ -160,13 +159,14 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   lastRoute = decided.route;
   if (decided.route !== "location") rememberTrip(null); // the talk moved on: "how long will it take" is no longer about that trip
   if (decided.route !== "device") movedOn(); // a question left open ("Shall I click Delete?") is dropped, not answered by a later yes
+  if (decided.route !== "make") madeMovedOn(); // and so is "Shall I create …?", and what "it" was
   if (decided.route !== "location" && decided.route !== "web") setSubject(null); // the skills that run set the next one
   const ms = Math.max(0, Math.round(performance.now() - t0));
   let skill = SKILLS.find((s) => s.route === decided.route) ?? CHAT;
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
   // are bare expressions, whose only words are numbers, and numbers would vote math for any message holding them. Not
   // device or source: they are decided by their claim alone (routes.ts). Not a follow-up: its words came from before.
-  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
+  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script" && decided.route !== "make") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
   const voters = decided.neighbors.slice(0, 3);
   const why = decided.claimed
     ? ` · ${decided.claimed}, so ${decided.route}`
@@ -225,18 +225,4 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
     }
   }
   return { route: "chat", trace };
-}
-
-const recallers = new Map<string, { key: string; memory: Hippocampus }>();
-
-/** The `k` notes most like `text`, by words and letters (Hippocampus + Occipital). Nothing when none share a word. */
-export function recallNotes<T extends { id: string; text: string }>(text: string, all: T[], k = 2, slot = "notes"): T[] {
-  const key = JSON.stringify(all);
-  let kept = recallers.get(slot);
-  if (kept?.key !== key) {
-    const memory = new Hippocampus(null, { k, occipital: new Occipital() });
-    for (const note of all) memory.remember(note.text, note.id);
-    recallers.set(slot, (kept = { key, memory }));
-  }
-  return kept.memory.neighbors(text).flatMap((n) => all.filter((note) => note.id === n.label));
 }
