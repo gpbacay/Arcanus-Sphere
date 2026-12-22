@@ -36,6 +36,8 @@ export interface Chat {
   messages: Msg[];
   /** The agent this conversation is: a role from .arcanus/AGENTS.md. None: Arcanus itself. */
   role?: string;
+  /** Kept at the top of the list. */
+  pinned?: boolean;
 }
 
 export type Removal = { kind: "message"; id: string } | { kind: "chat"; id: string } | { kind: "all" };
@@ -64,7 +66,13 @@ type State = typeof chatStore.state;
 export const selectCurrent = (s: State) => s.chats.find((c) => c.id === s.currentId) ?? null;
 export const currentChat = () => selectCurrent(chatStore.state);
 
-const blankChat = (): Chat => ({ id: crypto.randomUUID(), title: "Untitled", messages: [] });
+const UNTITLED = "Untitled";
+const blankChat = (): Chat => ({ id: crypto.randomUUID(), title: UNTITLED, messages: [] });
+/** A new conversation: nothing said in it yet, and not named. */
+const isBlank = (c: Chat) => !c.messages.length && !c.role && c.title === UNTITLED;
+export const chatName = (c: Chat) => (isBlank(c) ? "New conversation" : c.title);
+/** The conversations as they are listed: the pinned ones first, and a new one not until something is said in it. */
+export const listed = (chats: Chat[]) => [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned && !isBlank(c))];
 
 // ------------------------------------------------------------------ saving
 
@@ -97,8 +105,9 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
       if (!item || typeof item.id !== "string" || !Array.isArray(item.messages)) continue;
       chats.push({
         id: item.id,
-        title: typeof item.title === "string" && item.title.trim() ? item.title.slice(0, 40) : "Untitled",
+        title: typeof item.title === "string" && item.title.trim() ? item.title.slice(0, 40) : UNTITLED,
         role: typeof item.role === "string" ? item.role : undefined,
+        pinned: item.pinned === true || undefined,
         messages: item.messages.flatMap((m: Partial<Msg>): Msg[] => {
           if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.text !== "string" || typeof m.id !== "string") return [];
           const files = Array.isArray(m.files) ? m.files.filter((f): f is string => typeof f === "string").slice(0, 32) : [];
@@ -192,16 +201,19 @@ export function select(id: string) {
   commit({ currentId: id, replyTo: null, editingId: null });
 }
 
-/** Start a conversation and open it. With a role it is that agent (conversation.ts, /agents). Returns its id. */
-export function newChat(title = "Untitled", role?: string) {
-  const chat: Chat = { ...blankChat(), title, role };
-  commit({ chats: [chat, ...chatStore.state.chats], currentId: chat.id, replyTo: null, editingId: null, undo: null });
+/** Start a conversation and open it: the blank one there is, if any. With a role it is that agent (conversation.ts, /agents). Returns its id. */
+export function newChat(title = UNTITLED, role?: string) {
+  const { chats } = chatStore.state;
+  const chat: Chat = (title === UNTITLED && !role && chats.find(isBlank)) || { ...blankChat(), title, role };
+  commit({ chats: [chat, ...chats.filter((c) => c !== chat)], currentId: chat.id, replyTo: null, editingId: null, undo: null });
   return chat.id;
 }
 
 export function rename(title: string, id = chatStore.state.currentId) {
-  write(id,(chat) => ({ ...chat, title: title.trim().slice(0, 40) || "Untitled" }));
+  write(id,(chat) => ({ ...chat, title: title.trim().slice(0, 40) || UNTITLED }));
 }
+
+export const togglePin = (id: string) => write(id, (chat) => ({ ...chat, pinned: !chat.pinned || undefined }));
 
 export const setReplyTo = (replyTo: Msg | null) => chatStore.set({ replyTo });
 export const setEditing = (editingId: string | null) => chatStore.set({ editingId });

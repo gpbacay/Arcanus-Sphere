@@ -350,7 +350,7 @@ try {
       await shoot("agents.png");
       await click('.os-view[aria-label="Files"]');
     });
-    for (const [name, file] of [["Search engine", "search.png"], ["Graph of Thought", "graph.png"], ["World map", "map.png"], ["Graph Engine", "graph-engine.png"]]) {
+    for (const [name, file] of [["Search engine", "search.png"], ["World map", "map.png"], ["Graph Engine", "graph-engine.png"]]) {
       await step(name, async () => {
         await tab(name);
         await sleep(name === "World map" ? 6000 : 1500);
@@ -451,7 +451,7 @@ try {
     }, 120);
     const messages = await said();
     await click('[aria-label="End the voice conversation"]');
-    // What Smart Turn said about each pause is in the Graph of Thought: its rows are the mind's thoughts.
+    // What Smart Turn said about each pause is in the Graph of Thought, beside the Graph Engine: its rows are the mind's thoughts.
     await until("the replies to finish", () => page(`!document.querySelector('.msg[aria-busy]')`), 180);
     await type(".composer textarea", "open the graph of thought");
     await enter();

@@ -2,14 +2,15 @@
 
 // The Artifacts pane: the window's center, a tab for the chat, each artifact and each file open in the editor. An artifact is
 // either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (AR: app/page.tsx hands it in; the
-// camera can't work sealed). The sphere, the Graph of Thought, the search engine and the world map are files, so their
-// code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. A file runs
+// camera can't work sealed). The sphere, the search engine and the world map are files, so their
+// code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. The Graph Engine is
+// both: its 3D graph is built in, and the Graph of Thought beside it is a file. A file runs
 // sealed in a frame (seal.ts) and reaches Arcanus only through the bridge (bridge.ts).
-import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, Network, Orbit, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, Orbit, PanelRight, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { AR_ENGINE, CHAT, chatFloats, cover, dockInArtifacts, DOCKED, pane, showAr, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
+import { AR_ENGINE, CHAT, chatFloats, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, THOUGHTS, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -23,7 +24,7 @@ export type ArtifactPage = { id: string; label: string; icon: LucideIcon; view: 
 /** `key`: unique in the strip. A file open in the editor is a tab of the editor page (id "editor"), with its `path`. */
 type Tab = Omit<ArtifactPage, "view"> & { key: string; hint?: string; view?: ReactNode; file?: Artifact; path?: string; dirty?: boolean };
 
-const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "graph-of-thought.html": Network, "search-engine.html": Search, "world-map.html": MapPin };
+const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "search-engine.html": Search, "world-map.html": MapPin };
 /** The chat's tab. The chat itself is drawn over this pane (chat/ChatPanel.tsx), so what you were typing outlives a change of tab. */
 const CHAT_TAB: Tab = { key: CHAT, id: CHAT, label: "Chat", hint: "talk with Arcanus", icon: MessageSquare };
 const shipped = (file: Artifact) => BUILT_IN_ARTIFACTS.includes(file.name);
@@ -76,7 +77,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   const dockOpen = useStore(pane, (s) => s.dock && dockInArtifacts(s));
   // The chat comes first, then what Arcanus ships, then its built-in pages, then the artifacts you or Arcanus added, then the open
   // files: the editor page is a tab per file, and none while no file is open.
-  const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name)).map(fileTab);
+  const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name) && f.name !== THOUGHTS).map(fileTab);
   const built: Tab[] = pages.filter((p) => p.id !== "editor").map((p) => ({ ...p, key: p.id }));
   const editor = pages.find((p) => p.id === "editor");
   const opened: Tab[] =
@@ -90,7 +91,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   const ships = mine.filter((t) => shipped(t.file!)).sort((a, b) => BUILT_IN_ARTIFACTS.indexOf(a.id) - BUILT_IN_ARTIFACTS.indexOf(b.id));
   const tabs: Tab[] = [CHAT_TAB, ...ships, ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened];
   // Until the files are read the first artifact isn't known, so nothing is shown in its place.
-  // A tab that left (the editor, once the Operating System draws it) returns to the previous artifact, not the Graph of Thought.
+  // A tab that left (the editor, once the Operating System draws it) returns to the previous artifact, not the first tab.
   const pick = (id: string) => (id === "editor" ? (opened.find((t) => t.path === editing) ?? opened[0]) : tabs.find((t) => t.id === id));
   const active = pick(chosen) ?? pick(back) ?? (ready && files ? tabs[1] : undefined);
   const ids = tabs.map((t) => t.id).join("\n");
@@ -105,6 +106,9 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     if (current && shown && shown !== pane.state.artifact) pickArtifact(shown);
   }, [current, shown]);
   const file = active?.file;
+  // The Graph of Thought, beside the Graph Engine's 3D graph. None while it is turned off.
+  const thoughtsOpen = useStore(pane, (s) => s.thoughts);
+  const list = active?.id === GRAPH ? files?.find((f) => f.name === THOUGHTS) : undefined;
   // The chat floats over the AR Engine and the map (globals.css, data-float). The page inside is told how much of it
   // that covers, measured from where the composer is drawn: across the foot on a phone, else down one side, or (the map,
   // on a wide window) down the middle.
@@ -159,15 +163,16 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     requestAnimationFrame(() => document.getElementById(tabId(next))?.focus());
   }
 
-  const menu: PopItem[] = file
+  const page = file ?? list;
+  const menu: PopItem[] = page
     ? [
-        ...(file.path ? [{ label: "Edit its code", icon: CodeXml, run: () => openFile(file.path).catch(() => undefined) }] : []),
-        ...(shipped(file)
+        ...(page.path ? [{ label: list ? "Edit the thought list's code" : "Edit its code", icon: CodeXml, run: () => openFile(page.path).catch(() => undefined) }] : []),
+        ...(shipped(page)
           ? [
               {
-                label: "Restore the original",
+                label: list ? "Restore the original thought list" : "Restore the original",
                 icon: RotateCcw,
-                run: () => window.confirm(`Replace ${file.name} with the one Arcanus ships? Your edits to it are lost.`) && restoreArtifact(file.name).catch(() => undefined),
+                run: () => window.confirm(`Replace ${page.name} with the one Arcanus ships? Your edits to it are lost.`) && restoreArtifact(page.name).catch(() => undefined),
               },
             ]
           : []),
@@ -214,6 +219,11 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
           })}
         </div>
         <div className="art-controls">
+          {list ? (
+            <button type="button" className="icon-btn" aria-label="Thoughts" aria-pressed={thoughtsOpen} title={thoughtsOpen ? "Hide the thoughts" : "Show the thoughts"} onClick={() => pane.set({ thoughts: !thoughtsOpen })}>
+              <PanelRight size={15} />
+            </button>
+          ) : null}
           {menu.length ? <PopMenu label={`${active!.label} options`} title="Options" trigger={<EllipsisVertical size={15} />} items={menu} /> : null}
           <PaneControls page="artifacts" title="Artifacts" />
         </div>
@@ -233,6 +243,18 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
                 </button>
               </aside>
             ) : null}
+          </div>
+        ) : list ? (
+          // Side by side, or the thoughts under the graph where the pane is narrow (globals.css).
+          <div className="graph-room">
+            <div className="art-split">
+              <div className="art-main">{active!.view}</div>
+              {thoughtsOpen ? (
+                <aside className="thought-drawer" aria-label="Graph of Thought">
+                  <Frame file={list} label={artifactTitle(list)} fill />
+                </aside>
+              ) : null}
+            </div>
           </div>
         ) : (
           active?.view

@@ -3774,11 +3774,57 @@ button.md-wiki:hover {
   color: var(--on-primary-container);
 }
 
-/* The Graph Engine: a sphere of files around the root and the rings of thought round it (NoteGraph.tsx draws both in
-   WebGL), their names, and the search in the corner. */
-.note-graph {
-  position: relative;
+/* The Graph Engine: a bar with the search, the files round their root with the thoughts round them (NoteGraph.tsx draws
+   both in WebGL), and the same thoughts as a list beside it. Orange is a file, blue is a thought, in both halves. */
+.graph-room {
   display: flex;
+  flex: 1;
+  min-height: 0;
+  container: graph-room / inline-size;
+}
+.graph-room > .art-split {
+  min-width: 0;
+}
+.thought-drawer {
+  display: flex;
+  flex: 0 0 clamp(360px, 42%, 460px); /* 360px: the list's own bar fits */
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--outline-variant);
+}
+/* No room for both side by side: the list goes under the graph. */
+@container graph-room (max-width: 679px) {
+  .graph-room > .art-split {
+    flex-direction: column;
+  }
+  .graph-room .art-main {
+    min-height: 0;
+  }
+  .thought-drawer {
+    flex: 0 0 48%;
+    border-top: 1px solid var(--outline-variant);
+    border-left: 0;
+  }
+}
+.note-graph {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+/* The same height and tone as the list's bar, so the two read as one. */
+.graph-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container);
+}
+.graph-view {
+  position: relative;
   flex: 1;
   min-height: 0;
 }
@@ -3800,35 +3846,33 @@ button.md-wiki:hover {
   width: 100%;
   height: 100%;
 }
-/* —— The search, top left: a button that opens a field, and what it finds under it —— */
+/* —— The search: a field in the bar, and what it finds in a menu under it —— */
 .graph-search {
-  position: absolute;
+  position: relative;
   z-index: 5;
-  top: 8px;
-  left: 8px;
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  max-width: calc(100% - 16px);
-}
-/* Over the 3D scene the search is a floating surface: --surface-container-high, a pill field, a menu's list under it. */
-.graph-search-btn {
-  background: var(--surface-container-high);
-}
-.graph-search-box {
-  width: 260px;
+  flex: 1;
   min-width: 0;
-  max-width: calc(100% - 44px);
+  margin-right: 4px;
+}
+.graph-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--on-surface-variant);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .graph-search input {
+  display: block;
   width: 100%;
-  height: 40px;
-  padding: 0 16px;
+  height: 32px;
+  padding: 0 12px 0 36px;
   border: 0;
   border-radius: var(--shape-full);
-  background: var(--surface-container-high);
+  background: var(--surface-container-highest);
   color: var(--on-surface);
-  font: var(--body-medium);
+  font: var(--body-small);
+  text-overflow: ellipsis;
   outline: none;
 }
 .graph-search input::placeholder {
@@ -3839,9 +3883,13 @@ button.md-wiki:hover {
   outline-offset: 0;
 }
 .graph-search ul {
-  margin: 4px 0 0;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin: 6px 0 0;
   padding: 4px;
-  max-height: 280px;
+  max-height: 340px;
   overflow: auto;
   list-style: none;
   border-radius: var(--shape-md);
@@ -3857,7 +3905,7 @@ button.md-wiki:hover {
   padding: 0 12px;
   border-radius: var(--shape-sm);
   font: var(--body-small);
-  color: var(--on-surface-variant);
+  color: var(--on-surface);
   cursor: pointer;
 }
 .graph-search li svg {
@@ -3870,7 +3918,7 @@ button.md-wiki:hover {
 }
 .graph-hit-name {
   flex: none;
-  max-width: 55%;
+  max-width: 70%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3884,7 +3932,11 @@ button.md-wiki:hover {
   color: var(--on-surface-variant);
 }
 .graph-search-none {
-  margin: 4px 0 0;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin: 6px 0 0;
   padding: 8px 16px;
   border-radius: var(--shape-md);
   background: var(--surface-container-high);
@@ -3892,18 +3944,48 @@ button.md-wiki:hover {
   font: var(--body-small);
   color: var(--on-surface-variant);
 }
-/* The connection clicked, in a word, under the search. */
+/* What is picked, in a word, and the files it concerns: a card over the top of the graph, until it is let go. */
 .graph-note {
   position: absolute;
   z-index: 4;
-  top: 44px;
-  left: 10px;
-  right: 10px;
-  margin: 0;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  min-height: 36px;
+  margin: 0 auto;
+  padding: 0 4px 0 16px;
+  overflow: hidden;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-high);
   font: var(--body-small);
   color: var(--on-surface);
-  text-shadow: 0 0 1px #000, 0 1px 1px #000;
-  pointer-events: none;
+}
+.graph-note > p {
+  flex: 0 1 auto;
+  min-width: 48px;
+  margin: 0 4px 0 0;
+}
+.graph-chip {
+  flex: 0 1 auto;
+  min-width: 40px;
+  max-width: 160px;
+  height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-sm);
+  font: var(--label-medium);
+  color: var(--on-surface);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-chip:hover {
+  background: var(--fill-1);
 }
 /* Every node's name, just under it: placed by the 3D view as it turns, fainter round the back. Neutral text, so it
    reads over the scene's own colours; a tight dark outline keeps it readable over lines; no glow. */
@@ -3942,16 +4024,50 @@ button.md-wiki:hover {
   color: var(--on-surface);
   font-weight: 600;
 }
-.graph-count {
+/* The key: what each colour is, and how many. */
+.graph-key {
   position: absolute;
   z-index: 4;
+  right: 8px;
   bottom: 8px;
-  left: 10px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   margin: 0;
+  padding: 0;
+  list-style: none;
   font: var(--body-small);
   color: var(--on-surface-variant);
-  text-shadow: 0 0 1px #000, 0 1px 1px #000;
   pointer-events: none;
+}
+.graph-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* The scene's own colours (NoteGraph.tsx FOLDER, FILE, COOL) and shapes. */
+.graph-key li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: #ff7a18;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+}
+.graph-key li[data-kind="file"]::before {
+  background: #ffb25a;
+  clip-path: circle();
+}
+.graph-key li[data-kind="thought"]::before {
+  background: var(--primary);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.graph-key li[data-live]::before {
+  background: #fff1c9;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.info-pop b {
+  color: var(--on-surface);
 }
 .note-graph-labels span[data-current],
 .note-graph-labels span[data-root] {
@@ -4204,7 +4320,7 @@ button.md-wiki:hover {
 }
 .app-side .side-item {
   flex: none;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 11px;
   overflow: hidden;
   white-space: nowrap;
@@ -4253,14 +4369,78 @@ button.md-wiki:hover {
   overscroll-behavior: contain;
   list-style: none;
 }
+.side-chats li {
+  position: relative;
+}
 .side-chats .side-item {
-  min-height: 36px;
+  min-height: 34px;
   font: var(--body-medium);
 }
-.app-side-foot {
+/* At the end of a row: that Arcanus is answering in it, or that it is pinned; under the pointer, its menu instead. */
+.side-chats li:has(> .side-mark) .side-item,
+.side-chats li:is(:hover, :focus-within, :has(:popover-open)) .side-item {
+  padding-right: 38px;
+}
+.side-mark {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  color: var(--on-surface-variant);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.side-mark[data-live] {
+  right: 15px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.side-chats .side-more {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+.side-chats li:is(:hover, :focus-within, :has(:popover-open)) .side-more {
+  opacity: 1;
+}
+.side-chats li:is(:hover, :focus-within, :has(:popover-open)) .side-mark {
+  visibility: hidden;
+}
+.side-chats li:has(:popover-open) .side-item:not([aria-current]) {
+  background: var(--fill-1); /* the row its open menu is about */
+}
+.side-chats .field {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+}
+.side-none {
+  margin: 0;
+  padding: 4px 11px;
+  font: var(--body-small);
+  color: var(--on-surface-variant);
+}
+.side-chats > .undo {
   flex: none;
+  margin: 8px 0 0;
+  padding-left: 12px;
+  font: var(--body-small);
+}
+.app-side-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
   margin-top: auto;
   padding-top: 8px;
+}
+.app-side-foot .icon-btn {
+  width: 36px;
+  height: 36px;
 }
 .app-side .install-btn {
   display: none; /* on a phone only (below) */
@@ -4277,6 +4457,9 @@ button.md-wiki:hover {
   font: var(--label-large);
 }
 .app-side .side-you {
+  flex: 1;
+  width: auto;
+  min-width: 0;
   padding: 0 6px;
 }
 .side-item .avatar {
@@ -4296,9 +4479,16 @@ button.md-wiki:hover {
     justify-content: center;
     height: 40px;
   }
+  .app-side-foot {
+    flex-direction: column-reverse;
+  }
 }
 @media (min-width: 768px) {
   .app-topbar {
+    display: none;
+  }
+  /* The chat on screen has the way back from a delete itself. */
+  .side-chats[data-chat-open] > .undo {
     display: none;
   }
 }
@@ -4384,6 +4574,122 @@ button.md-wiki:hover {
   align-self: center;
   width: 100%;
   max-width: 760px;
+}
+
+/* A new conversation in the chat's tab: a question, the message field in the middle, things to ask under it. The room under
+   the field is there in every state, with no share of the height; its share growing or going is what moves the field. */
+.ideas {
+  flex: 0 1 0px;
+  min-height: 0;
+  overflow: hidden;
+  transition: flex-grow var(--t-long) var(--ease);
+}
+.panel[data-new] {
+  background:
+    radial-gradient(56% 42% at 50% 54%, color-mix(in srgb, var(--primary-container) 42%, transparent), transparent),
+    var(--surface-container-lowest);
+}
+.panel[data-new] > .ideas {
+  flex-grow: 1;
+  align-self: center;
+  width: 100%;
+  max-width: 680px;
+  overflow-y: auto;
+}
+.hello {
+  display: flex;
+  flex: 1 1 0px;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 16px 28px;
+}
+.hello h3 {
+  margin: 0;
+  font: 400 30px/38px var(--font-ui);
+  color: var(--on-surface);
+  text-align: center;
+  text-wrap: balance;
+}
+.ideas-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 16px 16px;
+  list-style: none;
+}
+.ideas-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--shape-full);
+  font: var(--label-large);
+  color: var(--on-surface);
+  text-align: left;
+  transition: background var(--t-short) var(--ease);
+}
+.ideas-list button:hover {
+  background: var(--fill-1);
+}
+.ideas-list svg {
+  flex: none;
+  color: var(--on-surface-variant);
+}
+.ideas-list button[data-quiet] {
+  color: var(--on-surface-variant);
+}
+.panel[data-new][data-at] > .composer {
+  max-width: 680px;
+}
+/* What the field offers drops down over the ideas, not up over the question. */
+.panel[data-new] .commands {
+  top: calc(100% - 8px);
+  bottom: auto;
+  max-height: min(340px, 36vh);
+  animation: none;
+}
+/* With the room for it, the field is one row: a file, the message, the model, the voice, talk. */
+@media (min-width: 1100px) {
+  .panel[data-new] .composer-box {
+    flex-flow: row wrap;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: var(--shape-xl);
+  }
+  .panel[data-new] .composer-bar {
+    display: contents;
+  }
+  .panel[data-new] .file-pills {
+    order: -2;
+    flex: 1 0 100%;
+  }
+  .panel[data-new] .composer-bar > .icon-btn:first-child {
+    order: -1;
+  }
+  .panel[data-new] .composer-bar > :is(.icon-btn, .send) {
+    height: 36px;
+  }
+  .panel[data-new] .composer-bar > :is(.icon-btn:not(.model-pick), .send) {
+    width: 36px;
+  }
+  .panel[data-new] .composer textarea {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+    height: 36px;
+    min-height: 36px;
+    padding: 7px 8px;
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .panel[data-new] .count:empty {
+    display: none;
+  }
 }
 
 /* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine
@@ -4674,6 +4980,19 @@ button.md-wiki:hover {
 .status-gap {
   flex: 1;
 }
+/* The map's credits give way before anything else in the bar does. */
+.status-item:not(.status-credits) {
+  flex: none;
+}
+.status-credits {
+  min-width: 0;
+}
+.status-credits a {
+  color: inherit;
+}
+.status-credits a:hover {
+  color: var(--on-surface);
+}
 .status-dot {
   width: 6px;
   height: 6px;
@@ -4931,9 +5250,8 @@ button.md-wiki:hover {
   .app-side .install-btn {
     display: flex;
   }
-  .app-side-head .icon-btn,
-  .app-side .side-you {
-    display: none; /* it doesn't fold, and you are in the bar */
+  .app-side-head .icon-btn {
+    display: none; /* it doesn't fold */
   }
   .app-side-head {
     min-height: 40px;
@@ -5055,7 +5373,24 @@ button.md-wiki:hover {
     height: 32px;
   }
   .graph-search input {
+    height: 40px;
+  }
+  /* No pointer to rest on a row: its menu is always there, and its mark beside it. */
+  .side-chats .side-more {
+    opacity: 1;
+  }
+  .side-chats li .side-item {
+    padding-right: 64px;
+  }
+  .side-chats li .side-mark {
+    right: 48px;
+    visibility: visible;
+  }
+  .side-chats .field {
     height: 48px;
+  }
+  .graph-chip {
+    height: 32px;
   }
 
   /* Message actions are always shown, where there is no hover. */

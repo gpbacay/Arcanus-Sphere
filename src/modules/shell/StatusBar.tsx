@@ -5,12 +5,36 @@ import { account } from "@/modules/account";
 import { useBusy } from "@/modules/chat";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel } from "@/modules/llm";
+import { MAP } from "@/modules/location";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
+import { credits, pane, shownAt } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 
 const MODEL_STATE = { idle: "waiting", loading: "loading", ready: "ready", error: "didn't load" } as const;
+
+/** Whose map it is, while the world map is on screen: its tiles are free to use as long as this shows. */
+function MapCredits() {
+  const shown = useStore(pane, (s) => s.artifact === MAP && !!shownAt(s, "artifacts"));
+  const row = useStore(credits, (s) => s.row);
+  if (!shown || !row.length) return null;
+  return (
+    <span className="status-item status-credits" title={row.map((c) => c.text).join("")}>
+      <span className="truncate">
+        {row.map(({ text, href }, i) =>
+          href ? (
+            <a key={i} href={href} target="_blank" rel="noopener noreferrer">
+              {text}
+            </a>
+          ) : (
+            text
+          ),
+        )}
+      </span>
+    </span>
+  );
+}
 
 /** The slim bar at the window's foot: what Arcanus is doing, its language model, its voice, the network, and who is in. */
 export function StatusBar() {
@@ -46,6 +70,7 @@ export function StatusBar() {
         </span>
       ) : null}
       <span className="status-gap" />
+      <MapCredits />
       <span className="status-item" title={online ? "Online: only the pages and searches you ask for leave this device" : "Offline: everything but the web still works"}>
         {online ? <Wifi size={12} aria-hidden /> : <WifiOff size={12} aria-hidden />}
         {online ? "Online" : "Offline"}

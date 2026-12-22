@@ -1,6 +1,6 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { CHAT, chatClosed, chatOpened, chatShown, closed, editorInArtifacts, onlyChat, osDrawsEditor, picked, placed, runningArtifact, shifted, shownAt, type View } from "./sections.ts";
+import { AR_ENGINE, CHAT, chatClosed, chatOpened, chatShown, closed, editorInArtifacts, onlyChat, osDrawsEditor, picked, placed, runningArtifact, shifted, shownAt, type View } from "./sections.ts";
 
 const blank = (): View => ({ left: null, center: "artifacts", right: "os", chat: true, expanded: null, artifact: "", artifactBack: "", front: "chat" });
 
@@ -11,6 +11,19 @@ s = chatClosed(s, false);
 assert.deepEqual([chatShown(s), s.chat, s.artifact, s.center], [false, false, "", "artifacts"]);
 s = chatOpened({ ...s, artifact: "world-map.html" }, false);
 assert.deepEqual([chatShown(s), s.artifact], [true, "world-map.html"]);
+
+// Closed over the map or the AR Engine, then opened by its tab: back there, the two are together again. Closed from its
+// tab, it stays closed.
+for (const under of ["world-map.html", AR_ENGINE]) {
+  s = chatClosed({ ...blank(), ...picked(blank(), under) }, false);
+  assert.equal(chatShown(s), false);
+  s = { ...s, ...picked(s, CHAT) };
+  assert.deepEqual([chatShown(s), s.artifact], [true, CHAT]);
+  s = { ...s, ...picked(s, under) };
+  assert.deepEqual([chatShown(s), s.artifact], [true, under]);
+  s = chatClosed({ ...s, ...picked(s, CHAT) }, false);
+  assert.deepEqual([chatShown(s), s.artifact], [false, under]);
+}
 
 // Over any other artifact it isn't drawn: opening it chooses its own tab, and closing that goes back to the artifact.
 s = { ...blank(), ...picked(blank(), "search-engine.html") };

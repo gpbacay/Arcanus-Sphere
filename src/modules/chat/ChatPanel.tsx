@@ -9,10 +9,11 @@ import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { Composer } from "./Composer";
 import { discard, useBusyHere } from "./conversation";
-import { startNew } from "./Conversations";
+import { RenameField, startNew, UndoBar, useFresh } from "./Conversations";
 import { Icon } from "./parts";
 import { Thread } from "./Thread";
-import { chatStore, rename, select, selectCurrent, undo } from "./store";
+import { chatName, chatStore, listed, select, selectCurrent } from "./store";
+import { Hello, Ideas } from "./Welcome";
 
 type Mood = "off" | "ready" | "thinking" | "speaking";
 
@@ -28,15 +29,18 @@ export function ChatPanel() {
   const { at, wide, front } = usePlace("chat");
   const tab = useStore(pane, (s) => s.artifact === CHAT);
   const folded = collapsed && !tab;
+  const fresh = useFresh() && tab; // over the sphere or the map the field stays at the foot, clear of them
 
   // The header stays at the top and the composer at the bottom; minimizing hides only the thread between them.
-  // One tree for both states, so the composer (and what you were typing) stays mounted.
+  // A new conversation has the composer in the middle: the room under it (.ideas) grows as much as the room above.
+  // One tree for all of it, so the composer (and what you were typing) stays mounted.
   return (
-    <aside className="panel" id="chat-panel" data-min={folded || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
+    <aside className="panel" id="chat-panel" data-min={folded || undefined} data-new={fresh || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
       <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} />
-      {folded ? null : <Thread />}
+      {folded ? null : fresh ? <Hello /> : <Thread />}
       {folded ? null : <UndoBar />}
       <Composer />
+      <div className="ideas">{fresh ? <Ideas /> : null}</div>
     </aside>
   );
 }
@@ -84,9 +88,8 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
   const [query, setQuery] = useState("");
   // The conversation being renamed, in its own row of the menu.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
-  const shown = chats.filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = listed(chats).filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase()));
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -102,15 +105,10 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
     setMenuOpen(false);
   }
 
-  function commitRename() {
-    if (renaming) rename(renameValue, renaming);
-    setRenaming(null);
-  }
-
   return (
     <header className="panel-head">
       <div className="panel-title">
-        <h2 className="panel-name truncate">{current?.title ?? "Arcanus"}</h2>
+        <h2 className="panel-name truncate">{current ? chatName(current) : "Arcanus"}</h2>
         {/* Green while Arcanus can answer, grey while it is off, loading or offline; the words are its label. */}
         <span className="status-dot" data-live={status.live || undefined} role="img" aria-label={status.text} title={status.text} />
       </div>
@@ -126,23 +124,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
                 // A row: the conversation, a check on the open one, then its rename and delete buttons.
                 <div key={chat.id} className="menu-row">
                   {renaming === chat.id ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        commitRename();
-                      }}
-                    >
-                      <input
-                        className="field"
-                        value={renameValue}
-                        maxLength={40}
-                        aria-label="Conversation name"
-                        autoFocus
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onBlur={commitRename}
-                        onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
-                      />
-                    </form>
+                    <RenameField chat={chat} done={() => setRenaming(null)} />
                   ) : (
                     <button type="button" role="menuitem" className="menu-item" onClick={() => pick(chat.id)}>
                       <span className="truncate">{chat.title}</span>
@@ -155,10 +137,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
                     className="icon-btn"
                     aria-label={`Rename ${chat.title}`}
                     title="Rename"
-                    onClick={() => {
-                      setRenameValue(chat.title);
-                      setRenaming(chat.id);
-                    }}
+                    onClick={() => setRenaming(chat.id)}
                   >
                     <Icon name="pencil" size={14} />
                   </button>
@@ -167,10 +146,10 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
                   </button>
                 </div>
               ))}
-              {!shown.length ? <p className="menu-empty">No conversation matches.</p> : null}
+              {!shown.length ? <p className="menu-empty">{query.trim() ? "No conversation matches." : "No conversations yet."}</p> : null}
             </div>
             <div className="menu-sep" />
-            <button type="button" role="menuitem" className="menu-item" onClick={() => (setMenuOpen(false), startNew())}>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => (setMenuOpen(false), startNew(true))}>
               New conversation
             </button>
             <button
@@ -187,7 +166,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
           </div>
         ) : null}
       </div>
-      <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={startNew}>
+      <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => startNew(true)}>
         <Icon name="plus" />
       </button>
       {onToggle ? (
@@ -201,19 +180,5 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
         </>
       ) : null}
     </header>
-  );
-}
-
-/** Deletes apply at once; this is the way back, for a few seconds. */
-function UndoBar() {
-  const pending = useStore(chatStore, (s) => s.undo);
-  if (!pending) return null;
-  return (
-    <div className="undo" role="status">
-      <p>{pending.label}</p>
-      <button type="button" className="btn" onClick={undo}>
-        Undo
-      </button>
-    </div>
   );
 }

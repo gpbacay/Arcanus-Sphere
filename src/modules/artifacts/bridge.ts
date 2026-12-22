@@ -24,12 +24,12 @@
 import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
 import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, setMyLocation, forgetMyLocation, showPlace, trip, type Spot } from "@/modules/location";
-import { clearMind, mind, processes } from "@/modules/mind";
+import { clearMind, mind, pickThought, processes } from "@/modules/mind";
 import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
-import { cover, pane, pin, showAr } from "@/shared/pane";
+import { cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { linkModules } from "./modules";
@@ -42,10 +42,10 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
   cover: { stores: [cover], read: () => cover.state },
   // The live browser: its newest frame (a JPEG, base64) and where it is. Frames come only while someone watches.
   live: { stores: [live], read: () => live.state, asked: true },
-  // Every thought, and its layout (src/modules/mind/layout.ts).
+  // Every thought, its layout (src/modules/mind/layout.ts), and the one picked here or in the 3D graph.
   mind: {
     stores: [mind],
-    read: () => ({ thoughts: mind.state.thoughts, processes: processes(mind.state.thoughts) }),
+    read: () => ({ thoughts: mind.state.thoughts, processes: processes(mind.state.thoughts), picked: mind.state.picked }),
   },
   // The search engine (modules/search) and the browser it reads the web with (modules/web), which the chat drives too.
   search: {
@@ -188,7 +188,11 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "map.reroute": () => reroute(),
   "map.progress": (from: number) => progress(Math.max(0, Math.trunc(Number(from)) || 0)),
   "map.clear": () => clearWay(),
+  // The map's credits, in the status bar instead of over the map: text, and links to the web only.
+  "map.credits": (row: Credit[]) =>
+    creditMap((Array.isArray(row) ? row : []).slice(0, 20).map(({ text, href }) => ({ text: String(text).slice(0, 200), ...(href ? { href: webAddress(href) } : {}) }))),
   "mind.clear": () => clearMind(),
+  "mind.pick": (id: string | null) => pickThought(id),
   // The AR Engine's own buttons: Arcanus's power switch, and View in AR beside it (Artifacts.tsx draws that: the camera
   // and the QR code can't work sealed).
   power: onGesture((on: boolean) => setPower(Boolean(on))),

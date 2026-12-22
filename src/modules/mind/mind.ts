@@ -44,7 +44,8 @@ type Patch = Partial<Pick<Thought, "content" | "detail" | "results">>;
 
 const MAX = 300; // ponytail: the oldest thoughts fall off; keep a session log in .arcanus/ if they're ever needed
 
-export const mind = new Store<{ thoughts: Thought[] }>({ thoughts: [] });
+/** `picked`: the thought you chose, in the 3D graph or in the list beside it. Both show it. */
+export const mind = new Store<{ thoughts: Thought[]; picked: string | null }>({ thoughts: [], picked: null });
 let count = 0;
 
 const change = (id: string | null | undefined, patch: (t: Thought) => Partial<Thought>) => {
@@ -80,4 +81,7 @@ export const settle = (id: string | null | undefined, patch: Patch & { failed?: 
 export const interrupted = () =>
   mind.state.thoughts.forEach((t) => t.status === "active" && t.operation !== "wake" && t.operation !== "load" && settle(t.id, { detail: [t.detail, "interrupted"].filter(Boolean).join(" · ") }));
 
-export const clearMind = () => mind.set({ thoughts: [] });
+/** Choose a thought, or let go of it (null, or one that is gone). */
+export const pickThought = (id: string | null) => mind.set({ picked: mind.state.thoughts.some((t) => t.id === id) ? id : null });
+
+export const clearMind = () => mind.set({ thoughts: [], picked: null });

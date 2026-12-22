@@ -220,7 +220,6 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
         null,
         { label: "Graph Engine", checked: graphOn, run: () => openArtifact("knowledge-graph") },
         { label: "Terminal", checked: termOpen, run: () => (termOpen ? toggleDock() : showTerminal()) },
-        { label: "Graph of Thought", run: () => openArtifact("graph-of-thought.html") },
         null,
         (at === "left" || at === "right") && { label: "Expanded", checked: wide, run: () => toggleExpand(at) },
       ],
@@ -361,7 +360,7 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
             className="icon-btn"
             aria-label="Graph Engine"
             aria-pressed={graphOn}
-            title="Graph Engine: the root folder at the center, every file branching around it, and Arcanus's thinking as a web round them"
+            title="Graph Engine: your files as a 3D graph, with what Arcanus is thinking round them and in a list beside them"
             onClick={() => openArtifact("knowledge-graph")}
           >
             <Waypoints size={15} />
@@ -379,9 +378,6 @@ function OperatingSystemPane({ at, wide, front, agents, dock }: { at: Section | 
               <li><code>memory/</code>, <code>artifacts/</code>, <code>knowledge/</code>: notes, saved replies, books (File, then Add books)</li>
               <li>{hasSource ? <><code>source/</code>: the code Arcanus is running; save a file and it runs a moment later</> : <><code>source/</code>: its source code, when opened at localhost on the computer it runs from</>}</li>
             </ul>
-            <p>
-              The Graph Engine is its own artifact: a sphere with the root folder at the center and every folder and file branching out around it. It turns on its own. Drag to look around, the wheel to come closer. A folder&apos;s line runs straight out from its parent. Write <code>[[a note&apos;s name]]</code> or <code>[text](path)</code> in a note to link it; that link is a dashed trace. Code&apos;s imports are solid, a note that only names another is dotted. Point at a file to see the way to it from the one open.
-            </p>
           </Info>
         </div>
       ) : null}

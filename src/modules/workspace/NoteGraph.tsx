@@ -6,23 +6,25 @@
 // point at it or at what it joins (always, when Settings says so: notes.ts graphNames). Click a node to open it; click an edge to light the two nodes it joins; the search finds one. When the files change, the picture moves
 // to the new shape instead of starting over: what is new grows out of its folder and shows bright for a moment.
 //
-// Round the files, on a shell, is the Graph of Thought (links.ts thoughtNet). Nothing in it is decoration: a point is one
+// Round the files, on a shell, is the Graph of Thought (links.ts thoughtNet), in blue where the files are orange. Nothing in it is decoration: a point is one
 // thought, colored by how it went; a bright line joins it to what it grew from, a dashed line one reasoning to the next,
 // and a line to a file is that thought reading it, there only while it does. The faint threads between near ones only
 // hold the web together. The web drifts round the core, faster while
-// Arcanus thinks. Click a thought to light the files it used.
+// Arcanus thinks. Click a thought to light the files it used. The same thoughts are a list beside this (Artifacts.tsx draws
+// it): one picked in either is picked in both, which is the mind's `picked`.
 // Drawn while this artifact is the open tab. Capped at 30 frames so it does not starve the models the way a free loop would.
-import { FileText, Folder, Search } from "lucide-react";
+import { Diamond, FileText, Folder, Maximize, Search, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
-import { mind } from "@/modules/mind";
+import { mind, pickThought, type Thought } from "@/modules/mind";
 import { errorText, useStore } from "@/shared/store";
+import { Info } from "@/shared/ui/info";
 import { workspace } from "./fs";
 import { ide, openDir, openFile } from "./ide";
-import { arc, coreLayout, graphRoot, NET, neighbors, path, threads, thoughtNet, thoughtWeb, type Edge, type Graph, type Kind, type Placed, type Point, type Web } from "./links";
-import { graphNames, noteGraph, openNote } from "./notes";
+import { arc, coreLayout, graphRoot, NET, neighbors, path, REASONINGS, threads, thoughtNet, thoughtTargets, thoughtWeb, type Edge, type Graph, type Kind, type Placed, type Point, type Web } from "./links";
+import { graphNames, hideGraphNames, noteGraph, openNote } from "./notes";
 
 const GOLD = new THREE.Color("#ff9a2e");
 const HOT = new THREE.Color("#fff1c9");
@@ -30,13 +32,17 @@ const FILE = new THREE.Color("#ffb25a");
 const FOLDER = new THREE.Color("#ff7a18");
 const DIM = new THREE.Color("#6a3814");
 const DARK = new THREE.Color("#140a04");
-const THOUGHT: Record<Placed["status"], THREE.Color> = { active: HOT, complete: new THREE.Color("#ffc27a"), failed: new THREE.Color("#ff6b5a") };
+const COOL = new THREE.Color("#6fe0ff"); // the thoughts: --primary, the list's colour for them too
+const DEEP = new THREE.Color("#08171d");
+const THOUGHT: Record<Placed["status"], THREE.Color> = { active: HOT, complete: COOL, failed: new THREE.Color("#ff6b5a") };
 const name = (id: string) => (id.startsWith("?") ? id.slice(1) : (id.split("/").pop() ?? id));
 const PICK = 12; // px: how near the pointer a node must be to point at it
 const PICK_EDGE = 5; // px: how near an edge
 const FRAME = 1000 / 30;
 const FADE = 2_000; // ms: a thought's hold on a file fades out over its last two seconds
 const MOVE = 650; // ms: a node takes to reach its new place
+const SWING = 700; // ms: the view takes to turn to what you picked
+const START = new THREE.Vector3(0.55, 0.72, 2.15); // where the view starts from
 const FRESH = 2_500; // ms: what is new shows bright
 const REACH = NET + 0.14; // the whole picture's radius, for the camera and for how far round a thought faces you
 
@@ -128,6 +134,9 @@ function overShell(a: Point, b: Point): Point[] {
 type Stage = {
   render: () => void;
   face: (id: string) => void;
+  faceThought: (id: string) => void;
+  /** The whole graph in view again, from where it started. */
+  reset: () => void;
   /** The files as they are now: the ones that stay glide to their places, new ones grow out of their folder. */
   files: (graph: Graph, at: Map<string, Point>, root: string, size: (id: string) => number) => void;
   /** Light `near` and the edges in `lit`, dim the rest; nothing lit when `near` is empty. */
@@ -151,7 +160,7 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
   mount.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 50);
-  camera.position.set(0.55, 0.72, 2.15);
+  camera.position.copy(START);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
   controls.enableDamping = true;
@@ -262,7 +271,7 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
   const beadGeo = keep(new THREE.OctahedronGeometry(1, 0));
   const beadMat = keep(new THREE.MeshLambertMaterial({ flatShading: true }));
   const webLines = lineSegments(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false }));
-  const afterLines = lineSegments(new THREE.LineDashedMaterial({ color: GOLD, transparent: true, opacity: 0.3, dashSize: 0.04, gapSize: 0.03, depthWrite: false }));
+  const afterLines = lineSegments(new THREE.LineDashedMaterial({ color: COOL, transparent: true, opacity: 0.35, dashSize: 0.04, gapSize: 0.03, depthWrite: false }));
   web.add(webLines, afterLines);
   const tieLines = lineSegments(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
   scene.add(tieLines);
@@ -284,7 +293,7 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
     const group = new Map(model.placed.map((p) => [p.id, p.group]));
     for (const [a, b] of model.edges) {
       if (a === litThought || b === litThought) c.copy(HOT);
-      else c.copy(GOLD).lerp(DARK, (group.get(a) ?? 0) * 0.3);
+      else c.copy(COOL).lerp(DEEP, 0.2 + (group.get(a) ?? 0) * 0.25);
       const line = overShell(spot.get(a)!, spot.get(b)!);
       for (let i = 1; i < line.length; i++) {
         pts.push(line[i - 1].x, line[i - 1].y, line[i - 1].z, line[i].x, line[i].y, line[i].z);
@@ -292,7 +301,7 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
       }
     }
     // The faint threads that hold the web together (links.ts threads).
-    c.copy(GOLD).lerp(DARK, 0.62);
+    c.copy(COOL).lerp(DEEP, 0.72);
     for (const [a, b] of mesh) {
       const line = overShell(spot.get(a)!, spot.get(b)!);
       for (let i = 1; i < line.length; i++) {
@@ -371,7 +380,7 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
       const to = node.clone().applyMatrix4(spin.matrixWorld);
       const mid = from.clone().add(to).multiplyScalar(0.5);
       const curve = new THREE.QuadraticBezierCurve3(from, mid.length() < 0.05 ? from : mid.setLength(Math.max(mid.length() * 1.3, 0.7)), to).getPoints(18);
-      c.copy(DARK).lerp(tie.ends === null ? HOT : GOLD, strength);
+      c.copy(DARK).lerp(tie.ends === null ? HOT : COOL, strength);
       for (let i = 1; i < curve.length; i++) {
         pos.push(curve[i - 1].x, curve[i - 1].y, curve[i - 1].z, curve[i].x, curve[i].y, curve[i].z);
         col.push(c.r, c.g, c.b, c.r, c.g, c.b);
@@ -380,6 +389,16 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
     redraw(tieLines, pos, col);
   };
 
+  /** Swing the view round until `to` (in world space) is in front, so you see where you are taken. */
+  let turn: { from: THREE.Vector3; by: THREE.Quaternion; near: number; far: number; at: number } | null = null;
+  const swing = (to: THREE.Vector3, far = camera.position.length()) => {
+    const near = camera.position.length();
+    const from = camera.position.clone().normalize();
+    turn = { from, by: new THREE.Quaternion().setFromUnitVectors(from, to.clone().normalize()), near, far, at: performance.now() - (reduced ? SWING : 0) };
+  };
+  controls.addEventListener("start", () => (turn = null)); // your hand on it wins
+  let whole = 1.4; // the distance that shows all of it
+
   const fit = () => {
     const [w, h] = [mount.clientWidth, mount.clientHeight];
     if (w < 2 || h < 2) return;
@@ -387,7 +406,8 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
     camera.updateProjectionMatrix();
     const half = Math.min(camera.fov / 2, (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180) / Math.PI);
     const distance = REACH / Math.sin((half * Math.PI) / 180);
-    camera.position.setLength(Math.max(distance, 1.4));
+    turn = null;
+    camera.position.setLength((whole = Math.max(distance, 1.4)));
     controls.maxDistance = distance * 2.4;
     controls.update();
     renderer.setSize(w, h, false);
@@ -407,6 +427,11 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
     if (!reduced && !hold.current) {
       spin.rotation.y += dt * 0.18;
       web.rotation.y -= dt * (thinking ? 0.32 : 0.06); // the other way, so it is seen to revolve round the files
+    }
+    if (turn) {
+      const k = Math.max(0, Math.min(1, (now - turn.at) / SWING));
+      camera.position.copy(turn.from).applyQuaternion(new THREE.Quaternion().slerp(turn.by, ease(k))).setLength(turn.near + (turn.far - turn.near) * ease(k));
+      if (k >= 1) turn = null;
     }
     if (moving) {
       const k = Math.min(1, (now - moving.start) / MOVE);
@@ -447,13 +472,13 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
       const p = home.get(id);
       if (!p) return;
       world.set(p.x, p.y, p.z).applyMatrix4(spin.matrixWorld);
-      // Turn to it, keeping the distance: read it before the camera moves, or facing the root would zoom right in.
-      const distance = camera.position.length();
-      if (world.length() < 0.05) camera.position.set(0.55, 0.72, 2.15).setLength(distance);
-      else camera.position.copy(world).setLength(distance);
-      controls.update();
-      render();
+      swing(world.length() < 0.05 ? START : world); // the root is at the center, in no direction
     },
+    faceThought(id) {
+      const p = net.get(id);
+      if (p) swing(web.localToWorld(vec(p)));
+    },
+    reset: () => swing(START, whole),
     files(next, at, rootId, size) {
       const was = new Map(here);
       graph = next;
@@ -586,19 +611,28 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
 
 const SAID: Record<Kind, string> = { folder: "holds", link: "links to", import: "imports", mention: "names" };
 const HITS = 8;
+const HIT_ICONS = { folder: Folder, file: FileText, thought: Diamond };
 
-/** The nodes a search finds: a name that starts with it first, then one that holds it, then a path that does. */
-function find(graph: Graph, query: string) {
+/** What a search found: a file or folder, or a thought. */
+type Hit = { id: string; kind: "folder" | "file" | "thought"; label: string; where: string };
+const said = (t: { operation: string; content: string }) => `${t.operation.replace("_", " ")} · ${t.content}`;
+
+/** The nodes a search finds: a name that starts with it first, then one that holds it, then a path that does. Then the
+ *  newest thoughts that say it. */
+function find(graph: Graph, thoughts: Thought[], query: string): Hit[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const rank = (id: string) => {
     const n = name(id).toLowerCase();
     return n.startsWith(q) ? 0 : n.includes(q) ? 1 : id.toLowerCase().includes(q) ? 2 : 3;
   };
-  return graph.nodes
+  const nodes = graph.nodes
     .filter((n) => !n.missing && rank(n.id) < 3)
     .sort((a, b) => rank(a.id) - rank(b.id) || a.id.length - b.id.length)
-    .slice(0, HITS);
+    .slice(0, HITS)
+    .map((n): Hit => ({ id: n.id, kind: n.dir ? "folder" : "file", label: name(n.id), where: n.id.split("/").slice(0, -1).join("/") }));
+  const thought = thoughts.filter((t) => t.content.toLowerCase().includes(q)).slice(-HITS / 2).reverse();
+  return [...nodes, ...thought.map((t): Hit => ({ id: t.id, kind: "thought", label: t.content, where: t.operation.replace("_", " ") }))];
 }
 
 export function NoteGraph({ current }: { current: string }) {
@@ -613,13 +647,13 @@ export function NoteGraph({ current }: { current: string }) {
   // The edge clicked: its two ends stay lit until another click. The node found by the search: lit until then too.
   const [chosen, setChosen] = useState<Edge | null>(null);
   const [found, setFound] = useState<string | null>(null);
-  // The thought clicked in the web: the files it used stay lit until another click.
-  const [held, setHeld] = useState<string | null>(null);
-  const [searching, setSearching] = useState(false);
+  // The thought picked, in the web or in the list beside it: the files it used stay lit until another click.
+  const picked = useStore(mind, (s) => s.picked);
+  const heldThought = useMemo(() => thoughts.find((t) => t.id === picked), [thoughts, picked]);
+  const held = heldThought?.id ?? null;
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState(0);
   const mount = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const stage = useRef<Stage | null>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
   const labels = useRef<Labels>({ files: new Map(), thoughts: new Map() });
@@ -640,7 +674,7 @@ export function NoteGraph({ current }: { current: string }) {
   }, [graph]);
   // Every tie, however old: the stage lets go of each as its time runs out, so this needs no clock.
   const web = useMemo(() => thoughtWeb(thoughts, graph ? graph.nodes.map((n) => n.id) : [], 0), [thoughts, graph]);
-  const results = useMemo(() => (graph ? find(graph, query) : []), [graph, query]);
+  const results = useMemo(() => (graph ? find(graph, thoughts, query) : []), [graph, thoughts, query]);
 
   // The stage is made once and kept: a change of files moves it, so the view and what you were looking at stay.
   const ready = !!graph;
@@ -672,10 +706,16 @@ export function NoteGraph({ current }: { current: string }) {
   }, [graph, at, degree, root]);
   useEffect(() => stage.current?.think(web), [web]);
   useEffect(() => stage.current?.light(hoverThought ?? held ?? ""), [hoverThought, held, web]);
+  useEffect(() => {
+    if (!held) return;
+    setChosen(null);
+    setFound(null);
+    stage.current?.faceThought(held);
+  }, [held, ready]);
 
   const route = useMemo(() => (graph && !chosen && hover && current && hover !== current ? path(graph, current, hover) : []), [graph, chosen, hover, current]);
   const lit = chosen || held ? null : (hover ?? found ?? (current || null));
-  const used = useMemo(() => (held ? web.ties.filter((t) => t.thought === held).map((t) => t.node) : []), [held, web]);
+  const used = useMemo(() => (heldThought && graph ? thoughtTargets(heldThought.results, graph.nodes.map((n) => n.id)) : []), [heldThought, graph]);
   // What is lit: a chosen edge's two ends; else the node pointed at, found or open, what it connects to, and the way to it.
   const near = useMemo(() => {
     if (chosen) return new Set([chosen[0], chosen[1]]);
@@ -697,9 +737,6 @@ export function NoteGraph({ current }: { current: string }) {
     faced.current = current;
     if (current) stage.current?.face(current);
   }, [current, at]);
-  useEffect(() => {
-    if (searching) field.current?.focus();
-  }, [searching]);
 
   if (error) return <p className="pane-note" role="alert">{error}</p>;
   if (!graph) return <p className="pane-note">Reading the files…</p>;
@@ -712,13 +749,19 @@ export function NoteGraph({ current }: { current: string }) {
     const from = graph.edges.find(([, b]) => b === id)?.[0] ?? "";
     void openNote(node.name, from).catch((err) => setError(errorText(err)));
   };
-  /** Go to a node the search found: the sphere turns to it and lights it. Clicking it then opens it. */
-  const go = (id: string) => {
+  /** Go to what the search found: the view turns to it and lights it. Clicking a file or folder then opens it. */
+  const go = ({ id, kind }: Hit) => {
+    setQuery("");
+    if (kind === "thought") return pickThought(id);
+    pickThought(null);
     setChosen(null);
     setFound(id);
     stage.current?.face(id);
-    setSearching(false);
-    setQuery("");
+  };
+  const letGo = () => {
+    pickThought(null);
+    setChosen(null);
+    setFound(null);
   };
   const local = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -728,193 +771,228 @@ export function NoteGraph({ current }: { current: string }) {
   const files = graph.nodes.filter((n) => !n.dir && !n.missing).length;
   const rootName = root ? name(root) : "Root";
   const thinkingSaid = web.placed.length ? `${web.placed.length} of Arcanus's recent thoughts in a web round them` : "no thinking yet";
+  const thinking = web.placed.some((p) => p.status === "active");
   // The thoughts named where they are: those still running, and the one pointed at.
-  const said = web.placed.filter((p) => p.status === "active" || p.id === hoverThought || p.id === held);
-  const heldThought = web.placed.find((p) => p.id === held);
+  const named = web.placed.filter((p) => p.status === "active" || p.id === hoverThought || p.id === held);
   // With names hidden, a file is named while something you pointed at, clicked or searched for lights it, or while it is open.
-  const picked = !!(hover || found || chosen || held);
-  const nameless = (n: Graph["nodes"][number]) => hideNames && !n.dir && n.id !== current && !(picked && near.has(n.id));
+  // What is picked, in words, and the files it concerns, each a way to open one.
+  const card = chosen
+    ? { text: `${name(chosen[0])} ${SAID[chosen[2]]} ${name(chosen[1])}`, files: [chosen[0], chosen[1]] }
+    : heldThought
+      ? { text: said(heldThought) + (used.length ? " · used" : " · used no files"), files: used }
+      : found
+        ? { text: `Found in ${found.split("/").slice(0, -1).join("/") || rootName}`, files: [found] }
+        : null;
+  const pointed = !!(hover || found || chosen || held);
+  const nameless = (n: Graph["nodes"][number]) => hideNames && !n.dir && n.id !== current && !(pointed && near.has(n.id));
   const short = (p: Placed) => {
-    const text = `${p.operation.replace("_", " ")} · ${p.content}`;
+    const text = said(p);
     return text.length > 56 ? `${text.slice(0, 55)}…` : text;
   };
 
   return (
     <div className="note-graph">
-      <div
-        ref={mount}
-        className="note-graph-stage"
-        role="img"
-        aria-label={`The Graph Engine: a sphere of ${files} files and ${folders} folders around ${rootName}, and ${thinkingSaid}. Drag to turn it.`}
-        data-pointing={hover || hoverThought || overEdge ? true : undefined}
-        onPointerDown={(e) => {
-          hold.current = true;
-          const p = (press.current = local(e));
-          if (e.pointerType !== "mouse") setHover(stage.current?.pick(p.x, p.y) ?? null); // a finger points by pressing; slid off, it opens nothing
-        }}
-        onPointerMove={(e) => {
-          if (e.buttons) {
-            hold.current = true;
-            return;
-          }
-          const p = local(e);
-          const id = stage.current?.pick(p.x, p.y) ?? null;
-          const thought = id ? null : (stage.current?.pickThought(p.x, p.y) ?? null);
-          const edge = !id && !thought && !!stage.current?.pickEdge(p.x, p.y);
-          hold.current = !!id || edge || !!chosen || !!found || !!held;
-          if (id !== hover) setHover(id);
-          if (thought !== hoverThought) setHoverThought(thought);
-          if (edge !== overEdge) setOverEdge(edge);
-        }}
-        onPointerLeave={() => {
-          hold.current = !!chosen || !!found || !!held;
-          setHover(null);
-          setHoverThought(null);
-          setOverEdge(false);
-        }}
-        onPointerUp={(e) => {
-          hold.current = !!chosen || !!found || !!held;
-          const from = press.current;
-          press.current = null;
-          const p = local(e);
-          if (!from || Math.hypot(p.x - from.x, p.y - from.y) > 4) return; // a drag, not a click
-          // A node opens. A thought lights the files it used; an edge, the two it joins. Empty space lets go of all that.
-          const id = stage.current?.pick(p.x, p.y);
-          if (id) return open(id);
-          const thought = stage.current?.pickThought(p.x, p.y) ?? null;
-          setHeld(thought);
-          setFound(null);
-          setChosen(thought ? null : (stage.current?.pickEdge(p.x, p.y) ?? null));
-        }}
-        onDoubleClick={() => current && stage.current?.face(current)}
-      />
-      <div className="note-graph-labels" aria-hidden>
-        {graph.nodes.map((n) =>
-          at.has(n.id) ? (
-            <span
-              key={n.id}
-              ref={(el) => {
-                if (el) labels.current.files.set(n.id, el);
-                else labels.current.files.delete(n.id);
-              }}
-              data-dir={n.dir || undefined}
-              data-near={near.has(n.id) || undefined}
-              data-current={n.id === current || undefined}
-              data-root={n.id === root || undefined}
-              hidden={nameless(n)}
-            >
-              {name(n.id)}
-            </span>
-          ) : null,
-        )}
-        {said.map((p) => (
-          <span
-            key={`thought:${p.id}`}
-            ref={(el) => {
-              if (el) labels.current.thoughts.set(p.id, el);
-              else labels.current.thoughts.delete(p.id);
+      <div className="graph-bar">
+        <div className="graph-search">
+          <Search size={15} aria-hidden />
+          <input
+            type="search"
+            role="combobox"
+            aria-label="Find a file, folder or thought"
+            aria-expanded={results.length > 0}
+            aria-controls="graph-search-hits"
+            aria-activedescendant={results[hit] ? `graph-hit-${hit}` : undefined}
+            placeholder="Find a file, folder or thought"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHit(0);
             }}
-            data-thought={p.status}
-          >
-            {short(p)}
-          </span>
-        ))}
-      </div>
-      <div className="graph-search">
-        <button
-          type="button"
-          className="icon-btn graph-search-btn"
-          aria-label="Find a file or folder"
-          title="Find a file or folder"
-          aria-expanded={searching}
-          onClick={() => {
-            setSearching(!searching);
-            setQuery("");
-          }}
-        >
-          <Search size={15} />
-        </button>
-        {searching ? (
-          <div className="graph-search-box">
-            <input
-              ref={field}
-              type="search"
-              role="combobox"
-              aria-label="Find a file or folder"
-              aria-expanded={results.length > 0}
-              aria-controls="graph-search-hits"
-              aria-activedescendant={results[hit] ? `graph-hit-${hit}` : undefined}
-              placeholder="Find a file or folder"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setHit(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") return setSearching(false);
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  if (results.length) setHit((hit + (e.key === "ArrowDown" ? 1 : results.length - 1)) % results.length);
-                }
-                if (e.key === "Enter" && results[hit]) go(results[hit].id);
-              }}
-            />
-            {results.length ? (
-              <ul id="graph-search-hits" role="listbox" aria-label="Files and folders found">
-                {results.map((n, i) => (
+            onBlur={() => setQuery("")}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setQuery("");
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                if (results.length) setHit((hit + (e.key === "ArrowDown" ? 1 : results.length - 1)) % results.length);
+              }
+              if (e.key === "Enter" && results[hit]) go(results[hit]);
+            }}
+          />
+          {results.length ? (
+            <ul id="graph-search-hits" role="listbox" aria-label="Found">
+              {results.map((r, i) => {
+                const Icon = HIT_ICONS[r.kind];
+                return (
                   <li
-                    key={n.id}
+                    key={r.id}
                     id={`graph-hit-${i}`}
                     role="option"
                     aria-selected={i === hit}
+                    data-kind={r.kind}
                     onPointerDown={(e) => {
                       e.preventDefault(); // keep the field's focus
-                      go(n.id);
+                      go(r);
                     }}
                     onPointerEnter={() => setHit(i)}
                   >
-                    {n.dir ? <Folder size={13} aria-hidden /> : <FileText size={13} aria-hidden />}
-                    <span className="graph-hit-name">{name(n.id)}</span>
-                    <span className="graph-hit-path">{n.id.split("/").slice(0, -1).join("/")}</span>
+                    <Icon size={13} aria-hidden />
+                    <span className="graph-hit-name">{r.label}</span>
+                    <span className="graph-hit-path">{r.where}</span>
                   </li>
-                ))}
-              </ul>
-            ) : query.trim() ? (
-              <p className="graph-search-none">No file or folder called that.</p>
-            ) : null}
+                );
+              })}
+            </ul>
+          ) : query.trim() ? (
+            <p className="graph-search-none">Nothing called that, in the files or the thoughts.</p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Show every file name"
+          aria-pressed={!hideNames}
+          title={hideNames ? "Show every file name" : "Name a file only when you point at it"}
+          onClick={() => hideGraphNames(!hideNames)}
+        >
+          <Tags size={15} />
+        </button>
+        <button type="button" className="icon-btn" aria-label="Show the whole graph" title="Show the whole graph" onClick={() => stage.current?.reset()}>
+          <Maximize size={15} />
+        </button>
+        <Info label="How to read this graph">
+          <p>
+            <b>Your files.</b> Folders and files branch out from the root at the center. A solid line is a folder and what it holds, or code and what it imports. A dashed line is a link written in a note, <code>[[a note&apos;s name]]</code> or <code>[text](path)</code>. A dotted line is a note that only names another.
+          </p>
+          <p>
+            <b>Arcanus&apos;s thoughts.</b> Its {REASONINGS} latest reasonings are a web round the files, and all of them are in the list. While a thought reads a file, a line joins the two.
+          </p>
+          <p>Pick a thought in either one: the graph turns to it and lights the files it used, and the list opens at it. Click a file to open it. Drag to look round, scroll to come closer.</p>
+        </Info>
+      </div>
+      <div className="graph-view">
+        <div
+          ref={mount}
+          className="note-graph-stage"
+          role="img"
+          aria-label={`The Graph Engine: a sphere of ${files} files and ${folders} folders around ${rootName}, and ${thinkingSaid}. Drag to turn it.`}
+          data-pointing={hover || hoverThought || overEdge ? true : undefined}
+          onPointerDown={(e) => {
+            hold.current = true;
+            const p = (press.current = local(e));
+            if (e.pointerType !== "mouse") setHover(stage.current?.pick(p.x, p.y) ?? null); // a finger points by pressing; slid off, it opens nothing
+          }}
+          onPointerMove={(e) => {
+            if (e.buttons) {
+              hold.current = true;
+              return;
+            }
+            const p = local(e);
+            const id = stage.current?.pick(p.x, p.y) ?? null;
+            const thought = id ? null : (stage.current?.pickThought(p.x, p.y) ?? null);
+            const edge = !id && !thought && !!stage.current?.pickEdge(p.x, p.y);
+            hold.current = !!id || edge || !!chosen || !!found || !!held;
+            if (id !== hover) setHover(id);
+            if (thought !== hoverThought) setHoverThought(thought);
+            if (edge !== overEdge) setOverEdge(edge);
+          }}
+          onPointerLeave={() => {
+            hold.current = !!chosen || !!found || !!held;
+            setHover(null);
+            setHoverThought(null);
+            setOverEdge(false);
+          }}
+          onPointerUp={(e) => {
+            hold.current = !!chosen || !!found || !!held;
+            const from = press.current;
+            press.current = null;
+            const p = local(e);
+            if (!from || Math.hypot(p.x - from.x, p.y - from.y) > 4) return; // a drag, not a click
+            // A node opens. A thought lights the files it used; an edge, the two it joins. Empty space lets go of all that.
+            const id = stage.current?.pick(p.x, p.y);
+            if (id) return open(id);
+            const thought = stage.current?.pickThought(p.x, p.y) ?? null;
+            pickThought(thought);
+            setFound(null);
+            setChosen(thought ? null : (stage.current?.pickEdge(p.x, p.y) ?? null));
+          }}
+          onDoubleClick={() => current && stage.current?.face(current)}
+        />
+        <div className="note-graph-labels" aria-hidden>
+          {graph.nodes.map((n) =>
+            at.has(n.id) ? (
+              <span
+                key={n.id}
+                ref={(el) => {
+                  if (el) labels.current.files.set(n.id, el);
+                  else labels.current.files.delete(n.id);
+                }}
+                data-dir={n.dir || undefined}
+                data-near={near.has(n.id) || undefined}
+                data-current={n.id === current || undefined}
+                data-root={n.id === root || undefined}
+                hidden={nameless(n)}
+              >
+                {name(n.id)}
+              </span>
+            ) : null,
+          )}
+          {named.map((p) => (
+            <span
+              key={`thought:${p.id}`}
+              ref={(el) => {
+                if (el) labels.current.thoughts.set(p.id, el);
+                else labels.current.thoughts.delete(p.id);
+              }}
+              data-thought={p.status}
+            >
+              {short(p)}
+            </span>
+          ))}
+        </div>
+        {card ? (
+          <div className="graph-note" role="status">
+            <p className="truncate" title={card.text}>
+              {card.text}
+            </p>
+            {card.files.map((id) => (
+              <button key={id} type="button" className="graph-chip" title={`Open ${id.replace(/^\?/, "")}`} onClick={() => open(id)}>
+                {name(id)}
+              </button>
+            ))}
+            <button type="button" className="icon-btn" aria-label="Let go" title="Let go: or click an empty place in the graph" onClick={letGo}>
+              <X size={14} />
+            </button>
           </div>
         ) : null}
-      </div>
-      {chosen ? (
-        <p className="graph-note">
-          {name(chosen[0])} {SAID[chosen[2]]} {name(chosen[1])}
-        </p>
-      ) : heldThought ? (
-        <p className="graph-note">
-          {short(heldThought)} · {used.length ? `used ${used.map(name).join(", ")}` : "used no files"}
-        </p>
-      ) : null}
-      <p className="graph-count" aria-hidden>
-        {folders} {folders === 1 ? "folder" : "folders"} · {files} {files === 1 ? "file" : "files"}
-        {web.placed.some((p) => p.status === "active") ? " · thinking" : ""}
-      </p>
-      <ul className="note-graph-keys" aria-label="Files and folders in the graph">
-        {graph.nodes.map((n) => (
-          <li key={n.id}>
-            <button
-              type="button"
-              onFocus={() => {
-                setHover(n.id);
-                stage.current?.face(n.id);
-              }}
-              onBlur={() => setHover(null)}
-              onClick={() => open(n.id)}
-            >
-              {n.dir ? `Open folder ${n.name}` : n.missing ? `${n.name}, not written yet: make it` : `Open ${n.name}`}
-            </button>
+        <ul className="graph-key" aria-hidden>
+          <li data-kind="folder">
+            {folders} {folders === 1 ? "folder" : "folders"}
           </li>
-        ))}
-      </ul>
+          <li data-kind="file">
+            {files} {files === 1 ? "file" : "files"}
+          </li>
+          <li data-kind="thought" data-live={thinking || undefined}>
+            {thinking ? "thinking" : `${web.placed.length} recent ${web.placed.length === 1 ? "thought" : "thoughts"}`}
+          </li>
+        </ul>
+        <ul className="note-graph-keys" aria-label="Files and folders in the graph">
+          {graph.nodes.map((n) => (
+            <li key={n.id}>
+              <button
+                type="button"
+                onFocus={() => {
+                  setHover(n.id);
+                  stage.current?.face(n.id);
+                }}
+                onBlur={() => setHover(null)}
+                onClick={() => open(n.id)}
+              >
+                {n.dir ? `Open folder ${n.name}` : n.missing ? `${n.name}, not written yet: make it` : `Open ${n.name}`}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

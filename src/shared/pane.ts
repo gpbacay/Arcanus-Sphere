@@ -4,9 +4,9 @@
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { Store, useStore } from "./store";
-import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, closed, offChat, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
+import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, closed, GRAPH, offChat, onlyChat, osDrawsEditor, picked, placed, sectionOf, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
 
-export { AR_ENGINE, CHAT, chatFloats, chatShown, dockInArtifacts, editorInArtifacts, osDrawsEditor, runningArtifact, sectionOf, SECTIONS, shownAt } from "./sections";
+export { AR_ENGINE, CHAT, chatFloats, chatShown, dockInArtifacts, editorInArtifacts, GRAPH, osDrawsEditor, runningArtifact, sectionOf, SECTIONS, shownAt, THOUGHTS } from "./sections";
 export type { Docked, Page, Section, Side } from "./sections";
 
 /** A page that can be closed: every page. */
@@ -17,9 +17,10 @@ export type Pinned = { label: string; text: string; href?: string };
 const ARTIFACT_KEY = "arcanus.artifact";
 
 /** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph", "chat" or "editor"); "" is the AR Engine's.
- *  `artifactBack`: the last tab that isn't the editor or the chat, so closing the editor's place doesn't land on the Graph of Thought.
- *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows. */
-export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean };
+ *  `artifactBack`: the last tab that isn't the editor or the chat, so closing the editor's place doesn't land on the first tab.
+ *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows.
+ *  `thoughts`: the Graph of Thought is open beside the Graph Engine's 3D graph. */
+export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean; thoughts: boolean };
 
 /** The artifacts in the bottom panel, not the top strip: the terminal (a page built into Arcanus: it runs the shell,
  *  which a sealed frame can't). It belongs to the editor: it is drawn only with the editor, never under another artifact. */
@@ -40,6 +41,7 @@ export const pane = new Store<State>({
   dock: true,
   bottom: "terminal",
   arOpen: false, // View in AR, open beside the AR Engine
+  thoughts: true,
 });
 
 /** Where a page sits and shows: `home` its section, `at` where it is drawn (null: closed or covered), `wide` expanded, `front` the phone's top page. */
@@ -68,6 +70,10 @@ export const pickArtifact = (id: string) => (id === CHAT && phone() ? openPane(C
 export function openArtifact(artifact: string) {
   if (DOCKED.includes(artifact)) return openDock(artifact);
   if (artifact === "ar") return showAr(true); // View in AR is part of the AR Engine now
+  if (artifact === THOUGHTS) {
+    pane.set({ thoughts: true });
+    artifact = GRAPH;
+  }
   pickArtifact(artifact);
   openPane("artifacts");
 }
@@ -97,7 +103,7 @@ export const toggleDock = () => (pane.state.dock ? closeDock() : openDock());
 export function restoreArtifactTab() {
   try {
     const saved = sessionStorage.getItem(ARTIFACT_KEY);
-    if (saved && !pane.state.artifact) pane.set({ artifact: saved });
+    if (saved && !pane.state.artifact) pane.set({ artifact: saved === THOUGHTS ? GRAPH : saved });
   } catch {
     /* private mode */
   }
@@ -130,6 +136,15 @@ if (typeof window !== "undefined") {
  *  so the page keeps its own controls clear of it. `middle`: the width of a chat standing in the middle of the map,
  *  with room on both sides of it. */
 export const cover = new Store({ left: 0, right: 0, bottom: 0, middle: 0 });
+
+/** What the world map must credit for what it draws (its tiles' makers), as text and links in a row. */
+export type Credit = { text: string; href?: string };
+export const credits = new Store<{ row: Credit[] }>({ row: [] });
+/** Put the map's credits in the status bar. False on a phone, which has no such bar: the map keeps them on itself. */
+export function creditMap(row: Credit[]) {
+  credits.set({ row });
+  return !phone();
+}
 
 export const pin = (pinned: Pinned | null) => pane.set({ pinned });
 /** Send a line to the chat as if typed there; false when it wasn't taken. The chat module fills it in (conversation.ts),

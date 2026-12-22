@@ -1,9 +1,9 @@
 "use client";
 
-import { FolderOpen, Info, Menu, MessageSquare, PanelLeft, Settings as SettingsIcon, Shapes, SquarePen, type LucideIcon } from "lucide-react";
+import { FolderOpen, Menu, MessageSquare, PanelLeft, Plus, Settings as SettingsIcon, Shapes, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ButtonHTMLAttributes, type MouseEvent } from "react";
 import { account } from "@/modules/account";
-import { Conversations, startNew } from "@/modules/chat";
+import { Conversations, startNew, useFresh } from "@/modules/chat";
 import { mind } from "@/modules/mind";
 import { chatShown, openPane, pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { useStore } from "@/shared/store";
@@ -13,7 +13,7 @@ import { Settings, type SectionId } from "./Settings";
 
 const PAGES: { page: Page; label: string; title: string; icon: LucideIcon }[] = [
   { page: "chat", label: "Chat", title: "Chat", icon: MessageSquare },
-  { page: "artifacts", label: "Artifacts", title: "Artifacts: the sphere, the Graph of Thought, the Graph Engine, the search engine, the world map, AR and your open files", icon: Shapes },
+  { page: "artifacts", label: "Artifacts", title: "Artifacts: the sphere, the Graph Engine (your files and Arcanus's thoughts), the search engine, the world map, AR and your open files", icon: Shapes },
   { page: "os", label: "Operating System", title: "Operating System: files, version control, git graph, agents and terminal", icon: FolderOpen },
 ];
 
@@ -49,7 +49,7 @@ function Avatar({ name }: { name: string }) {
 
 /**
  * The left sidebar: a new conversation, the three pages (the chat, the Artifacts with the open files, the Operating
- * System), your conversations, then Settings, which About and your name open on their own category. A phone has no room
+ * System), your conversations, then you and Settings, side by side. A phone has no room
  * for it: there the same sidebar is a drawer (a popover, so Esc or a tap beside it closes it) behind the menu button of
  * a bar that holds only that button, the mark and you. Arcanus's power switch is on the sphere's own toolbar.
  */
@@ -61,13 +61,15 @@ export function AppNav() {
   const shown = useStore(pane, (s) => PAGES.map((p) => p.page).filter((p) => (p === "chat" ? chatShown(s) : sectionOf(s, p))).join(" "));
   const front = useStore(pane, (s) => s.front);
   const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active"));
+  const fresh = useFresh();
   const name = useStore(account, (s) => s.user?.name || s.user?.username || "");
   const drawer = () => !!side.current?.matches(":popover-open");
 
-  // The drawer has done its work once something in it is pressed; a button that opens a popover of its own keeps it.
+  // The drawer has done its work once something in it is pressed; a button that opens a popover of its own keeps it, and so
+  // does what a conversation's menu does to it here: a name to type, a delete to take back.
   const pressed = (e: MouseEvent) => {
     const button = (e.target as Element).closest("button");
-    if (button && !button.hasAttribute("popovertarget") && drawer()) side.current?.hidePopover();
+    if (button && !button.hasAttribute("popovertarget") && !button.closest("[role=menu], .undo") && drawer()) side.current?.hidePopover();
   };
   const fold = () => {
     setRail(!rail);
@@ -102,7 +104,7 @@ export function AppNav() {
             <PanelLeft size={18} aria-hidden />
           </button>
         </div>
-        <Item icon={SquarePen} label="New conversation" onClick={startNew} />
+        <Item icon={Plus} label="New conversation" aria-current={(fresh && shown.split(" ").includes("chat")) || undefined} onClick={() => startNew()} />
         {PAGES.map(({ page, label, title, icon }) => (
           <Item
             key={page}
@@ -118,11 +120,12 @@ export function AppNav() {
         <Conversations />
         <div className="app-side-foot">
           <InstallButton />
-          <Item icon={Info} label="About" aria-haspopup="dialog" onClick={() => setOpen("about")} />
-          <Item icon={SettingsIcon} label="Settings" aria-haspopup="dialog" onClick={() => setOpen("settings")} />
           <button type="button" className="side-item side-you" aria-label="Account" title={`${name} · your account`} aria-haspopup="dialog" onClick={() => setOpen("account")}>
             <Avatar name={name} />
             <span className="truncate">{name}</span>
+          </button>
+          <button type="button" className="icon-btn" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setOpen("settings")}>
+            <SettingsIcon size={18} aria-hidden />
           </button>
         </div>
       </nav>

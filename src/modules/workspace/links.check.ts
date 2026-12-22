@@ -111,6 +111,7 @@ const thoughts: ThoughtLike[] = [
   t("t5", ["t3", "t4"], 1100, { operation: "aggregate", status: "active", results: [".arcanus/self.md"] }),
 ];
 assert.deepEqual(thoughtTargets(["memory/plan", "self.md", "graph-tester", "a b c"], files), [".arcanus/memory/plan.md", ".arcanus/self.md"]);
+assert.deepEqual(thoughtTargets(["self.md · 2", "memory/plan.md · name", "web: go to self.md"], files), [".arcanus/self.md", ".arcanus/memory/plan.md"]); // a file search says how many lines it found in each
 const web = thoughtWeb(thoughts, files, 2000);
 assert.deepEqual(web.placed.map((p) => `${p.id}@${p.group}`), ["t3@0", "t4@0", "t5@0", "t1@1", "t2@1"]); // the newest reasoning first
 assert.deepEqual(web.edges, [["t3", "t4"], ["t3", "t5"], ["t4", "t5"], ["t1", "t2"]]);

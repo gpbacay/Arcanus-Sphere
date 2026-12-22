@@ -653,9 +653,9 @@ export async function restoreArtifact(name: string) {
  * fingerprint here when a shipped artifact changes: node -e on the file's text, or the `print` above.
  */
 const SHIPPED_BEFORE: Record<string, string[]> = {
-  "graph-of-thought.html": ["625118225"],
+  "graph-of-thought.html": ["625118225", "675861358", "579243203"],
   "search-engine.html": ["2903988870", "567525691", "355730594"],
-  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185"],
+  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185", "3359245771"],
 };
 
 /** Copy a shipped artifact in when it is missing, or when the copy is still one that was shipped before: a new version

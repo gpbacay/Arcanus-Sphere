@@ -452,8 +452,7 @@ function About() {
       <ul className="settings-list">
         <li>Hippocampus decides what a message needs.</li>
         <li>The sphere is its body, and one of its artifacts: a page Arcanus can read, edit and run like the others.</li>
-        <li>The Graph of Thought shows what Arcanus is thinking and doing, live. It is one of its artifacts, beside the Graph Engine, the search engine, the world map and AR.</li>
-        <li>The Graph Engine is a sphere of your folders and files, the root at the center, with Arcanus&apos;s Graph of Thought revolving round it as a web of linked thoughts, reaching for the files it reads as it thinks.</li>
+        <li>The Graph Engine shows your folders and files as a 3D graph, the root at the center, with what Arcanus is thinking as a web round them, reaching for the files it reads. The Graph of Thought beside it is the same thinking as a list, live. Pick a thought in either and both show it.</li>
         <li>SmolLM2 writes the reply on this device.</li>
         <li>Paradee speaks it. The sphere reacts to that audio.</li>
         <li>Messages stay here. Models download once and are cached.</li>

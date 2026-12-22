@@ -77,12 +77,14 @@ Object.defineProperties(globalThis, {
 
 const load = (name: string) => import(pathToFileURL(join(out, `${name}.mjs`)).href);
 const { send, stop, queued } = await load("conversation");
-const { chatStore, newChat, select } = await load("chats");
+const { chatStore, listed, newChat, select, togglePin } = await load("chats");
 const { asked, spoken } = await load("stubs");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 const replies = (id: string) => chatStore.state.chats.find((c: { id: string }) => c.id === id).messages.filter((m: { role: string; kind?: string }) => m.role === "assistant").map((m: { text: string }) => m.text);
 
 const a = newChat();
+assert.equal(newChat(), a, "a conversation nothing was said in is used again, not piled up");
+assert.deepEqual(listed(chatStore.state.chats), [], "and isn't listed until something is");
 send("tell me a story");
 await tick();
 assert.equal(asked.length, 1);
@@ -91,6 +93,12 @@ const b = newChat();
 send("what time is it");
 await tick();
 assert.deepEqual(replies(b), ["noon"], "another conversation is answered while the first is still being written");
+const order = () => listed(chatStore.state.chats).map((c: { id: string }) => c.id);
+assert.deepEqual(order(), [b, a]);
+togglePin(a);
+assert.deepEqual(order(), [a, b], "a pinned conversation stays at the top");
+togglePin(a);
+assert.deepEqual(order(), [b, a]);
 send("and a poem");
 await tick();
 assert.equal(asked.length, 2, "its reply from the model is started, not held behind the first conversation's");

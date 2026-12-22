@@ -15,6 +15,10 @@ const HOME: Record<Docked, Section> = { artifacts: "center", os: "right" };
 
 /** The AR Engine (sphere.html) holds View in AR: opening it shows that artifact with View in AR beside it. */
 export const AR_ENGINE = "sphere.html";
+/** The Graph Engine: the files as a 3D graph with the thoughts round them, and the Graph of Thought beside it: the same
+ *  thoughts as a list, drawn by a file of its own. They are one artifact, so the file has no tab. */
+export const GRAPH = "knowledge-graph";
+export const THOUGHTS = "graph-of-thought.html";
 /** The chat's own tab in the Artifacts' strip. */
 export const CHAT = "chat";
 /** The artifacts an open chat floats over: the AR Engine ("" is the tab shown at the start, the same one) and the map. */
@@ -88,7 +92,7 @@ export function chatOpened(s: View, narrow: boolean): View {
 
 /** Put the chat away: from its tab, back to the artifact before it. */
 export function chatClosed(s: View, narrow: boolean): View {
-  if (!narrow && s.artifact === CHAT) return offChat(s);
+  if (!narrow && s.artifact === CHAT) return { ...offChat(s), chat: false };
   const next = { ...s, chat: false };
   return s.front === CHAT ? { ...next, front: openPage(next) } : next;
 }
@@ -123,9 +127,10 @@ export function runningArtifact(s: View): string {
   return /\.html?$/i.test(id) && id !== AR_ENGINE ? id : "";
 }
 
-/** The editor and the chat don't replace the artifact tab the user was on. */
+/** The editor and the chat don't replace the artifact tab the user was on. Choosing the chat's tab opens the chat: it
+ *  floats again over the AR Engine and the map, where it may have been closed. */
 export function picked(s: { artifact: string; artifactBack: string }, id: string) {
   const passing = (tab: string) => tab === "editor" || tab === CHAT;
   const artifactBack = !passing(id) ? id : s.artifactBack || (passing(s.artifact) ? "" : s.artifact);
-  return { artifact: id, artifactBack };
+  return { artifact: id, artifactBack, ...(id === CHAT ? { chat: true } : {}) };
 }

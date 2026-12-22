@@ -127,7 +127,7 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
       openArtifact("knowledge-graph");
       return { step: step("Opened an artifact", ["Graph Engine"]), reply: "Opened the Graph Engine." };
     }
-    return { step: step("Built in", ["Graph Engine"]), reply: "The Graph Engine is built into Arcanus, beside the other artifacts. It has no file to edit or remove." };
+    return { step: step("Built in", ["Graph Engine"]), reply: `The Graph Engine is built into Arcanus, so it can't be edited or removed. The list of thoughts beside it can: say "edit the graph of thought".` };
   }
   if (!a) return { step: step("Looked through my artifacts", on), reply: `I have no artifact called ${c.name}. ${listed}` };
   const mine = !BUILT_IN_ARTIFACTS.includes(a.name);

@@ -1,17 +1,19 @@
 <!--
-  Graph of Thought: an Arcanus artifact.
+  Graph of Thought: an Arcanus artifact, the list of thoughts beside the Graph Engine's 3D graph.
 
-  An artifact is one .html file in .arcanus/artifacts/. Each is a tab of the Artifacts pane, named by its <title>, and
-  saving the file redraws it. It runs sealed: its own frame, no network, none of Arcanus's files. Arcanus gives it:
+  An artifact is one .html file in .arcanus/artifacts/. Each is a tab of the Artifacts pane, named by its <title> (this
+  one is part of the Graph Engine's tab), and saving the file redraws it. It runs sealed: its own frame, no network, none of Arcanus's files. Arcanus gives it:
 
     Style   the Material 3 design tokens as CSS variables (--surface, --surface-container-*, --on-surface,
             --on-surface-variant, --outline, --outline-variant, --primary, --secondary-container, --error, --think, --ok,
             --shape-*, --fill-1/2/3, --label-medium and the other type roles, --font-ui, --font-mono, --ease, --t-short)
             and the "pulse" keyframes. The page is transparent over the pane's tone unless it paints a background.
     Mind    told whenever a thought changes:
-              arcanus.on("mind", (data) => draw(data.thoughts, data.processes))
+              arcanus.on("mind", (data) => draw(data.thoughts, data.processes, data.picked))
             thoughts:  [{ id, operation, content, parents, status: "active" | "complete" | "failed", at, ms?, detail?, results? }]
             processes: [{ root, steps: [{ t, joins, branches }], count, active, failed, init }]   (src/modules/mind/layout.ts)
+            picked:    the id of the thought chosen here or in the 3D graph, or null
+    Pick    arcanus.call("mind.pick", id) chooses a thought: the 3D graph turns to it and lights the files it used. null lets go.
     Clear   arcanus.call("mind.clear") empties the graph.
     Height  parent.postMessage({ arcanus: "height", height }, "*") fits the pane to the page, up to the window's height.
             A page that never sends it fills the pane.
@@ -347,7 +349,7 @@
     left: -16px;
     width: 7px;
     height: 7px;
-    border: 1px solid var(--ok);
+    border: 1px solid var(--primary); /* a thought's colour in the 3D graph */
     border-radius: 50%;
     background: var(--plate);
   }
@@ -387,6 +389,13 @@
     color: var(--on-secondary-container);
   }
   .row[aria-pressed="true"] :is(.facts, .id, .ms, .results > span) {
+    color: inherit;
+  }
+  .proc-head[data-picked] {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .proc-head[data-picked] :is(.facts, .chevron) {
     color: inherit;
   }
   /* A thought the picked one came from: one tone up. */
@@ -542,7 +551,8 @@
   let thoughts = [];
   let procs = [];
   let filter = "all";
-  let picked = null; // the thought you picked: it shows in full, and the thoughts it came from light up
+  let picked = null; // the thought picked, here or in the 3D graph: it shows in full, and the thoughts it came from light up
+  let mine = null; // the one picked here, which is in view already
   let chosen = {}; // a process is open while it runs, and the newest stays open; opening or closing one yourself overrides that
   let pinned = true; // follow the newest thought unless you scrolled up to read
   let armed = 0; // Clear asks twice: the timer that disarms it
@@ -610,7 +620,7 @@
       const max = Math.max(1, ...flat(p.steps).map((t) => t.ms ?? 0));
       return (
         `<article class="proc" data-key="${root.id}" data-status="${p.active ? "active" : p.failed ? "failed" : "complete"}">` +
-        `<button type="button" class="proc-head" data-toggle="${root.id}" aria-expanded="${open}"${sources.includes(root.id) ? " data-source" : ""}>` +
+        `<button type="button" class="proc-head" data-toggle="${root.id}" aria-expanded="${open}"${sources.includes(root.id) ? " data-source" : ""}${picked === root.id ? ' data-picked aria-current="true"' : ""}>` +
         `<span class="op" data-op="${root.operation}">${root.operation}</span><span class="proc-title">${esc(root.content) || "…"}</span>` +
         `${icon("chevron", "chevron")}<span class="facts">${esc(facts.join(" · "))}</span></button>` +
         (open && p.steps.length ? `<div class="proc-body">${rail(p.steps, max)}</div>` : "") +
@@ -692,20 +702,20 @@
       return;
     }
     disarm();
-    picked = null;
     chosen = {};
     arcanus.call("mind.clear");
   });
-  $("now").addEventListener("click", (e) => {
-    const id = e.currentTarget.dataset.go;
+  /** Bring a thought into view, its process opened. */
+  function show(id) {
     const home = procs.find((p) => p.root.id === id || flat(p.steps).some((t) => t.id === id));
-    if (!home) return;
+    if (!home) return draw();
     filter = "all";
     chosen[home.root.id] = true;
     draw();
-    document.querySelector(`[data-key="${id}"]`)?.scrollIntoView({ block: "center" });
+    document.querySelector(id === home.root.id ? `[data-toggle="${id}"]` : `[data-pick="${id}"]`)?.scrollIntoView({ block: "center" });
     follow();
-  });
+  }
+  $("now").addEventListener("click", (e) => show(e.currentTarget.dataset.go));
   document.addEventListener("click", (e) => {
     const at = e.target.closest("[data-filter], [data-toggle], [data-pick]");
     if (!at) return;
@@ -714,14 +724,18 @@
       filter = at.dataset.filter;
       chosen = {};
     } else if (at.dataset.toggle) chosen[at.dataset.toggle] = at.getAttribute("aria-expanded") !== "true";
-    else picked = picked === at.dataset.pick ? null : at.dataset.pick;
+    else return void arcanus.call("mind.pick", (mine = picked === at.dataset.pick ? null : at.dataset.pick)); // told back below
     draw();
   });
 
   arcanus.on("mind", (data) => {
     thoughts = data.thoughts;
     procs = data.processes;
-    draw();
+    const was = picked;
+    picked = data.picked ?? null;
+    if (picked && picked !== was && picked !== mine) show(picked);
+    else draw();
+    mine = picked;
   });
   // The pane fits the page: its height is sent whenever the page changed or was resized.
   const fit = () => parent.postMessage({ arcanus: "height", height: document.querySelector(".bar").offsetHeight + $("now").offsetHeight + $("graph").scrollHeight }, "*");

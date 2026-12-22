@@ -24,6 +24,7 @@
     arcanus.call("map.reroute"), arcanus.call("map.clear")
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
     arcanus.call("map.here", lat, lon)            where you are, as you say: stands in until a real reading comes in
+    arcanus.call("map.credits", [{ text, href? }])  who made the tiles on screen, for Arcanus's status bar; false when it has none
     arcanus.call("map.forget")                    delete that spot; a way drawn from it goes back to the pin it led to
     arcanus.call("lib", "maplibre")               MapLibre's code, its worker and its stylesheet, as text
     arcanus.call("fetch", url)                    a map tile from the tile servers, or /geo/countries.json, as bytes
@@ -467,6 +468,10 @@
   }
   body.compact:has(#card:not([hidden])) .maplibregl-ctrl-compass {
     border-top: 0;
+  }
+  /* Arcanus's status bar has the credits. A phone has no such bar, so there they stay on the map. */
+  body.credited .maplibregl-ctrl-attrib {
+    display: none;
   }
   body .maplibregl-ctrl-attrib.maplibregl-compact-show {
     background: var(--surface-container-high);
@@ -1174,6 +1179,13 @@
   // On a narrow map the credits start folded behind their button, or they cover the card.
   const foldCredits = () => document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
 
+  /** Who made the tiles on screen, handed to Arcanus's status bar. Where it has none, they show on the map. */
+  function credit() {
+    const row = [...(document.querySelector(".maplibregl-ctrl-attrib-inner")?.childNodes ?? [])].map((n) => ({ text: n.textContent, ...(n.href ? { href: n.href } : {}) }));
+    const show = (elsewhere) => document.body.classList.toggle("credited", elsewhere === true);
+    arcanus.call("map.credits", row).then(show, () => show(false));
+  }
+
   /** Keep the controls clear of the floating chat; on a narrow map the card is a sheet at the foot. */
   function layout() {
     const root = document.documentElement.style;
@@ -1479,6 +1491,7 @@
   addEventListener("online", drawState);
   addEventListener("offline", tell); // said once as the connection drops
   addEventListener("resize", layout);
+  addEventListener("resize", credit); // a window narrowed to a phone's width loses its status bar
 
   // —— From Arcanus ——————————————————————————————————————————————————————————————————————————————————————
 
@@ -1540,6 +1553,7 @@
     map = new maplibregl.Map({ container: $("map"), style: STYLE, center: [0, 15], zoom: 1.4, maxPitch: 70, attributionControl: { compact: true } });
     // In a bottom corner each control added stands above the one before it.
     const control = (el) => ({ onAdd: () => ((el.hidden = false), el), onRemove() {} });
+    new MutationObserver(credit).observe(document.querySelector(".maplibregl-ctrl-attrib-inner"), { childList: true }); // another layer, other makers
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
     map.addControl(control($("tools")), "bottom-right");
     map.addControl(control($("state")), "bottom-left");

@@ -522,10 +522,11 @@ export const REASONINGS = 3; // the reasonings shown, the newest first
 export const PER_REASONING = 24; // the latest thoughts of each
 export const LINGER = 8_000; // how long a settled thought keeps hold of the files it read
 
-/** The files a thought's results name, among the graph's nodes: a path, or its end ("self.md", "memory/plan"). */
+/** The files a thought's results name, among the graph's nodes: a path, or its end ("self.md", "memory/plan"), with or
+ *  without what a file search says after it ("self.md · 2"). */
 export function thoughtTargets(results: string[] = [], ids: string[]): string[] {
   const found = results.flatMap((r) => {
-    const want = r.trim().replace(/^\/+/, "");
+    const want = r.split(" · ")[0].trim().replace(/^\/+/, "");
     if (want.length < 3 || /\s/.test(want)) return [];
     const hit = ids.find((id) => id === want) ?? ids.find((id) => id.endsWith(`/${want}`) || id.endsWith(`/${want}.md`));
     return hit ? [hit] : [];
