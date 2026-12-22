@@ -466,7 +466,7 @@ function engineStep({ name, detail, later, state: { state: s } }: Engine): Thoug
   const pct = s.total ? Math.min(100, Math.round((s.loaded / s.total) * 100)) : 0;
   if (s.off) return { label: name, description: detail, status: "pending", results: ["off"] };
   if (s.status === "ready") return { label: name, description: detail, results: [s.device === "webgpu" ? "WebGPU" : "ready"] };
-  if (s.status === "loading") return { label: name, description: detail, status: "active", results: [s.total ? `${pct}%` : "starting"] };
+  if (s.status === "loading") return { label: name, description: detail, status: "active", results: [s.total ? `${s.downloading ? "downloading " : ""}${pct}%` : "starting"] };
   if (s.status === "error") return { label: name, description: `${detail} · ${s.error ?? "failed"} · /run retries`, results: ["failed"] };
   if (later) return { label: name, description: detail, status: "pending", results: ["when you talk"] };
   return { label: name, description: detail, status: "pending", results: ["waiting"] };

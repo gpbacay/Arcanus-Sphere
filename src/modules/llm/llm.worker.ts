@@ -12,6 +12,7 @@ import {
   type PreTrainedTokenizer,
   type Tensor,
 } from "@huggingface/transformers";
+import { keepWeights } from "@/shared/model-store";
 import { MODELS_PATH, ORT_PATH } from "@/shared/served";
 import { crop, earlier, onCpu, ReplyPenalty, shared, type Past } from "./kv";
 
@@ -43,6 +44,7 @@ function load() {
     if (gpu && !(await (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu?.requestAdapter()))
       throw new Error("No WebGPU here, which Qwen3 needs: choose SmolLM2 in Settings.");
     const files = new Map<string, { loaded: number; total: number }>();
+    let downloading = false; // or reading what is already on this device: the chat says which
     const progress_callback = (p: { status: string; file?: string; loaded?: number; total?: number }) => {
       if (p.status !== "progress" || !p.file) return;
       files.set(p.file, { loaded: p.loaded ?? 0, total: p.total ?? 0 });
@@ -51,18 +53,27 @@ function load() {
         loaded += f.loaded;
         total += f.total;
       }
-      post({ type: "progress", loaded, total });
+      post({ type: "progress", loaded, total, downloading });
     };
     const tokenizer = await AutoTokenizer.from_pretrained(name, { progress_callback });
     const options = { device, dtype: gpu ? ("q4f16" as const) : ("q4" as const), progress_callback };
     // Qwen3's weights in a file of their own (onnx-ext/, made by `npm run models`): the runtime sends them to the GPU
     // without first copying all 570 MB into its WebAssembly memory, which never shrinks. Half the memory (1.3 GB, not
     // 2.5) and half the load time. Hugging Face has no such copy: where it is missing, the single file loads as before.
-    // Tried first, not asked about first, so a copy already in the browser's cache loads even when this server can't
-    // be reached.
-    const model = gpu
-      ? await AutoModelForCausalLM.from_pretrained(name, { ...options, subfolder: "onnx-ext", use_external_data_format: true }).catch(() => AutoModelForCausalLM.from_pretrained(name, options))
-      : await AutoModelForCausalLM.from_pretrained(name, options);
+    // The weights are put on this device first, once (shared/model-store): a copy already here is used as it is, so it
+    // loads even when this server can't be reached.
+    files.clear();
+    downloading = true;
+    const split = ["onnx-ext/model_q4f16.onnx", "onnx-ext/model_q4f16.onnx_data"];
+    const weights = await keepWeights(env, name, gpu ? [split, ["onnx/model_q4f16.onnx"]] : [["onnx/model_q4.onnx"]], (file, loaded, total) =>
+      progress_callback({ status: "progress", file, loaded, total }),
+    );
+    files.clear();
+    downloading = false;
+    const whole = () => AutoModelForCausalLM.from_pretrained(name, options);
+    const apart = () => AutoModelForCausalLM.from_pretrained(name, { ...options, subfolder: "onnx-ext", use_external_data_format: true });
+    // With no store to ask (null), the old way: try the split copy, then the single file.
+    const model = !gpu ? await whole() : !weights ? await apart().catch(whole) : weights[0] === split[0] ? await apart() : await whole();
     // Between two tokens, let messages in. The writing loop only ever awaits finished work, so without this a "stop" sat
     // unread until the reply was complete: an interrupted reply went on for up to 9 s in silence, and the next waited for it.
     const forward = model.forward.bind(model);

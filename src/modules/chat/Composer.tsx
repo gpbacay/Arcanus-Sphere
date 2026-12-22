@@ -37,7 +37,7 @@ function ModelPick() {
   // Both change what stands in: Qwen3 taking over (state), and its own load moving or failing (next).
   useStore(llm.state, () => llm.standIn());
   const standIn = useStore(llm.next, () => llm.standIn());
-  const note = !standIn ? "" : llm.next.state.status === "error" ? " · failed" : " · loading";
+  const note = !standIn ? "" : llm.next.state.status === "error" ? " · failed" : llm.next.state.downloading ? " · downloading" : " · loading";
   const cloud = cloudOn() ? cloudSettings().model : "";
   const sizes = (Object.keys(MODELS) as ModelSize[]).filter((size) => size !== "qwen" || hasGpu());
   return (

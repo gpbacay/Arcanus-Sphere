@@ -5,6 +5,7 @@
 // what lets the words be written while you are still talking (client.ts). The CPU, and one WASM thread, so it never
 // shares SmolLM2's GPU. The encoder stays full precision: an 8-bit encoder mishears.
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from "@huggingface/transformers";
+import { keepWeights } from "@/shared/model-store";
 import { MODELS_PATH, ORT_PATH } from "@/shared/served";
 
 const MODEL = "onnx-community/moonshine-tiny-ONNX";
@@ -32,8 +33,15 @@ function load() {
         loaded += f.loaded;
         total += f.total;
       }
-      post({ type: "progress", loaded, total });
+      post({ type: "progress", loaded, total, downloading });
     };
+    // The weights are put on this device first, once (shared/model-store).
+    let downloading = true;
+    await keepWeights(env, MODEL, [["onnx/encoder_model.onnx", "onnx/decoder_model_merged_quantized.onnx"]], (file, loaded, total) =>
+      progress_callback({ status: "progress", file, loaded, total }),
+    );
+    files.clear();
+    downloading = false;
     const asr = (await pipeline("automatic-speech-recognition", MODEL, {
       device: "wasm",
       dtype: { encoder_model: "fp32", decoder_model_merged: "q8" },

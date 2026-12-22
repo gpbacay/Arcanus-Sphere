@@ -78,9 +78,10 @@ class Llm {
   /** Why SmolLM2-135M is writing though Qwen3 is chosen; "" when the chosen model writes. */
   standIn(): string {
     if (!this.worker || this.size() === modelSize()) return "";
-    const { status, error, loaded, total } = this.next.state;
+    const { status, error, loaded, total, downloading } = this.next.state;
     if (status === "error") return `${MODELS.qwen.label} didn't load (${error}). Pick it again to retry`;
-    return `${MODELS.qwen.label} is still loading${status === "loading" && loaded < total ? ` (${Math.floor((loaded / total) * 100)}%)` : ""}`;
+    const percent = status === "loading" && loaded < total ? ` (${Math.floor((loaded / total) * 100)}%)` : "";
+    return `${MODELS.qwen.label} is ${downloading ? "downloading, this once" : "still loading"}${percent}`;
   }
 
   private spawn(size: ModelSize, state: Store<LoadState>) {

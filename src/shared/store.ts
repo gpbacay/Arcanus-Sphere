@@ -32,13 +32,15 @@ export type LoadState = {
   status: "idle" | "loading" | "ready" | "error";
   loaded: number;
   total: number;
+  /** `loaded` of `total` is coming from a server, not from this device. */
+  downloading?: boolean;
   device?: string;
   error?: string;
   /** Switched off by the user: not started, shown as off. */
   off?: boolean;
 };
 
-export const IDLE: LoadState = { status: "idle", loaded: 0, total: 0 };
+export const IDLE: LoadState = { status: "idle", loaded: 0, total: 0, downloading: false };
 
 export { bootInTurn, engineSettled } from "./boot";
 
@@ -68,7 +70,7 @@ export function startWorker(store: Store<LoadState>, make: () => Worker, onMessa
         const finished = (data.total as number) > 0 && data.loaded >= data.total;
         if (!finished && now - posted < 250) return;
         posted = now;
-        store.set({ loaded: data.loaded, total: data.total });
+        store.set({ loaded: data.loaded, total: data.total, downloading: data.downloading === true });
         return;
       }
       if (data.type === "ready") {
