@@ -18,6 +18,7 @@ import {
   placeLine,
   placeName,
   splitFerries,
+  wayProgress,
   steady,
   transitWay,
   tripAsk,
@@ -326,5 +327,19 @@ for (const [t, part, mode] of [
 }
 for (const t of ["how long is the Nile", "how long have you been running", "tell me a joke", "thanks", "how far is it to the moon", "what about my notes"]) assert.equal(f(t), null, t);
 assert.equal(tripFollowUp("how long will it take", null), null);
+
+// Turn-by-turn: where you are along the way, and the step coming up. 0.001° of latitude is about 111 m.
+const path: [number, number][] = [[125, 7], [125, 7.001], [125, 7.002], [125.001, 7.002]];
+const marks = [path[0], path[2], path[3]];
+const half = wayProgress(path, marks, [125.0001, 7.001]);
+assert.equal(half.next, 1);
+assert.equal(Math.round(half.toNext), 111);
+assert.equal(Math.round(half.gap), 11);
+assert.equal(wayProgress(path, marks, path[3]).next, 2);
+assert.equal(wayProgress(path, marks, path[3]).left, 0);
+// Out and back on one road: the step last passed says which half you are on.
+const back: [number, number][] = [[125, 7], [125, 7.002], [125, 7]];
+assert.equal(wayProgress(back, back, [125, 7.001]).next, 1);
+assert.equal(wayProgress(back, back, [125, 7.001], 1).next, 2);
 
 console.log("geo ok");

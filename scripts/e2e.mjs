@@ -244,7 +244,7 @@ try {
     const capital = await ask("what is the capital of the Philippines?", 60).catch((err) => ({ reply: `(no reply: ${err.message})`, trace: "" }));
     log(`shots: capital: ${capital.reply} · trace: ${capital.trace.replace(/\s+/g, " ").slice(0, 300)}`);
     // The Artifacts pane opens its tabs a moment after the chat: wait for the AR Engine, or the chat is still docked in the left column.
-    await until("the AR Engine tab", () => page(`!!document.querySelector(".artifacts-pane[data-orb]")`), 30).catch(() => log("shots: the AR Engine tab never showed"));
+    await until("the AR Engine tab", () => page(`!!document.querySelector(".artifacts-pane[data-float]")`), 30).catch(() => log("shots: the AR Engine tab never showed"));
     await sleep(500);
     await shoot("desktop.png");
     // A message's actions show on hover: the mouse over the first of the two user messages.

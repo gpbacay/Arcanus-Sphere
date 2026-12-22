@@ -8,7 +8,8 @@
 import { AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, Network, Orbit, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
-import { AR_ENGINE, dockInArtifacts, DOCKED, pane, showAr, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
+import { MAP } from "@/modules/location";
+import { AR_ENGINE, cover, dockInArtifacts, DOCKED, pane, showAr, pickArtifact, restoreArtifactTab, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -102,6 +103,39 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     if (current && shown && shown !== pane.state.artifact) pickArtifact(shown);
   }, [current, shown]);
   const file = active?.file;
+  // The chat floats over the AR Engine and the map (globals.css, data-float). The page inside is told how much of it
+  // that covers, measured from where the composer is drawn: across the foot on a phone, else down one side.
+  const floats = file?.name === AR_ENGINE || file?.name === MAP;
+  const main = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    const measure = () => {
+      const page = el.getBoundingClientRect();
+      const composer = document.querySelector(".panel[data-at] > .composer");
+      const chat = composer && getComputedStyle(composer).visibility !== "hidden" ? composer.getBoundingClientRect() : null;
+      const over = !!chat?.width && chat.left < page.right - 1 && chat.right > page.left + 1 && chat.top < page.bottom && chat.bottom > page.top;
+      const across = over && chat.width > page.width * 0.8;
+      const onLeft = over && !across && chat.left + chat.right < page.left + page.right;
+      const next = {
+        left: onLeft ? Math.round(chat!.right - page.left) : 0,
+        right: over && !across && !onLeft ? Math.round(page.right - chat!.left) : 0,
+        bottom: across ? Math.round(page.bottom - chat!.top) : 0,
+      };
+      const { left, right, bottom } = cover.state;
+      if (next.left !== left || next.right !== right || next.bottom !== bottom) cover.set(next);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    const composer = document.querySelector(".panel > .composer");
+    if (composer) observer.observe(composer);
+    // A page moved, closed or brought to the front can move the chat without resizing either: once it has drawn.
+    const off = pane.subscribe(() => requestAnimationFrame(() => requestAnimationFrame(measure)));
+    return () => {
+      observer.disconnect();
+      off();
+    };
+  }, [file?.name]);
   const dock = dockOpen && active?.id === "editor"; // the terminal goes with the editor, not with every artifact
 
   const choose = (tab: Tab) => {
@@ -135,7 +169,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     : [];
 
   return (
-    <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-orb={file?.name === AR_ENGINE || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
+    <section className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-map={file?.name === MAP || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
         <div className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
           {tabs.map((tab) => {
@@ -182,7 +216,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
         {file ? (
           // A row, so View in AR opens beside the AR Engine and the scene narrows to make room, without reloading it.
           <div className="art-split">
-            <div className="art-main">
+            <div className="art-main" ref={main}>
               <Frame key={file.name} file={file} label={active.label} />
             </div>
             {arOpen && ar && file.name === AR_ENGINE ? (
@@ -273,6 +307,7 @@ export function Frame({ file, label, fill = false }: { file: Artifact; label: st
         className="art-frame"
         title={label}
         sandbox="allow-scripts"
+        allow={file.name === MAP ? "screen-wake-lock *" : undefined} // the screen stays on during turn-by-turn
         srcDoc={head + file.text}
         onLoad={() => link.current?.sendAll()}
         data-fit={(!fill && height !== null) || undefined}

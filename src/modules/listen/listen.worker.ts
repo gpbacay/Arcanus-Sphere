@@ -37,8 +37,8 @@ function load() {
     };
     // The weights are put on this device first, once (shared/model-store).
     let downloading = true;
-    await keepWeights(env, MODEL, [["onnx/encoder_model.onnx", "onnx/decoder_model_merged_quantized.onnx"]], (file, loaded, total) =>
-      progress_callback({ status: "progress", file, loaded, total }),
+    await keepWeights(env, MODEL, [["onnx/encoder_model.onnx", "onnx/decoder_model_merged_quantized.onnx"]], (loaded, total) =>
+      progress_callback({ status: "progress", file: "weights", loaded, total }),
     );
     files.clear();
     downloading = false;

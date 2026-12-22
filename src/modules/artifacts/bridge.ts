@@ -23,13 +23,13 @@
 // needs neither: it reaches no file but its own.
 import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
-import { askLocation, gps, nearPlace, placeName, recalibrate, trip } from "@/modules/location";
+import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, showPlace, trip, type Spot } from "@/modules/location";
 import { clearMind, mind, processes } from "@/modules/mind";
 import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
-import { pane, pin, showAr } from "@/shared/pane";
+import { cover, pane, pin, showAr } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { linkModules } from "./modules";
@@ -38,6 +38,8 @@ type Subscribable = { subscribe: (fn: () => void) => () => void };
 
 /** What an artifact is told, each under its name, whenever one of its stores changes. `asked`: only once it called "<name>.watch". */
 const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; asked?: boolean }> = {
+  // How much of the page the floating chat covers, first, so a page knows its room before it draws anything in it.
+  cover: { stores: [cover], read: () => cover.state },
   // The live browser: its newest frame (a JPEG, base64) and where it is. Frames come only while someone watches.
   live: { stores: [live], read: () => live.state, asked: true },
   // Every thought, and its layout (src/modules/mind/layout.ts).
@@ -92,10 +94,19 @@ const webAddress = (url: unknown) => {
   return href;
 };
 
+/** A place as an artifact names it, checked: it goes to the router and into the chat's context. */
+const spot = (value: unknown): Spot => {
+  const { name, lat, lon } = (value ?? {}) as Partial<Spot>;
+  if (!(Math.abs(Number(lat)) <= 90 && Math.abs(Number(lon)) <= 180)) throw new Error("That isn't a place on the map.");
+  return { name: String(name ?? "the pin").slice(0, 80), lat: Number(lat), lon: Number(lon) };
+};
+const WAYS = ["driving", "transit", "foot", "cycling"] as const;
+
 // The tile servers the world map draws from, by tile number only, and the world outline Arcanus ships.
 const FETCHABLE = [
   /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/,
   /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/(World_Imagery|Reference\/World_Boundaries_and_Places)\/MapServer\/tile\/\d+\/\d+\/\d+$/,
+  /^https:\/\/tiles\.openfreemap\.org\/planet(\/\w+\/\d+\/\d+\/\d+\.pbf)?$/, // the 3D buildings (OpenStreetMap's)
   /^\/geo\/countries\.json$/,
   /^\/orb\.glb$/, // the orb's shape, for the sphere
 ];
@@ -160,6 +171,17 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "live.read": onGesture(() => readLive()),
   "location.ask": () => askLocation(),
   "location.recalibrate": () => recalibrate(),
+  // The map's search, pins and directions. A search or a route reaches the geocoder or the router, so it waits for a
+  // press. A dropped pin and a step's progress stay on this device, and a reroute sends only where this device is.
+  "map.search": onGesture((name: string) => showPlace(String(name).slice(0, 80))),
+  "map.pin": (lat: number, lon: number) => {
+    const at = spot({ lat, lon });
+    return dropPin(at.lat, at.lon);
+  },
+  "map.route": onGesture((to: unknown, mode: string, from?: unknown) => mapRoute(spot(to), WAYS.find((w) => w === mode) ?? "driving", from ? spot(from) : undefined)),
+  "map.reroute": () => reroute(),
+  "map.progress": (from: number) => progress(Math.max(0, Math.trunc(Number(from)) || 0)),
+  "map.clear": () => clearWay(),
   "mind.clear": () => clearMind(),
   // The AR Engine's own buttons: Arcanus's power switch, and View in AR beside it (Artifacts.tsx draws that: the camera
   // and the QR code can't work sealed).

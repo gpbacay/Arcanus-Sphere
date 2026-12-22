@@ -1,35 +1,49 @@
 <!--
-  World map: an Arcanus artifact.
+  World map (the map engine): an Arcanus artifact.
 
-  The world (MapLibre) with this device on it: you, and Arcanus with you. Two layers of world: a country outline that
-  Arcanus ships (Natural Earth), which draws with no network, and over it when online the layer you pick:
-  OpenStreetMap's streets, or Esri's satellite imagery, alone or with place names. Tiles you have looked at are kept
-  by Arcanus's service worker, so those places still show offline.
+  The world (MapLibre) with this device on it: you, and Arcanus with you. Search for a place or press the map to drop a
+  pin, get directions to it from where you are or from a start you pin, and press Start for turn-by-turn. Tilt the map
+  (right-drag, Ctrl+drag, two fingers, or the 3D button) and the buildings stand up. Two layers of world: a country
+  outline that Arcanus ships (Natural Earth), which draws with no network, and over it when online the layer you pick:
+  OpenStreetMap's streets, or Esri's satellite imagery, alone or with place names. The 3D buildings are OpenStreetMap's,
+  served by OpenFreeMap. Tiles you have looked at are kept by Arcanus's service worker, so those places still show offline.
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
-    arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at } | null, status, error, prompting, place }
-    arcanus.on("trip", (t) => …)   t.current: { kind, mode, from, to, legs, steps, label } or null. What Arcanus last showed:
+    arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed } | null, status, error, prompting, place }
+    arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
+    arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, km, minutes, note, label } or
+                                   null. The pin or the way shown, whether this page or the chat asked for it:
                                    kind "road": a routed way (car, foot, bike, sea, public transport or air), its
-                                   stretches in legs ([{ mode, line, color? }]: drive, walk, bike, ferry, flight, or a
-                                   transit vehicle in its line's colour) and its steps ([{ text, km }]);
-                                   "straight": the great circle where no way is known; "place": a place pinned, no line.
+                                   stretches in legs ([{ mode, line, color? }]) and its steps ([{ text, km, at, turn }]);
+                                   "straight": the great circle where no way is known; "place": a pin, no line.
+    arcanus.call("map.search", name)              pins the place found; null when there is none
+    arcanus.call("map.pin", lat, lon)             drops a pin
+    arcanus.call("map.route", to, mode, from?)    the way to { name, lat, lon }; null when drawn, else why not
+    arcanus.call("map.progress", fromStep)        { next, toNext, left, gap }: where you are along the way
+    arcanus.call("map.reroute"), arcanus.call("map.clear")
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
-    arcanus.call("lib", "maplibre")       MapLibre's code, its worker and its stylesheet, as text
-    arcanus.call("fetch", url)            a map tile from the tile servers, or /geo/countries.json, as bytes
+    arcanus.call("lib", "maplibre")               MapLibre's code, its worker and its stylesheet, as text
+    arcanus.call("fetch", url)                    a map tile from the tile servers, or /geo/countries.json, as bytes
   The full list is in src/modules/artifacts/bridge.ts.
 
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
 <title>World map</title>
-<meta name="description" content="This device on the map, places anywhere in the world, and the way between them turn by turn, on streets or satellite." />
+<meta name="description" content="Search, pin a place and get directions with turn-by-turn, on streets or satellite, flat or in 3D." />
 <style>
   /* Material 3 tokens, handed in by Arcanus (src/modules/artifacts/seal.ts). The sea (#04121c, the map's own background in
-     the style below) and the way's colour (--route, the line drawn on the map) are the map's, not the interface's. */
+     the style below), the way's blue and the pin's red are the map's, not the interface's. */
   :root {
-    --route: #e8c56a;
+    --cover-left: 0px;
+    --cover-right: 0px;
+    --cover-bottom: 0px;
+    --foot: 0px; /* what the bottom controls keep clear of: the chat, a sheet or the trip bar */
   }
   * {
     box-sizing: border-box;
+  }
+  [hidden] {
+    display: none !important;
   }
   body {
     position: relative;
@@ -46,12 +60,29 @@
     text-align: left;
     cursor: pointer;
   }
+  p,
+  h2,
+  ol {
+    margin: 0;
+  }
   svg {
     flex: none;
   }
   #map {
     position: absolute;
     inset: 0;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
   }
   .note-full {
     position: absolute;
@@ -63,7 +94,8 @@
     text-align: center;
     color: var(--on-surface-variant);
   }
-  /* The two tools on the map float over it: a 40px circle on --surface-container-high, with --elevation-2. */
+
+  /* —— Buttons —— */
   .icon-btn {
     display: inline-flex;
     flex: none;
@@ -76,108 +108,393 @@
     transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
   .icon-btn:hover {
-    background: color-mix(in srgb, var(--on-surface) var(--state-hover), var(--surface-container-high));
+    background: color-mix(in srgb, var(--on-surface) var(--state-hover), transparent);
     color: var(--on-surface);
   }
-  .icon-btn[aria-pressed="true"],
-  .icon-btn[aria-expanded="true"] {
-    background: var(--secondary-container);
-    color: var(--on-secondary-container);
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 20px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-full);
+    font: var(--label-large);
+    color: var(--on-surface);
   }
-  .icon-btn[aria-busy="true"] svg {
-    animation: pulse 1.2s ease-in-out infinite;
+  .btn:hover {
+    background: var(--fill-1);
+  }
+  .btn.primary {
+    border-color: transparent;
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .btn.primary:hover {
+    filter: brightness(1.08);
   }
 
-  /* Text and the two tools sit on the map. Nothing wraps them. */
-  .map-read,
-  #locate,
-  #layers {
+  /* —— Search, and the card under it: a place, or the directions to it —— */
+  .dock {
     position: absolute;
     z-index: 3;
-    bottom: 12px;
-    margin: 0;
-  }
-  .map-read {
-    left: 12px;
-    right: 108px;
-    font: var(--body-medium);
-    color: var(--on-surface);
-    text-shadow: 0 1px 2px #000, 0 0 8px #000; /* over a map of any colour */
+    top: 8px;
+    left: calc(var(--cover-left) + 8px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(360px, calc(100% - var(--cover-left) - var(--cover-right) - 16px));
+    max-height: calc(100% - var(--foot) - 112px);
     pointer-events: none;
   }
-  #offline {
-    bottom: 36px;
+  .dock > * {
+    pointer-events: auto;
+  }
+  .search {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-height: 48px;
+    padding: 0 4px;
+    border-radius: var(--shape-full);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
+  }
+  .search:focus-within {
+    box-shadow: inset 0 0 0 2px var(--primary), var(--elevation-2);
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    font: var(--body-medium);
+    color: var(--on-surface);
+  }
+  .search input::placeholder {
+    color: var(--on-surface-variant);
+  }
+  .search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--shape-lg);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
+    color: var(--on-surface);
+  }
+  .card > * {
+    flex: none;
+  }
+  .card h2 {
+    font: var(--title-medium);
+    overflow-wrap: anywhere;
+  }
+  .place {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sub {
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .warn {
     font: var(--body-small);
     color: var(--think);
   }
-  .way {
-    color: var(--route);
+  .busy {
+    animation: pulse 1.2s ease-in-out infinite;
   }
-  #locate,
-  #layers {
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* The two ends of a way, joined by a dotted line. */
+  .ends {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+  }
+  .ends .dot {
+    width: 12px;
+    height: 12px;
+    justify-self: center;
+    border: 3px solid var(--on-surface-variant);
+    border-radius: 50%;
+  }
+  /* The dotted line has a row to itself, so the destination's pin and field start the next one together. */
+  .ends .link {
+    grid-column: 1 / -1;
+    height: 10px;
+    margin-left: 9px;
+    justify-self: start;
+    border-left: 2px dotted var(--on-surface-variant);
+  }
+  .ends .to {
+    justify-self: center;
+    color: #ff7a6e;
+  }
+  .ends .row {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+  }
+  .field {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-md);
+    font: var(--body-medium);
+  }
+  button.field:hover {
+    background: var(--fill-1);
+  }
+  .field .grow {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .modes {
+    display: flex;
+    gap: 4px;
+  }
+  .modes button {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 0;
+    border-radius: var(--shape-md);
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+  }
+  .modes button:hover {
+    background: var(--fill-1);
+  }
+  .modes button[aria-pressed="true"] {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .sum {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  .sum strong {
+    font: var(--title-large);
+    color: var(--ok);
+  }
+  .sum span {
+    font: var(--body-medium);
+    color: var(--on-surface-variant);
+  }
+  .steps {
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--outline-variant);
+    font: var(--body-small);
+  }
+  .steps li svg {
+    color: var(--on-surface-variant);
+  }
+  .steps .far {
+    flex: none;
+    color: var(--on-surface-variant);
+  }
+
+  /* —— Turn-by-turn: the instruction on top, the trip at the foot —— */
+  .guide,
+  .trip {
+    position: absolute;
+    z-index: 3;
+    left: calc(var(--cover-left) + 8px);
+    width: min(440px, calc(100% - var(--cover-left) - var(--cover-right) - 16px));
+  }
+  .guide {
+    top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 12px 12px 16px;
+    border-radius: var(--shape-lg);
+    background: var(--primary-container);
+    box-shadow: var(--elevation-3);
+    color: var(--on-primary-container);
+  }
+  .guide p {
+    font: var(--title-medium);
+  }
+  .guide strong,
+  .trip strong {
+    display: block;
+    font: var(--title-large);
+  }
+  .guide .icon-btn {
+    color: inherit;
+  }
+  .guide .icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .trip {
+    bottom: calc(var(--cover-bottom) + 8px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .trip > * {
+    pointer-events: auto;
+  }
+  .trip .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: var(--shape-lg);
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-3);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .trip strong {
+    color: var(--ok);
+  }
+  .trip .recenter {
     background: var(--surface-container-high);
     box-shadow: var(--elevation-2);
   }
-  #layers {
-    right: 12px;
+  .trip .exit {
+    border-color: transparent;
+    background: var(--error-container);
+    color: var(--on-error-container);
   }
-  #locate {
-    right: 60px;
-  }
-  /* The place at the end of a way. MapLibre sets transform on this element, so the dot itself is not rotated. */
-  .dest {
-    width: 14px;
-    height: 14px;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    background: var(--route);
-    box-shadow: var(--elevation-2);
-  }
-  /* The start of a way that doesn't start at you. */
-  .origin {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--route);
-    border-radius: 50%;
-    background: #fff;
+  body.navigating .dock {
+    display: none;
   }
 
-  /* —— The turns, every one, from the router —— */
-  .steps {
-    position: absolute;
-    z-index: 3;
-    top: 10px;
-    left: 10px;
-    width: min(340px, calc(100% - 70px));
+  /* —— A narrow map (a phone, or little room beside the chat): the card is a sheet at the foot —— */
+  body.compact .dock {
+    bottom: calc(var(--cover-bottom) + 8px);
+    width: calc(100% - var(--cover-left) - var(--cover-right) - 16px);
+    max-height: none;
+  }
+  body.compact .card {
+    max-height: 55%;
+    margin-top: auto;
+  }
+
+  /* A phone with the chat in front: the map is behind the conversation, so its sheet and status wait for the map's turn. */
+  body.under-chat .card,
+  body.under-chat .chip {
+    display: none !important;
+  }
+
+  /* —— The controls in the map's corners. MapLibre's stylesheet arrives after this one, so these name the body to win. —— */
+  body .maplibregl-ctrl-bottom-right {
+    right: var(--cover-right);
+    bottom: var(--foot);
+  }
+  body .maplibregl-ctrl-bottom-left {
+    left: var(--cover-left);
+    bottom: var(--foot);
+  }
+  body .maplibregl-ctrl-group {
+    overflow: hidden;
     border-radius: var(--shape-md);
     background: var(--surface-container-high);
     box-shadow: var(--elevation-2);
-    font: var(--body-small);
+  }
+  body .maplibregl-ctrl-group button {
+    width: 40px;
+    height: 40px;
+  }
+  body .maplibregl-ctrl-group button + button {
+    border-top: 1px solid var(--outline-variant);
+  }
+  body .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(0.9);
+  }
+  body .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    background: var(--surface-container-high);
+    color: var(--on-surface-variant);
+  }
+  body .maplibregl-ctrl-attrib a {
+    color: inherit;
+  }
+  .tools {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .fab,
+  .pill,
+  .chip {
+    background: var(--surface-container-high);
+    box-shadow: var(--elevation-2);
     color: var(--on-surface);
   }
-  .steps summary {
-    min-height: 40px;
-    padding: 10px 16px;
-    color: var(--route);
+  .fab {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--shape-full);
     font: var(--label-large);
-    cursor: pointer;
   }
-  .steps ol {
-    max-height: 42vh;
-    margin: 0;
-    padding: 0 16px 12px 40px;
-    overflow: auto;
+  .fab[aria-pressed="true"] {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
   }
-  .steps li {
-    padding: 4px 0;
+  .fab[aria-busy="true"] svg {
+    animation: pulse 1.2s ease-in-out infinite;
   }
-  .steps li::marker {
-    color: var(--on-surface-variant);
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: var(--shape-full);
+    font: var(--label-large);
   }
-  .steps .km {
-    display: block;
-    font: var(--label-small);
-    color: var(--on-surface-variant);
+  .chip {
+    max-width: min(320px, calc(100vw - var(--cover-left) - var(--cover-right) - 80px));
+    padding: 6px 12px;
+    border-radius: var(--shape-md);
+    font: var(--label-medium);
   }
 
   /* —— The layers menu: a popover over the map, above its button —— */
@@ -198,7 +515,7 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 32px;
+    min-height: 36px;
     padding: 0 12px;
     border-radius: var(--shape-sm);
     font: var(--body-small);
@@ -216,8 +533,22 @@
     visibility: hidden;
   }
 
-  /* This device on the map: a dot that breathes. MapLibre places the marker with this element's own
-     transform, so nothing may animate transform on it: the pulse is a ring drawn by ::after instead. */
+  /* —— On the map. MapLibre places a marker with its element's own transform, so nothing may animate transform on it. —— */
+  .pin {
+    width: 30px;
+    height: 40px;
+    filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.5));
+  }
+  /* The start of a way that doesn't start at you. */
+  .origin {
+    width: 16px;
+    height: 16px;
+    border: 4px solid #2f7bf6;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--elevation-2);
+  }
+  /* This device: a dot that breathes, its pulse a ring drawn by ::after. */
   .me {
     position: relative;
     width: 16px;
@@ -242,37 +573,90 @@
       opacity: 0.4;
     }
   }
+
+  @media (pointer: coarse) {
+    .icon-btn,
+    .fab,
+    body .maplibregl-ctrl-group button {
+      width: 44px;
+      height: 44px;
+    }
+    .btn,
+    .field,
+    .pill,
+    .menu-item {
+      min-height: 44px;
+    }
+    .search input {
+      font-size: 16px; /* stops iOS from zooming the page when the field is focused */
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .me::after,
+    .busy,
+    .fab[aria-busy="true"] svg {
+      animation: none;
+    }
+  }
 </style>
 
 <div id="map"></div>
 <p class="note-full" id="loading">Opening the map…</p>
 
-<p class="map-read" id="state" hidden></p>
-<p class="map-read" id="place" hidden></p>
-<p class="map-read way" id="way" hidden></p>
-<details class="steps" id="steps" hidden>
-  <summary id="steps-head"></summary>
-  <ol id="steps-list"></ol>
-</details>
-<p class="map-read" id="offline" hidden>Offline · places you viewed before still show</p>
-<button type="button" class="icon-btn" id="locate" data-icon="locate-fixed"></button>
-<button type="button" class="icon-btn" id="layers" popovertarget="layers-menu" aria-label="Map layers" title="Map layers" data-icon="layers"></button>
+<div class="dock" id="dock">
+  <!-- Not a form: a sealed page can't submit one. -->
+  <div class="search" role="search">
+    <button type="button" class="icon-btn" id="go" aria-label="Search" title="Search" data-icon="search"></button>
+    <input id="q" type="search" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" maxlength="80" enterkeyhint="search" />
+    <button type="button" class="icon-btn" id="clear" aria-label="Clear the search and the map" title="Clear" data-icon="x" hidden></button>
+  </div>
+  <section class="card" id="card" aria-label="Place and directions" aria-live="polite" hidden></section>
+</div>
+<div class="guide" id="guide" role="status" hidden></div>
+<div class="trip" id="trip" hidden></div>
 
+<div class="maplibregl-ctrl tools" id="tools" hidden>
+  <button type="button" class="fab" id="tilt" aria-pressed="false" aria-label="3D view" title="3D view">3D</button>
+  <button type="button" class="fab" id="locate" data-icon="locate-fixed"></button>
+</div>
+<button type="button" class="maplibregl-ctrl pill" id="layers" popovertarget="layers-menu" data-icon="layers" data-text="Layers" hidden></button>
+<p class="maplibregl-ctrl chip" id="state" role="status" hidden></p>
 <div class="menu" id="layers-menu" popover role="menu" aria-label="Map layers"></div>
 
 <script>
   const PATHS = {
+    search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     "locate-fixed": '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/>',
     layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
     map: '<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/>',
     satellite: '<path d="m13.5 6.5-3.148-3.148a1.205 1.205 0 0 0-1.704 0L6.352 5.648a1.205 1.205 0 0 0 0 1.704L9.5 10.5"/><path d="M16.5 7.5 19 5"/><path d="m17.5 10.5 3.148 3.148a1.205 1.205 0 0 1 0 1.704l-2.296 2.296a1.205 1.205 0 0 1-1.704 0L13.5 14.5"/><path d="M9 21a6 6 0 0 0-6-6"/><path d="M9.352 10.648a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 0l4.296-4.296a1.205 1.205 0 0 0 0-1.704l-2.296-2.296a1.205 1.205 0 0 0-1.704 0z"/>',
     earth: '<path d="M21.54 15H17a2 2 0 0 0-2 2v4.54"/><path d="M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17"/><path d="M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05"/><circle cx="12" cy="12" r="10"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    "navigation-2": '<polygon points="12 2 19 21 12 17 5 21 12 2"/>',
+    car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+    "bus-front": '<path d="M4 6 2 7"/><path d="M10 6h4"/><path d="m22 7-2-1"/><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M8 15h.01"/><path d="M16 15h.01"/><path d="M6 19v2"/><path d="M18 21v-2"/>',
+    footprints: '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"/><path d="M16 17h4"/><path d="M4 13h4"/>',
+    bike: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
+    "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+    "arrow-up-left": '<path d="M7 17V7h10"/><path d="M17 17 7 7"/>',
+    "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+    "corner-up-left": '<path d="M20 20v-7a4 4 0 0 0-4-4H4"/><path d="M9 14 4 9l5-5"/>',
+    "corner-up-right": '<path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>',
+    "rotate-cw": '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+    "undo-2": '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "map-pinned": '<path d="M18 8c0 3.613-3.869 7.429-5.393 8.795a1 1 0 01-1.214 0C9.87 15.429 6 11.613 6 8a6 6 0 0112 0"/><path d="M4.474 15h-.197a1 1 0 00-.969.753l-1.097 4.35a1.5 1.5 0 001.444 1.898L20.344 22a1.5 1.5 0 001.446-1.897l-1.098-4.35a1 1 0 00-.969-.753h-.197"/><circle cx="12" cy="8" r="2"/>',
   };
-  const icon = (name, size = 16, cls = "") =>
+  const icon = (name, size = 18, cls = "") =>
     `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
   const $ = (id) => document.getElementById(id);
-  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon) + (el.dataset.text || "");
+  // Every name here comes from OpenStreetMap or a timetable: never written into the page unescaped.
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
   // The layers you can pick, by the raster layers each shows. The outline and the borders always draw.
   const VIEWS = [
@@ -281,6 +665,14 @@
     { id: "hybrid", label: "Satellite with labels", icon: "earth", shows: ["satellite", "labels"] },
   ];
   const RASTERS = ["streets", "satellite", "labels"];
+  const MODES = [
+    { id: "driving", label: "Drive", icon: "car" },
+    { id: "transit", label: "Transit", icon: "bus-front" },
+    { id: "foot", label: "Walk", icon: "footprints" },
+    { id: "cycling", label: "Bike", icon: "bike" },
+  ];
+  const TURNS = { left: "corner-up-left", "sharp left": "corner-up-left", "slight left": "arrow-up-left", right: "corner-up-right", "sharp right": "corner-up-right", "slight right": "arrow-up-right", uturn: "undo-2", roundabout: "rotate-cw", arrive: "map-pin" };
+  const PIN = '<svg width="30" height="40" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1C6.2 1 1.5 5.6 1.5 11.4 1.5 19.2 12 31 12 31s10.5-11.8 10.5-19.6C22.5 5.6 17.8 1 12 1z" fill="#ea4335" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="11.5" r="4" fill="#fff"/></svg>';
   // Tiles come through Arcanus (the frame has no network): "arcanus://host/path" is fetched as "https://host/path".
   const STYLE = {
     version: 8,
@@ -313,129 +705,329 @@
     layers: [
       { id: "sea", type: "background", paint: { "background-color": "#04121c" } },
       { id: "land", type: "fill", source: "world", paint: { "fill-color": "#0c2533" } },
-      // Toned down to sit with the rest of Arcanus: dark, low colour.
-      { id: "streets", type: "raster", source: "osm", paint: { "raster-brightness-max": 0.62, "raster-saturation": -0.55, "raster-contrast": 0.1 } },
+      // Dimmed a little to sit with the rest of Arcanus, bright enough that street names still read.
+      { id: "streets", type: "raster", source: "osm", paint: { "raster-brightness-max": 0.8, "raster-saturation": -0.3, "raster-contrast": 0.05 } },
       { id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } },
       { id: "labels", type: "raster", source: "labels", layout: { visibility: "none" } },
       { id: "borders", type: "line", source: "world", paint: { "line-color": "#6fe0ff", "line-opacity": 0.35, "line-width": 0.7 } },
-      // The way, stretch by stretch, each drawn as what it is. A transit line keeps its own colour, over a light casing
-      // so a black or navy line still shows on the dark map. Walks are dots; a flight, or a line with no way known, dashes.
-      { id: "way-casing", type: "line", source: "trip", filter: ["has", "color"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#f4f7fa", "line-width": 7, "line-opacity": 0.6 } },
+      // The way, stretch by stretch, each drawn as what it is, over a white casing. A transit line keeps its own colour.
+      // Walks are dots; a flight, or a line with no way known, dashes.
+      { id: "way-casing", type: "line", source: "trip", filter: ["!", ["in", ["get", "mode"], ["literal", ["walk", "flight", "straight"]]]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.9 } },
       {
         id: "way-line",
         type: "line",
         source: "trip",
         filter: ["!", ["in", ["get", "mode"], ["literal", ["walk", "flight", "straight"]]]],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": ["coalesce", ["get", "color"], ["match", ["get", "mode"], "ferry", "#5fb4ff", "bike", "#8fd694", "#e8c56a"]], "line-width": 4, "line-opacity": 0.95 },
+        paint: { "line-color": ["coalesce", ["get", "color"], ["match", ["get", "mode"], "ferry", "#0e7490", "bike", "#15803d", "#2f7bf6"]], "line-width": 5 },
       },
-      { id: "way-walk", type: "line", source: "trip", filter: ["==", ["get", "mode"], "walk"], layout: { "line-cap": "round" }, paint: { "line-color": "#d6e2ea", "line-width": 4, "line-dasharray": [0.1, 2] } },
+      { id: "way-walk", type: "line", source: "trip", filter: ["==", ["get", "mode"], "walk"], layout: { "line-cap": "round" }, paint: { "line-color": "#8ab8ff", "line-width": 5, "line-dasharray": [0.1, 2] } },
       {
         id: "way-air",
         type: "line",
         source: "trip",
         filter: ["in", ["get", "mode"], ["literal", ["flight", "straight"]]],
-        paint: { "line-color": ["match", ["get", "mode"], "flight", "#f4f7fa", "#e8c56a"], "line-width": 3, "line-opacity": 0.95, "line-dasharray": [2, 2] },
+        paint: { "line-color": ["match", ["get", "mode"], "flight", "#f4f7fa", "#8ab8ff"], "line-width": 3, "line-dasharray": [2, 2] },
       },
     ],
   };
-  // How each way is travelled, said in the directions' heading.
-  const BY = { driving: "by car", foot: "on foot", cycling: "by bike", sea: "by road and sea", transit: "by public transport", flying: "by air" };
 
   let map = null;
   let maplibregl = null;
+  let ready = false; // the style is loaded: sources and layers can be changed
   let me = null;
-  let dest = null;
-  let origin = null;
-  let way = null; // the way Arcanus drew, kept until the map itself is ready
+  let markers = [];
+  let way = null; // the pin or the way Arcanus holds, shown once the map is ready
   let g = { fix: null, status: "off" }; // the last position Arcanus sent
+  let cover = { left: 0, right: 0, bottom: 0 }; // what the floating chat covers
   let view = "map";
   let follow = true; // keep the dot centred until you pan away
   let locating = false;
+  let pending = null; // { to, from, mode }: directions being found, or that couldn't be
+  let working = ""; // "Searching…"
+  let problem = "";
+  let picking = false; // the next press on the map is the starting point
+  let mode = "driving"; // the way you last asked for
+  let asked = 0; // the newest request: an older answer is dropped
+  let searched = false; // the pin coming next is the search box's: fly to street level
+  let nav = null; // turn-by-turn: { step, following, live, toNext, left }
+  let wake = null;
 
-  const km = (n) => (n < 1 ? `${Math.max(1, Math.round(n * 1000))} m` : n < 10 ? `${Math.round(n * 10) / 10} km` : `${Math.round(n).toLocaleString("en-US")} km`);
-  const pin = (cls, at) => {
-    const el = document.createElement("div");
-    el.className = cls;
-    return new maplibregl.Marker({ element: el }).setLngLat([at.lon, at.lat]).addTo(map);
-  };
+  const km = (n) => (n < 1 ? `${Math.max(1, Math.round(n * 1000))} m` : n < 100 ? `${Math.round(n * 10) / 10} km` : `${Math.round(n).toLocaleString("en-US")} km`);
+  const metres = (m) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : km(m / 1000));
+  function span(minutes) {
+    const m = Math.max(1, Math.round(minutes));
+    if (m < 60) return `${m} min`;
+    if (m < 1440) return `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}`;
+    return `${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} hr`;
+  }
+  const between = (a, b) => new maplibregl.LngLat(a.lon, a.lat).distanceTo(new maplibregl.LngLat(b.lon, b.lat)) / 1000;
+  const bearing = ([x1, y1], [x2, y2]) => (Math.atan2((x2 - x1) * Math.cos((y1 * Math.PI) / 180), y2 - y1) * 180) / Math.PI;
 
-  /** Every turn, ride and flight of a way, as the router or planner gave it. Hidden for a place or a straight line. */
-  function showSteps(steps, mode) {
-    $("steps").hidden = !steps || !steps.length;
-    if ($("steps").hidden) return;
-    $("steps-head").textContent = `Directions${BY[mode] ? ` ${BY[mode]}` : ""} · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
-    $("steps-list").replaceChildren(
-      ...steps.map((s) => {
-        const li = document.createElement("li");
-        li.textContent = s.text;
-        if (s.km > 0) {
-          const d = document.createElement("span");
-          d.className = "km";
-          d.textContent = `then ${km(s.km)}`;
-          li.append(d);
-        }
-        return li;
-      }),
-    );
+  // —— The card: a place, or the directions to it ————————————————————————————————————————————————————————
+
+  /** The directions on screen: the ones being found, else the way drawn. */
+  const plan = () => pending ?? (way && way.kind !== "place" ? { to: way.to, from: way.from && way.from.name !== "you" ? way.from : null, mode: way.asked ?? way.mode } : null);
+  const status = () => (working ? `<p class="sub busy" role="status">${esc(working)}</p>` : problem ? `<p class="warn" role="alert">${esc(problem)}</p>` : "");
+
+  function placeCard() {
+    const [name, ...rest] = way.to.name.split(", ");
+    const where = way.dropped ? `${way.to.lat.toFixed(5)}, ${way.to.lon.toFixed(5)}` : rest.join(", ");
+    const away = g.fix && maplibregl ? `${km(between(g.fix, way.to))} away in a straight line` : "";
+    return `<div class="place"><h2>${esc(name)}</h2><p class="sub">${esc(where)}</p><p class="sub">${away}</p></div>
+      <div class="actions">
+        <button type="button" class="btn primary" data-act="directions">${icon("navigation-2", 16)}Directions</button>
+        <button type="button" class="btn" data-act="remove">${icon("x", 16)}Remove pin</button>
+      </div>${status()}`;
   }
 
-  /**
-   * What Arcanus last showed: a way in its legs (a drive, a walk, a subway line in its colour, a ferry, a flight) with
-   * its steps, a great circle where no way is known (dashed), or a place pinned. Null clears it.
-   */
-  function showWay(current) {
-    if (!map || !map.getSource("trip")) return;
-    const kind = (current && current.kind) || "road";
-    const legs = ((current && current.legs) || []).filter((leg) => leg.line && leg.line.length > 1);
-    const line = legs.flatMap((leg) => leg.line);
+  /** The time and length of the way drawn, Start, and every step. With no road, the straight line, said as one. */
+  function summary() {
+    if (way.kind === "straight") return `<p class="warn">${esc(way.label)}</p>`;
+    const steps = way.steps || [];
+    return `<p class="sum"><strong>${span(way.minutes)}</strong><span>${km(way.km)}${way.leave ? ` · leaves ${esc(way.leave)}` : ""}${way.mode === "driving" ? " · without traffic" : ""}</span></p>
+      ${way.note ? `<p class="sub">${esc(way.note)}</p>` : ""}
+      ${steps.length ? `<div class="actions"><button type="button" class="btn primary" data-act="start">${icon("navigation-2", 16)}Start</button></div>` : ""}
+      <ol class="steps">${steps.map((s) => `<li>${icon(TURNS[s.turn] || "arrow-up", 18)}<span class="grow">${esc(s.text)}</span>${s.km > 0 ? `<span class="far">${km(s.km)}</span>` : ""}</li>`).join("")}</ol>`;
+  }
+
+  function directionsCard({ to, from, mode: by }) {
+    return `<div class="ends">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="row">
+          <button type="button" class="field" data-act="pick" title="Choose the start on the map"><span class="sr">Starting point: </span><span class="grow">${esc(from ? cap(from.name) : "Your location")}</span>${icon("map-pinned", 16)}</button>
+          ${from ? `<button type="button" class="icon-btn" data-act="mine" aria-label="Start from your location" title="Start from your location">${icon("locate-fixed")}</button>` : ""}
+          <button type="button" class="icon-btn" data-act="remove" aria-label="Close directions" title="Close directions">${icon("x")}</button>
+        </div>
+        <span class="link" aria-hidden="true"></span>
+        ${icon("map-pin", 18, "to")}
+        <p class="field"><span class="sr">Destination: </span><span class="grow">${esc(to.name)}</span></p>
+      </div>
+      <div class="modes" role="group" aria-label="Travel mode">${MODES.map((m) => `<button type="button" data-act="mode-${m.id}" aria-pressed="${by === m.id}">${icon(m.icon)}${m.label}</button>`).join("")}</div>
+      ${status() || (!pending && way ? summary() : "")}`;
+  }
+
+  function render() {
+    if (nav) return drawNav();
+    const card = $("card");
+    const focused = card.contains(document.activeElement) && document.activeElement.dataset.act;
+    const trip = plan();
+    card.innerHTML = picking
+      ? `<div class="place"><h2>Choose a starting point</h2><p class="sub">Press the map where you'll start.</p></div><div class="actions"><button type="button" class="btn" data-act="cancel">Cancel</button></div>`
+      : trip
+        ? directionsCard(trip)
+        : way
+          ? placeCard()
+          : status();
+    card.hidden = !card.innerHTML;
+    if (focused) card.querySelector(`[data-act="${focused}"]`)?.focus();
+    $("clear").hidden = !way && !pending && !$("q").value;
+    layout();
+  }
+
+  /** The way to `to`, from you or from a pinned start. The answer arrives as the trip; only a failure is said here. */
+  async function route(to, from, by) {
+    const mine = ++asked;
+    mode = by;
+    pending = { to, from, mode: by };
+    working = "Finding the best route…";
+    problem = "";
+    picking = false;
+    render();
+    const why = await arcanus.call("map.route", to, by, from).catch((err) => err.message);
+    if (mine !== asked || !why) return;
+    working = "";
+    problem = why;
+    render();
+  }
+
+  /** Forget what was asked: a pin pressed, or everything cleared. */
+  function reset() {
+    asked++;
+    pending = null;
+    working = problem = "";
+    picking = searched = false;
+  }
+  function clear() {
+    reset();
+    $("q").value = "";
+    arcanus.call("map.clear").catch(() => {});
+    render();
+  }
+
+  $("card").addEventListener("click", (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!act) return;
+    const trip = plan();
+    if (act === "directions") route(way.to, null, mode);
+    else if (act === "remove") clear();
+    else if (act === "start") startNav();
+    else if (act === "pick" || act === "cancel") {
+      picking = act === "pick";
+      render();
+    } else if (act === "mine") route(trip.to, null, trip.mode);
+    else if (act.startsWith("mode-")) route(trip.to, trip.from, act.slice(5));
+  });
+
+  async function search() {
+    const q = $("q").value.trim();
+    if (!q) return $("q").focus();
+    reset();
+    const mine = asked;
+    working = "Searching…";
+    searched = true;
+    render();
+    const found = await arcanus.call("map.search", q).catch(() => undefined);
+    if (mine !== asked) return;
+    working = "";
+    if (!found) {
+      searched = false;
+      problem = found === null ? `No place called “${q}”. Check the spelling, or add the city or country.` : "The search didn't answer. Check your connection and try again.";
+    }
+    render();
+  }
+  $("go").addEventListener("click", search);
+  $("q").addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && search());
+  $("q").addEventListener("input", () => ($("clear").hidden = !way && !pending && !$("q").value));
+  $("clear").addEventListener("click", () => {
+    clear();
+    $("q").focus();
+  });
+
+  // —— The map ——————————————————————————————————————————————————————————————————————————————————————————
+
+  /** The room round what you're looking at: the chat, the card or the sheet, and in turn-by-turn its two bars. */
+  function inset() {
+    const compact = document.body.classList.contains("compact");
+    const card = !nav && !$("card").hidden;
+    return {
+      top: 32 + (nav ? $("guide").offsetHeight : compact ? 56 : 0),
+      bottom: 32 + cover.bottom + (nav ? $("trip").offsetHeight : compact && card ? $("card").offsetHeight : 0),
+      left: 32 + cover.left + (!compact && card ? $("dock").offsetWidth : 0),
+      right: 56 + cover.right,
+    };
+  }
+  /** Where the middle of that room is, from the middle of the map: a camera move aims there. */
+  function offset() {
+    const p = inset();
+    return [(p.left - p.right) / 2, (p.top - p.bottom) / 2];
+  }
+
+  function fit() {
+    const line = (way?.legs || []).flatMap((leg) => leg.line);
+    if (!ready || line.length < 2) return;
+    const bounds = line.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(line[0], line[0]));
+    const p = inset();
+    const box = map.getContainer();
+    // Padding that leaves no room would make MapLibre refuse to move.
+    const x = Math.min(1, (box.clientWidth * 0.75) / (p.left + p.right));
+    const y = Math.min(1, (box.clientHeight * 0.75) / (p.top + p.bottom));
+    map.fitBounds(bounds, { padding: { left: p.left * x, right: p.right * x, top: p.top * y, bottom: p.bottom * y }, duration: 800, maxZoom: 15, pitch: 0, bearing: 0 });
+  }
+
+  function marker(cls, at, anchor) {
+    const el = document.createElement("div");
+    el.className = cls;
+    if (cls === "pin") el.innerHTML = PIN;
+    el.addEventListener("click", (e) => e.stopPropagation()); // a press on a marker drops no pin under it
+    return new maplibregl.Marker({ element: el, anchor }).setLngLat([at.lon, at.lat]).addTo(map);
+  }
+
+  /** The pin or the way on the map. `move`: it is new, so the camera goes to it. */
+  function draw(move) {
+    if (!ready) return;
+    const legs = (way?.legs || []).filter((leg) => leg.line && leg.line.length > 1);
     map.getSource("trip").setData({
       type: "FeatureCollection",
       features: legs.map((leg) => ({ type: "Feature", properties: leg.color ? { mode: leg.mode, color: leg.color } : { mode: leg.mode }, geometry: { type: "LineString", coordinates: leg.line } })),
     });
-    for (const marker of [dest, origin]) marker?.remove();
-    dest = origin = null;
-    const shown = !!current && !!current.to && (line.length > 0 || kind === "place");
-    $("way").hidden = !shown;
-    $("place").hidden = $("state").hidden = shown;
-    showSteps(shown && kind === "road" ? current.steps : null, current && current.mode);
-    if (!shown) return;
-    $("way").textContent = current.label || "";
-    dest = pin("dest", current.to);
-    if (current.from && current.from.name !== "you") origin = pin("origin", current.from);
+    for (const m of markers) m.remove();
+    markers = [];
+    if (!way) return;
+    markers.push(marker("pin", way.to, "bottom"));
+    if (way.from && way.from.name !== "you") markers.push(marker("origin", way.from));
+    if (!move || nav) return;
     follow = false;
-    if (kind === "place") return map.flyTo({ center: [current.to.lon, current.to.lat], zoom: 9, duration: 1200 });
-    const bounds = line.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(line[0], line[0]));
-    map.fitBounds(bounds, { padding: { top: $("steps").hidden ? 36 : 60, bottom: 56, left: 28, right: 48 }, duration: 800, maxZoom: 15 });
+    if (way.kind !== "place") return fit();
+    // A dropped pin is where you pressed: already in view.
+    if (!way.dropped) map.flyTo({ center: [way.to.lon, way.to.lat], zoom: searched ? 15 : 9, offset: offset(), duration: 1200 });
+    searched = false;
   }
 
-  function draw() {
-    const { fix, status, error, prompting, place } = g;
-    const live = status === "live" && !!fix; // the watch is running: a device that stays put gets no new readings
-    const note =
-      status === "denied"
+  /** Tilted, the buildings stand up. Their tiles are asked for only once you tilt. */
+  function tilted() {
+    const on = map.getPitch() > 5;
+    $("tilt").textContent = on ? "2D" : "3D";
+    $("tilt").setAttribute("aria-pressed", String(on));
+    if (!ready) return;
+    if (on && !map.getSource("buildings")) {
+      map.addSource("buildings", { type: "vector", url: "arcanus://tiles.openfreemap.org/planet" });
+      map.addLayer(
+        {
+          id: "buildings",
+          type: "fill-extrusion",
+          source: "buildings",
+          "source-layer": "building",
+          minzoom: 13,
+          paint: {
+            "fill-extrusion-color": view === "map" ? "#5a6f84" : "#d9dde0",
+            "fill-extrusion-opacity": 0.85,
+            "fill-extrusion-height": ["coalesce", ["get", "render_height"], 5], // a building with no height stands 5 m
+            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+          },
+        },
+        "way-casing",
+      );
+    }
+    if (map.getLayer("buildings")) map.setLayoutProperty("buildings", "visibility", on ? "visible" : "none");
+  }
+
+  $("tilt").addEventListener("click", () => {
+    if (map.getPitch() > 5) return map.easeTo({ pitch: 0, bearing: 0 });
+    // Buildings only stand close up: from far out, go to the pin, else to you.
+    const at = map.getZoom() < 13 ? (way?.to ?? g.fix) : null;
+    map.easeTo({ pitch: 60, zoom: Math.max(map.getZoom(), 16), ...(at ? { center: [at.lon, at.lat], offset: offset() } : {}) });
+  });
+
+  /** The line at the foot: offline, what is wrong with the position, or where you are. */
+  function drawState() {
+    const { fix, status: gps, error, prompting, place } = g;
+    const note = !navigator.onLine
+      ? "Offline · places you viewed before still show"
+      : gps === "denied"
         ? "Location blocked · allow it in the browser's site settings"
         : prompting
           ? "Allow location access in your browser's prompt"
-          : status === "asking" && !fix
+          : gps === "asking" && !fix
             ? "Finding a position…"
-            : !fix && status === "unavailable"
+            : !fix && gps === "unavailable"
               ? `No position${error ? ` · ${error}` : ""}`
-              : "";
-    const routed = !$("way").hidden;
-    $("state").hidden = routed || !note;
+              : fix && place
+                ? cap(place)
+                : "";
+    $("state").hidden = !note || !!nav;
     $("state").textContent = note;
-    $("place").hidden = routed || !fix || !place;
-    if (fix && place) $("place").textContent = place;
-    $("offline").hidden = navigator.onLine;
     const label = fix ? "Center on me and find my position again" : "Use my location";
     $("locate").setAttribute("aria-label", label);
     $("locate").title = label;
-    $("locate").setAttribute("aria-pressed", String(follow && live));
+    $("locate").setAttribute("aria-pressed", String(follow && gps === "live" && !!fix));
     $("locate").setAttribute("aria-busy", String(locating));
-    $("layers-menu").innerHTML = VIEWS.map(
-      (v) => `<button type="button" class="menu-item" role="menuitemradio" aria-checked="${view === v.id}" data-view="${v.id}">${icon(v.icon, 14)}<span>${v.label}</span>${icon("check", 14, "check")}</button>`,
-    ).join("");
+  }
+
+  // On a narrow map the credits start folded behind their button, or they cover the card.
+  const foldCredits = () => document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+
+  /** Keep the controls clear of the floating chat; on a narrow map the card is a sheet at the foot. */
+  function layout() {
+    const root = document.documentElement.style;
+    for (const side of ["left", "right", "bottom"]) root.setProperty(`--cover-${side}`, `${cover[side]}px`);
+    const compact = innerWidth - cover.left - cover.right < 640;
+    const was = document.body.classList.contains("compact");
+    document.body.classList.toggle("compact", compact);
+    document.body.classList.toggle("under-chat", cover.bottom > 0);
+    if (compact && !was) foldCredits();
+    const foot = cover.bottom + (nav ? $("trip").offsetHeight + 8 : compact && !$("card").hidden ? $("card").offsetHeight + 8 : 0);
+    root.setProperty("--foot", `${foot}px`);
   }
 
   /** The dot follows the position; the view follows the dot until you pan away. */
@@ -445,52 +1037,181 @@
     const at = !first && me.getLngLat();
     if (at && at.lng === fix.lon && at.lat === fix.lat && !centre) return; // the position held still: only its time changed
     me.setLngLat([fix.lon, fix.lat]).addTo(map);
-    if (first) map.jumpTo({ center: [fix.lon, fix.lat], zoom: 14 });
-    else if (centre) map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), duration: 800 });
-    else if (follow) map.easeTo({ center: [fix.lon, fix.lat], duration: 600 });
+    if (nav) return; // turn-by-turn has its own camera
+    if (first && !way) map.jumpTo({ center: [fix.lon, fix.lat], zoom: 14 });
+    else if (centre) map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), offset: offset(), duration: 800 });
+    else if (follow && !first) map.easeTo({ center: [fix.lon, fix.lat], offset: offset(), duration: 600 });
   }
+
+  // —— Turn-by-turn ——————————————————————————————————————————————————————————————————————————————————————
+  // With a live position from where the way starts, it follows you, and finds a new way if you leave this one. With none
+  // (a pinned start, location off, a timetable's ride) you step through the turns yourself.
+
+  function startNav() {
+    if (!way?.steps?.length) return;
+    const live = g.status === "live" && !!g.fix && way.from?.name === "you" && way.steps.every((s) => s.at);
+    nav = { step: 0, following: true, live, toNext: 0, left: way.km * 1000 };
+    document.body.classList.add("navigating");
+    navigator.wakeLock?.request("screen").then(
+      (lock) => (nav ? (wake = lock) : lock.release()),
+      () => {},
+    );
+    tick();
+    drawState();
+  }
+
+  function tick() {
+    const trip = nav;
+    if (trip.live) {
+      drawNav();
+      arcanus.call("map.progress", Math.max(0, trip.step - 1)).then((at) => {
+        if (nav !== trip || !at) return;
+        Object.assign(trip, { step: at.next, toNext: at.toNext, left: at.left });
+        if (at.gap > Math.max(50, g.fix.accuracy)) arcanus.call("map.reroute").catch(() => {});
+        drawNav();
+        camera();
+      });
+    } else {
+      trip.toNext = trip.step ? way.steps[trip.step - 1].km * 1000 : 0;
+      trip.left = way.steps.slice(trip.step).reduce((sum, s) => sum + s.km * 1000, trip.toNext);
+      drawNav();
+      camera();
+    }
+  }
+
+  function drawNav() {
+    const at = way.steps[nav.step] ?? way.steps[0];
+    const last = way.steps.length - 1;
+    const arrived = nav.live && nav.step === last && nav.toNext < 25;
+    const minutes = way.minutes * Math.min(1, nav.left / (way.km * 1000 || 1));
+    const arrive = new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const focused = document.activeElement?.dataset?.act;
+    const step = (act, label, name, off) => `<button type="button" class="icon-btn" data-act="${act}" aria-label="${label}" title="${label}" ${off ? "disabled" : ""}>${icon(name, 22)}</button>`;
+    $("guide").innerHTML = `${icon(TURNS[at.turn] || "arrow-up", 36)}
+      <p class="grow">${nav.toNext > 0 && !arrived ? `<strong>${metres(nav.toNext)}</strong>` : ""}${esc(arrived ? `You've arrived at ${way.to.name}` : at.text)}</p>
+      ${nav.live ? "" : step("prev", "Previous step", "chevron-left", nav.step === 0) + step("next", "Next step", "chevron-right", nav.step === last)}`;
+    $("trip").innerHTML = `${nav.following ? "" : `<button type="button" class="btn recenter" data-act="recenter">${icon("locate-fixed", 16)}Re-center</button>`}
+      <div class="bar"><p class="grow"><strong>${arrived ? "Arrived" : span(minutes)}</strong>${km(nav.left / 1000)} · arrive ${arrive}</p>
+      <button type="button" class="btn exit" data-act="exit">Exit</button></div>`;
+    $("guide").hidden = $("trip").hidden = false;
+    if (focused) document.querySelector(`#guide [data-act="${focused}"], #trip [data-act="${focused}"]`)?.focus();
+    layout();
+  }
+
+  function camera() {
+    if (!ready || !nav?.following) return;
+    const at = way.steps[nav.step];
+    const here = nav.live && g.fix ? [g.fix.lon, g.fix.lat] : at?.at;
+    if (!here) return; // a timetable's step has no point
+    const ahead = nav.live ? at?.at : way.steps[nav.step + 1]?.at;
+    const heading = nav.live && g.fix.speed > 1 && Number.isFinite(g.fix.heading) ? g.fix.heading : ahead ? bearing(here, ahead) : map.getBearing();
+    const [x, y] = offset();
+    map.easeTo({ center: here, bearing: heading, zoom: 17, pitch: 55, offset: [x, y + map.getContainer().clientHeight * 0.12], duration: 800 });
+  }
+
+  function exitNav() {
+    nav = null;
+    wake?.release();
+    wake = null;
+    document.body.classList.remove("navigating");
+    $("guide").hidden = $("trip").hidden = true;
+    render();
+    drawState();
+    fit();
+  }
+
+  function navPress(e) {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "exit") return exitNav();
+    if (act === "recenter" || act === "prev" || act === "next") {
+      nav.step += act === "next" ? 1 : act === "prev" ? -1 : 0;
+      nav.following = true;
+      tick();
+    }
+  }
+  $("guide").addEventListener("click", navPress);
+  $("trip").addEventListener("click", navPress);
+  setInterval(() => nav && drawNav(), 30_000); // the arrival time, standing still
+
+  // —— Controls ——————————————————————————————————————————————————————————————————————————————————————————
 
   // Centre on you and take the position again, every press: the GPS is sometimes off, and a fresh reading corrects it.
   $("locate").addEventListener("click", async () => {
     follow = true;
     place(g.fix, true);
     locating = true;
-    draw();
+    drawState();
     const fresh = await arcanus.call("location.recalibrate").catch(() => null);
     locating = false;
-    draw();
+    drawState();
     if (fresh && follow) place(fresh, true);
   });
 
+  function drawLayers() {
+    $("layers-menu").innerHTML = VIEWS.map(
+      (v) => `<button type="button" class="menu-item" role="menuitemradio" aria-checked="${view === v.id}" data-view="${v.id}">${icon(v.icon, 16)}<span>${v.label}</span>${icon("check", 16, "check")}</button>`,
+    ).join("");
+  }
   $("layers-menu").addEventListener("toggle", (e) => {
     $("layers").setAttribute("aria-expanded", String(e.newState === "open"));
     if (e.newState !== "open") return;
     const at = $("layers").getBoundingClientRect();
     const menu = e.currentTarget;
-    menu.style.left = `${Math.max(4, at.right - menu.offsetWidth)}px`;
+    menu.style.left = `${Math.max(4, at.left)}px`;
     menu.style.top = `${Math.max(4, at.top - 4 - menu.offsetHeight)}px`;
   });
   $("layers-menu").addEventListener("click", (e) => {
     const item = e.target.closest("[data-view]");
-    if (!item || !map) return;
+    if (!item || !ready) return;
     view = item.dataset.view;
     const shows = VIEWS.find((v) => v.id === view).shows;
     for (const layer of RASTERS) map.setLayoutProperty(layer, "visibility", shows.includes(layer) ? "visible" : "none");
+    if (map.getLayer("buildings")) map.setPaintProperty("buildings", "fill-extrusion-color", view === "map" ? "#5a6f84" : "#d9dde0");
     $("layers-menu").hidePopover();
-    draw();
+    drawLayers();
   });
 
-  addEventListener("online", draw);
-  addEventListener("offline", draw);
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (nav) return exitNav();
+    if (picking) {
+      picking = false;
+      return render();
+    }
+    if (way || pending || problem) clear();
+  });
+  addEventListener("online", drawState);
+  addEventListener("offline", drawState);
+  addEventListener("resize", layout);
 
+  // —— From Arcanus ——————————————————————————————————————————————————————————————————————————————————————
+
+  arcanus.on("cover", (c) => {
+    cover = c;
+    layout();
+  });
   arcanus.on("gps", (state) => {
     g = state;
-    draw();
+    drawState();
     place(g.fix, false);
+    if (nav?.live) tick();
+    else if (!nav && way?.kind === "place") render(); // the distance to it
   });
   arcanus.on("trip", (state) => {
     way = state.current;
-    showWay(way);
+    pending = null;
+    working = problem = "";
+    if (nav) {
+      // A new way, after leaving the old one, starts from its beginning; a way cleared or replaced by a pin ends it.
+      if (way?.kind !== "road" || !way.steps?.length) exitNav();
+      else {
+        nav.step = 0;
+        tick();
+      }
+      return draw(false);
+    }
+    render();
+    draw(true);
   });
 
   // MapLibre is handed in as text: it can't be fetched from in here.
@@ -508,27 +1229,71 @@
       reader.readAsDataURL(new Blob([worker], { type: "text/javascript" }));
     });
     maplibregl.setWorkerUrl(dataUrl);
-    maplibregl.addProtocol("arcanus", async (params) => ({ data: await arcanus.call("fetch", params.url.replace(/^arcanus:/, "https:")) }));
-
-    map = new maplibregl.Map({ container: $("map"), style: STYLE, center: [0, 15], zoom: 1.4, attributionControl: { compact: true } });
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-    map.on("dragstart", () => {
-      follow = false; // panning yourself stops following; the locate button starts it again
-      draw();
+    maplibregl.addProtocol("arcanus", async (params) => {
+      const data = await arcanus.call("fetch", params.url.replace(/^arcanus:/, "https:"));
+      if (params.type !== "json") return { data };
+      // A tile set's description names its tiles by https, which a sealed page can't fetch: by arcanus too.
+      const json = JSON.parse(new TextDecoder().decode(data));
+      json.tiles = json.tiles?.map((url) => url.replace(/^https:/, "arcanus:"));
+      return { data: json };
     });
+
+    map = new maplibregl.Map({ container: $("map"), style: STYLE, center: [0, 15], zoom: 1.4, maxPitch: 70, attributionControl: { compact: true } });
+    // In a bottom corner each control added stands above the one before it.
+    const control = (el) => ({ onAdd: () => ((el.hidden = false), el), onRemove() {} });
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
+    map.addControl(control($("tools")), "bottom-right");
+    map.addControl(control($("layers")), "bottom-left");
+    map.addControl(control($("state")), "bottom-left");
+    drawState();
+
+    // Panning or turning the map yourself stops it following; Re-center or the locate button starts it again.
+    const unfollow = (e) => {
+      if (!e.originalEvent) return;
+      follow = false;
+      if (nav?.following) {
+        nav.following = false;
+        drawNav();
+      }
+      drawState();
+    };
+    map.on("dragstart", unfollow);
+    map.on("rotatestart", unfollow);
+    map.on("pitch", tilted);
+
+    // A press drops a pin, or sets the start being chosen. A moment is left for a second press: that one zooms.
+    let press = 0;
+    map.on("click", (e) => {
+      clearTimeout(press);
+      if (e.originalEvent.detail > 1 || nav) return;
+      press = setTimeout(() => {
+        const { lat, lng } = e.lngLat.wrap();
+        const trip = plan();
+        if (picking && trip) return route(trip.to, { name: "your pinned start", lat, lon: lng }, trip.mode);
+        reset();
+        arcanus.call("map.pin", lat, lng).catch(() => {});
+      }, 250);
+    });
+    map.on("dblclick", () => clearTimeout(press));
+
     const dot = document.createElement("div");
     dot.className = "me";
     me = new maplibregl.Marker({ element: dot });
     $("loading").remove();
     const world = arcanus.call("fetch", "/geo/countries.json").then((bytes) => JSON.parse(new TextDecoder().decode(bytes)));
     map.once("load", () => {
+      ready = true;
+      if (document.body.classList.contains("compact")) foldCredits();
       world.then((data) => map.getSource("world").setData(data)).catch(() => {});
-      showWay(way);
+      render();
+      draw(true);
+      tilted();
     });
     place(g.fix, false);
   }
 
-  draw();
+  drawLayers();
+  drawState();
   open().catch((err) => ($("loading").textContent = `The map couldn't open: ${err.message}`));
   // The map asks for the location as it opens: the browser's permission prompt first, then the live dot.
   arcanus.call("location.ask").catch(() => {});

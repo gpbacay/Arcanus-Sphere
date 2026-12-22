@@ -142,7 +142,7 @@ export async function keepWeights(
   env: { useCustomCache: boolean; customCache: unknown },
   repo: string,
   variants: string[][],
-  onBytes: (file: string, loaded: number, total: number) => void,
+  onBytes: (loaded: number, total: number) => void,
 ): Promise<string[] | null> {
   if (typeof caches === "undefined" || !navigator.locks) return null;
   env.useCustomCache = true;
@@ -155,11 +155,21 @@ export async function keepWeights(
     if ((await Promise.all(files.map(here))).every(Boolean)) return files;
   }
   for (const files of variants) {
-    let all = true;
-    for (const file of files) {
-      all &&= (await here(file)) || (await keep([local(file), remote(file, REVISIONS[repo] ?? "main")], (loaded, total) => onBytes(file, loaded, total)));
-    }
-    if (all) return files;
+    const missing: string[] = [];
+    for (const file of files) if (!(await here(file))) missing.push(file);
+    // Together, and nothing is said until each has told its size: the percentage is of the whole download.
+    const sizes = new Map<string, [number, number]>();
+    const got = await Promise.all(
+      missing.map((file) =>
+        keep([local(file), remote(file, REVISIONS[repo] ?? "main")], (loaded, total) => {
+          sizes.set(file, [loaded, total]);
+          if (sizes.size < missing.length) return;
+          const all = [...sizes.values()];
+          onBytes(all.reduce((sum, [l]) => sum + l, 0), all.reduce((sum, [, t]) => sum + t, 0));
+        }),
+      ),
+    );
+    if (got.every(Boolean)) return files;
   }
   throw new Error(`Neither this server nor Hugging Face has ${repo}`);
 }

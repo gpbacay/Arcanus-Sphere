@@ -98,6 +98,12 @@ assert.deepEqual(await keepWeights(env, "a/b", variants, () => {}), ["weights"])
 assert.deepEqual(asked, []);
 assert.equal(env.useCustomCache, true);
 
+// Two files of one model: the total is both of them from the first word, so a percentage never runs back.
+reset();
+const totals: number[] = [];
+await keepWeights(env, "a/b", [["graph", "data"]], (_, total) => totals.push(total));
+assert.deepEqual([...new Set(totals)], [200]);
+
 // What Transformers.js kept itself under Hugging Face's address is used as it is.
 reset();
 entries.set("https://huggingface.co/a/b/resolve/main/weights", new Response(BYTES));

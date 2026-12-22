@@ -117,6 +117,10 @@ if (typeof window !== "undefined") {
   });
 }
 
+/** How much of the Artifacts' page the chat floating over it covers, in px from each edge (the AR Engine, the map),
+ *  so the page keeps its own controls clear of it. */
+export const cover = new Store({ left: 0, right: 0, bottom: 0 });
+
 export const pin = (pinned: Pinned | null) => pane.set({ pinned });
 /** Send a line to the chat as if typed there; false when it wasn't taken. The chat module fills it in (conversation.ts),
  *  so the Operating System can run a skill without importing the chat. */

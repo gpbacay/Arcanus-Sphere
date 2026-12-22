@@ -65,8 +65,8 @@ function load() {
     files.clear();
     downloading = true;
     const split = ["onnx-ext/model_q4f16.onnx", "onnx-ext/model_q4f16.onnx_data"];
-    const weights = await keepWeights(env, name, gpu ? [split, ["onnx/model_q4f16.onnx"]] : [["onnx/model_q4.onnx"]], (file, loaded, total) =>
-      progress_callback({ status: "progress", file, loaded, total }),
+    const weights = await keepWeights(env, name, gpu ? [split, ["onnx/model_q4f16.onnx"]] : [["onnx/model_q4.onnx"]], (loaded, total) =>
+      progress_callback({ status: "progress", file: "weights", loaded, total }),
     );
     files.clear();
     downloading = false;

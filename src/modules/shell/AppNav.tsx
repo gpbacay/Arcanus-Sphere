@@ -4,9 +4,10 @@ import { FolderOpen, Info, MessageSquare, Settings, Shapes, User, X } from "luci
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } from "@/modules/account";
 import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
-import { useStore } from "@/shared/store";
+import { useStore, type LoadState, type Store } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
-import { chosenModel, CLAUDE_MODELS, cloudSettings, hasGpu, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
+import { listen } from "@/modules/listen";
+import { chosenModel, CLAUDE_MODELS, cloudSettings, hasGpu, llm, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { mind } from "@/modules/mind";
 import { voice } from "@/modules/voice";
@@ -251,8 +252,51 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <option value="large">{MODELS.large.label} · better answers, slow · 390 MB</option>
         </select>
       </label>
+      <ModelDownloads />
       <CloudModel />
     </AppDialog>
+  );
+}
+
+/** A model on its way to this device, as it arrives. Nothing when it isn't downloading. */
+function Download<T extends LoadState>({ store, name }: { store: Store<T>; name: string }) {
+  const { status, downloading, loaded, total } = useStore(store);
+  if (status !== "loading" || !downloading || !total) return null;
+  return (
+    <label className="model-download">
+      <span className="setting-note">
+        Downloading {name} · {Math.floor((loaded / total) * 100)}% ({Math.round(loaded / 1e6)} of {Math.round(total / 1e6)} MB)
+      </span>
+      <progress max={total} value={loaded} />
+    </label>
+  );
+}
+
+/** What is downloading now, and, once it isn't, why SmolLM2 is still standing in for Qwen3. */
+function ModelDownloads() {
+  const writing = useStore(llm.state, () => MODELS[llm.size()].label);
+  useStore(llm.state, () => llm.standIn());
+  const standIn = useStore(llm.next, () => llm.standIn());
+  const arriving = useStore(llm.next, (s) => s.status === "loading" && !!s.downloading);
+  const failed = useStore(llm.next, (s) => s.status === "error");
+  return (
+    <>
+      <Download store={llm.state} name={writing} />
+      <Download store={llm.next} name={MODELS.qwen.label} />
+      <Download store={listen.state} name="speech to text" />
+      {standIn && !arriving ? (
+        <div className="model-download">
+          <span className="setting-note" role="status">
+            {standIn}.
+          </span>
+          {failed ? (
+            <button type="button" className="btn" onClick={() => setModelSize("qwen")}>
+              Try again
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 

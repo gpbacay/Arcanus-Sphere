@@ -2730,6 +2730,26 @@ select.field option {
   margin: 0;
   font: var(--body-small);
 }
+/* A model on its way to this device. Drawn here: the border reset turns the native bar into the browser's green one. */
+.model-download progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-highest);
+}
+.model-download progress::-webkit-progress-bar {
+  background: var(--surface-container-highest);
+}
+.model-download progress::-webkit-progress-value {
+  background: var(--primary);
+}
+.model-download progress::-moz-progress-bar {
+  background: var(--primary);
+}
 
 /* A switch: a 52 x 32 track, --surface-container-highest with a 2px --outline ring when off, --primary when on. The
    thumb is 16px and --outline when off, 24px and --on-primary when on. */
@@ -3870,16 +3890,17 @@ button.md-wiki:hover {
   max-width: 760px;
 }
 
-/* The AR Engine in the center: the chat floats over it, as it did before the workbench. Its header, messages and composer
-   take clicks; the engine can be dragged between them. Any other artifact, or the editor, has the chat as a column. */
+/* The AR Engine or the map in the center: the chat floats over it, as it did before the workbench. Its header, messages
+   and composer take clicks; the page can be dragged between them. Any other artifact, or the editor, has the chat as a
+   column. */
 @media (min-width: 768px) {
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]):not(:has(> .side-pane[data-at="left"])) {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]):not(:has(> .side-pane[data-at="left"])) {
     --left-w: 0px;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]):not(:has(> .side-pane[data-at="right"])) {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]):not(:has(> .side-pane[data-at="right"])) {
     --right-w: 0px;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
     --chat-w: min(620px, 100%);
     --msg-shadow: 0 1px 3px rgb(0 0 0 / 0.7); /* the messages have no backing now: this keeps the words readable over the scene */
     --msg-trace-w: 100%;
@@ -3893,28 +3914,45 @@ button.md-wiki:hover {
     background: none;
     pointer-events: none;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > * {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > * {
     pointer-events: auto;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .thread {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .thread {
     pointer-events: none; /* its messages scroll it */
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) .thread > * {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) .thread > * {
     pointer-events: auto;
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.thread, .composer) {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.thread, .composer) {
     width: 100%;
     max-width: var(--chat-w);
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.panel-head, .undo) {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.panel-head, .undo) {
     width: calc(100% - 16px);
     max-width: calc(var(--chat-w) - 16px);
   }
-  .app-shell:has(> .artifacts-pane[data-at="center"][data-orb]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .panel-head {
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-float]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > .panel-head {
     min-height: 48px; /* as tall as the composer under it */
     border: 1px solid var(--outline-variant);
     border-radius: var(--shape-lg);
     background: var(--surface-container);
+  }
+  /* The map is bright and busy, and you pan it: there the chat keeps to its own side, narrower, its words on cards. */
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-map]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) {
+    --chat-w: min(380px, 45%);
+    --msg-shadow: none;
+    --msg-backing: color-mix(in srgb, var(--surface-container-low) 90%, transparent);
+    --msg-user-bg: var(--surface-container-high);
+    --msg-pad: 10px 14px;
+    --msg-trace-pad: 4px 12px;
+    --msg-actions-pad: 0 8px;
+    align-items: flex-start;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-map]) > .panel[data-at="right"]:not([data-wide]) {
+    align-items: flex-end;
+  }
+  .app-shell:has(> .artifacts-pane[data-at="center"][data-map]) > .panel:is([data-at="left"], [data-at="right"]):not([data-wide]) > :is(.panel-head, .undo) {
+    margin-inline: 8px;
   }
 }
 
@@ -4271,14 +4309,14 @@ button.md-wiki:hover {
   /* The chat in front with the orb open behind it: the orb fills the screen and the chat floats over it, as on a wide
      screen, so you see all of Arcanus while you talk to it. The chat's header, messages and composer take touches; the
      orb takes them between. Its tab strip goes: the Artifacts button brings the whole pane back to the front. */
-  .app-shell:has(> .panel[data-front]) > .artifacts-pane[data-at][data-orb] {
+  .app-shell:has(> .panel[data-front]) > .artifacts-pane[data-at][data-float] {
     grid-row: 2;
     visibility: visible;
   }
-  .app-shell:has(> .panel[data-front]) > .artifacts-pane[data-at][data-orb] > .art-head {
+  .app-shell:has(> .panel[data-front]) > .artifacts-pane[data-at][data-float] > .art-head {
     display: none;
   }
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] {
     /* The orb fills a phone screen, bright: words with no backing can't be read over it, so here they sit on a card that
        is mostly opaque. The desktop chat (the orb is dim behind it) has none. */
     --msg-backing: color-mix(in srgb, var(--surface-container-low) 80%, transparent);
@@ -4292,23 +4330,23 @@ button.md-wiki:hover {
     background: none;
     pointer-events: none;
   }
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > *,
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] .thread > * {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > *,
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] .thread > * {
     pointer-events: auto;
   }
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .thread {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .thread {
     pointer-events: none; /* its messages scroll it */
   }
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > :is(.panel-head, .undo) {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > :is(.panel-head, .undo) {
     margin: 8px 8px 0;
     border: 1px solid var(--outline-variant);
     background: var(--surface-container);
   }
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .panel-head {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .panel-head {
     border-radius: var(--shape-lg);
   }
   /* The sphere's toolbar is a row across the top of the screen (sphere.html, 40px high at 8px): the header starts under it. */
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-orb]) > .panel[data-front] > .panel-head {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .panel-head {
     margin-top: 56px;
   }
   /* The conversations menu spans the header, so it never runs off the screen's left edge. */

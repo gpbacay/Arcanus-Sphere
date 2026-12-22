@@ -53,7 +53,7 @@ export function ago(ms: number) {
 }
 
 /** Latitude and longitude, written so they read and speak the same. */
-export const coordinates = (fix: Fix) => `latitude ${fix.lat.toFixed(4)}, longitude ${fix.lon.toFixed(4)}`;
+export const coordinates = (fix: { lat: number; lon: number }) => `latitude ${fix.lat.toFixed(4)}, longitude ${fix.lon.toFixed(4)}`;
 
 // ------------------------------------------------------------------ places in the world, and the way to them
 
@@ -269,8 +269,9 @@ export type RouteStep = {
   mode?: string;
   rotary_name?: string;
 };
-/** One instruction and the distance driven (or walked) after it, in km. */
-export type Direction = { text: string; km: number };
+/** One instruction and the distance driven (or walked) after it, in km. `at`: where it is given, [lon, lat], and
+ *  `turn`: which way it goes, for the map's arrows and its turn-by-turn. A timetable's steps have neither. */
+export type Direction = { text: string; km: number; at?: [number, number]; turn?: string };
 
 const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
 const nth = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
@@ -314,9 +315,10 @@ export function directions(steps: RouteStep[]): Direction[] {
     else if (type === "fork") text = onto(s, `Keep ${side(modifier) || "straight"} at the fork`);
     else if (type === "roundabout turn") text = onto(s, `At the roundabout, ${verb(modifier)}`);
     else text = road(s) ? `Continue on ${road(s)}` : "Continue";
+    const turn = type === "arrive" ? "arrive" : /^(?:roundabout|rotary)/.test(type) ? "roundabout" : (modifier ?? "straight");
     const last = out.at(-1);
     if (last && last.text === text) last.km += km;
-    else out.push({ text, km });
+    else out.push({ text, km, at: s.maneuver.location, turn });
   }
   return out;
 }
@@ -363,6 +365,31 @@ export function splitFerries(line: LngLat[], steps: RouteStep[], base: string): 
   }
   if (from < line.length - 1) legs.push({ mode: base, line: line.slice(from) });
   return legs;
+}
+
+/**
+ * Where `p` is along a way, for turn-by-turn: the step coming up, the metres to it, the metres left, and how far off
+ * the way `p` is. `marks`: where each step is given. `from`: the step last passed, so a way that doubles back on
+ * itself can't send the traveller back to its first half.
+ */
+export function wayProgress(line: LngLat[], marks: (LngLat | undefined)[], p: LngLat, from = 0) {
+  const metres = [0]; // along the line, to each of its points
+  for (let i = 1; i < line.length; i++) metres.push(metres[i - 1] + distanceKm(line[i - 1][1], line[i - 1][0], line[i][1], line[i][0]) * 1000);
+  let seek = 0; // each step's point of the line, in order
+  const points = marks.map((mark) => (seek = mark ? closestIndex(line, mark, seek) : seek));
+  const scale = Math.cos(rad(p[1]));
+  let along = metres[points[from] ?? 0];
+  let gap = Infinity;
+  for (let i = points[from] ?? 0; i < line.length - 1; i++) {
+    const [ax, ay] = [(line[i][0] - p[0]) * scale, line[i][1] - p[1]];
+    const [dx, dy] = [(line[i + 1][0] - line[i][0]) * scale, line[i + 1][1] - line[i][1]];
+    const t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    const off = Math.hypot(ax + t * dx, ay + t * dy) * 111_195;
+    if (off < gap) [gap, along] = [off, metres[i] + t * (metres[i + 1] - metres[i])];
+  }
+  const coming = points.findIndex((i) => metres[i] > along + 5);
+  const next = coming < 0 ? marks.length - 1 : coming;
+  return { next, toNext: Math.max(0, metres[points[next]] - along), left: Math.max(0, metres[metres.length - 1] - along), gap };
 }
 
 /** An encoded polyline (Google's format, which Transitous uses with 6 digits) as [lon, lat] points. Arithmetic, not

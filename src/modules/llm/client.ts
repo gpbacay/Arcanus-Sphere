@@ -26,6 +26,7 @@ export const MODELS = {
 };
 export type ModelSize = keyof typeof MODELS;
 const MODEL_KEY = "arcanus_model_v1";
+const CHOSE_ANOTHER = new Error("Another model was chosen");
 
 /** This browser has WebGPU, which Qwen3 needs. */
 export const hasGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
@@ -51,6 +52,8 @@ export const setModelSize = (size: ModelSize) => llm.use(size);
 class Llm {
   state = new Store<LoadState>(IDLE);
   private worker: Promise<Worker> | null = null;
+  /** Ends `worker` at once, loaded or not: a load let go would go on downloading, over the new one's progress. */
+  private drop = () => {};
   private pending = new Map<number, Pending>();
   private seq = 0;
   private stopped = 0;
@@ -64,8 +67,6 @@ class Llm {
   private upgrading = false;
   /** The model in `worker`. */
   private running: ModelSize | null = null;
-  /** Counts the choices made: a Qwen3 that finishes loading after another model was chosen is let go. */
-  private epoch = 0;
   /** Qwen3's own load, behind SmolLM2: its progress, or why it failed. */
   next = new Store<LoadState>(IDLE);
 
@@ -84,8 +85,13 @@ class Llm {
     return `${MODELS.qwen.label} is ${downloading ? "downloading, this once" : "still loading"}${percent}`;
   }
 
-  private spawn(size: ModelSize, state: Store<LoadState>) {
-    return startWorker(state, () => new Worker(new URL("./llm.worker.ts", import.meta.url), { type: "module", name: MODELS[size].id }), (data) => {
+  private spawn(size: ModelSize, state: Store<LoadState>, made?: (worker: Worker) => void) {
+    const make = () => {
+      const worker = new Worker(new URL("./llm.worker.ts", import.meta.url), { type: "module", name: MODELS[size].id });
+      made?.(worker);
+      return worker;
+    };
+    return startWorker(state, make, (data) => {
       const job = this.pending.get(data.id as number);
       if (!job) return;
       if (data.type === "token") job.onToken(data.text as string);
@@ -99,7 +105,14 @@ class Llm {
     // Its own worker, started with the sphere, not after it. The render loop never waits on this download.
     if (!this.worker) {
       const size = this.size();
-      const worker = (this.worker = this.spawn(size, this.state));
+      const worker = (this.worker = new Promise<Worker>((resolve, reject) => {
+        let made: Worker | undefined;
+        this.drop = () => {
+          made?.terminate();
+          reject(CHOSE_ANOTHER);
+        };
+        this.spawn(size, this.state, (w) => (made = w)).then(resolve, reject);
+      }));
       this.running = size;
       worker.catch(() => this.worker === worker && (this.worker = null));
       if (size !== modelSize()) worker.then(() => this.upgrade(), () => undefined);
@@ -111,27 +124,34 @@ class Llm {
   private upgrade() {
     if (this.upgrading) return;
     this.upgrading = true;
-    const epoch = this.epoch;
+    // Let go if another model is the choice by the time it has loaded.
+    const unwanted = (qwen: Worker) => {
+      if (modelSize() === "qwen") return false;
+      this.upgrading = false;
+      qwen.terminate();
+      return true;
+    };
     // Behind Moonshine and Smart Turn (afterGpu): the voice is ready first, and two GPU compiles at once kill the tab.
     afterGpu(() => this.spawn("qwen", this.next)).then(
       (qwen) => {
         // In the line of replies, so the one being written finishes on SmolLM2 and the next is Qwen3's.
         // ponytail: a Qwen3 chosen away from mid-download still finishes loading before it is let go.
-        if (epoch !== this.epoch) return qwen.terminate();
+        if (unwanted(qwen)) return;
         this.turn = this.turn.then(() => {
-          if (epoch !== this.epoch) return qwen.terminate();
-          const old = this.worker;
+          if (unwanted(qwen)) return;
+          this.upgrading = false;
+          this.drop(); // SmolLM2: its memory back
+          this.drop = () => qwen.terminate();
           this.worker = Promise.resolve(qwen);
           this.upgraded = true;
           this.running = "qwen";
           this.replies.clear(); // SmolLM2's words, not Qwen3's
-          void old?.then((w) => w.terminate(), () => undefined); // its memory back
           this.state.set({ status: "ready", device: "webgpu" });
         });
       },
       (err: unknown) => {
         console.warn("Qwen3 didn't load; SmolLM2 keeps writing.", err);
-        if (epoch === this.epoch) this.upgrading = false; // picking it again tries again
+        this.upgrading = false; // picking it again tries again
       },
     );
   }
@@ -145,17 +165,14 @@ class Llm {
     if (size === modelSize() && this.next.state.status !== "error") return;
     localStorage.setItem(MODEL_KEY, size);
     chosenModel.set({ size });
-    this.epoch++;
     this.upgraded = false;
-    this.upgrading = false;
-    this.next.set({ ...IDLE, error: undefined });
+    if (this.next.state.status === "error") this.next.set({ ...IDLE, error: undefined });
     if (!this.worker) return; // not started yet: start() loads the one chosen
     this.turn = this.turn.then(() => {
       this.replies.clear(); // another model's words
       if (this.running !== this.size()) {
-        const old = this.worker;
+        this.drop();
         this.worker = null;
-        void old?.then((w) => w.terminate(), () => undefined); // its memory back
         void this.start().catch(() => undefined);
       } else if (this.size() !== modelSize()) this.upgrade(); // SmolLM2-135M already writes: Qwen3 loads behind it
     });
@@ -193,7 +210,10 @@ class Llm {
       onToken(hit.text);
       return { ...hit, cached: true };
     }
-    await this.start();
+    // Another model picked while this one loads: the reply waits for that one, in the line below.
+    await this.start().catch((err: unknown) => {
+      if (err !== CHOSE_ANOTHER) throw err;
+    });
     let id = 0;
     const job = this.turn.then(async () => {
       // Read here, in the line, not before it: Qwen3 may have taken over from SmolLM2 meanwhile.

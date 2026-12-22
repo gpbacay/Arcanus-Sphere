@@ -9,14 +9,17 @@ import { Store } from "@/shared/store";
 import {
   airportFor,
   closestCalled,
+  coordinates,
   distanceKm,
   flightPlan,
   FLY_KM,
+  formatKm,
   greatCircle,
   nearest,
   placeLabel,
   placeLine,
   steady,
+  wayProgress,
   wayReply,
   whereLine,
   type Airport,
@@ -52,6 +55,14 @@ export type MapWay = {
   steps?: Direction[];
   label: string;
   reply: string;
+  /** The routed way's length and time, how it was asked for (`mode` is how it is travelled), and why the two differ. */
+  km?: number;
+  minutes?: number;
+  asked?: Mode;
+  note?: string;
+  leave?: string;
+  /** A pin dropped by a press on the map: it is already in view, so the map stays put. */
+  dropped?: boolean;
 };
 export const trip = new Store<{ current: MapWay | null }>({ current: null });
 /** One line for the reply's context while the world map is the artifact on screen. */
@@ -178,7 +189,7 @@ function loadPlaces() {
 }
 
 /** The named place closest to a fix, or null when the place list can't be read. */
-export const nearPlace = (fix: Fix): Promise<Near | null> => loadPlaces().then((all) => nearest(all, fix.lat, fix.lon), () => null);
+export const nearPlace = (fix: At): Promise<Near | null> => loadPlaces().then((all) => nearest(all, fix.lat, fix.lon), () => null);
 
 /** Arcanus's answer to "where am I" or ("self") "where are you". Null when there is no fix at all. */
 export async function whereabouts(self: boolean): Promise<string | null> {
@@ -257,18 +268,27 @@ async function resolvePlace(query: string, at: At | null, route: boolean, mode: 
   return localFound(query, at);
 }
 
-/** The drive from a to b by coordinates (to or from an airport), or null offline or when the router has none. */
-async function driveTo(a: At, b: At, name: string): Promise<Found | null> {
+/** The router's answer for the way between two points, found or not (`road`, `why`); null offline or when it fails. */
+async function wayAt(a: At, b: At, name: string, mode: Mode): Promise<Found | null> {
   if (!navigator.onLine) return null;
   try {
-    const params = new URLSearchParams({ to: `${b.lat},${b.lon}`, name, lat: String(a.lat), lon: String(a.lon), profile: "driving" });
+    const params = new URLSearchParams({ to: `${b.lat},${b.lon}`, name, lat: String(a.lat), lon: String(a.lon), profile: mode });
     const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
-    const found = res.ok ? ((await res.json()) as Found) : null;
-    return found?.road ? found : null;
+    return res.ok ? ((await res.json()) as Found) : null;
   } catch {
     return null;
   }
 }
+
+/** The drive from a to b by coordinates (to or from an airport), or null offline or when the router has none. */
+async function driveTo(a: At, b: At, name: string): Promise<Found | null> {
+  const found = await wayAt(a, b, name, "driving");
+  return found?.road ? found : null;
+}
+
+/** A point the map shows (a pin, a search result, a pinned start): it needs no place search. */
+export type Spot = { name: string; lat: number; lon: number };
+let latest = 0; // a newer way, pin or clear wins over one still being found
 
 /** The road between a point and an airport: the router's, else a straight line with no time. None within a km. */
 async function ground(a: At, b: At, name: string): Promise<Ground | null> {
@@ -298,26 +318,36 @@ const labelOf = (found: Found, at: At | null) => placeLabel(found, !at || distan
  * that was asked. Asked to fly, or where no road goes and it's far enough (an ocean between), the flight between the
  * airports either end would use. Where there is no way at all, the great circle, and the straight-line distance said
  * as one, with no time.
+ *
+ * `ends`: points the map already has, in place of names to search. `keep`: draw nothing unless there is a road (a
+ * reroute keeps the old way on screen).
  */
-export async function showWay(ask: TripAsk): Promise<string> {
-  // From you, your position is needed; from a named place, it only helps find that place.
-  const fix = ask.from ? gps.state.fix : await locate();
-  if (!ask.from && !fix) return noFixReason();
+export async function showWay(ask: TripAsk, ends: { from?: Spot; to?: Spot } = {}, keep = false): Promise<string> {
+  const mine = ++latest;
+  const set = (current: MapWay | null) => void (mine === latest && trip.set({ current }));
+  // From you, your position is needed; from a named place or a pinned start, it only helps find the other end.
+  const elsewhere = !!(ask.from || ends.from);
+  const fix = elsewhere ? gps.state.fix : await locate();
+  if (!elsewhere && !fix) return noFixReason();
   let from = { name: "you", lat: fix?.lat ?? 0, lon: fix?.lon ?? 0 };
   let start: At | null = fix;
-  if (ask.from) {
+  if (ends.from) start = from = ends.from;
+  else if (ask.from) {
     const origin = await resolvePlace(ask.from, fix, false, ask.mode);
     if (!origin) {
-      trip.set({ current: null });
+      set(null);
       return `I couldn't find a place called ${ask.from}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
     }
     from = { name: labelOf(origin, fix), lat: origin.lat, lon: origin.lon };
     start = from;
   }
   const flying = ask.mode === "flying";
-  const dest = await resolvePlace(ask.to, start, !flying, ask.mode, ask.via);
+  const spot = ends.to;
+  const dest: Found | null = spot
+    ? ((!flying && (await wayAt(from, spot, spot.name, ask.mode))) || { ...spot, detail: "", road: false, why: navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline" })
+    : await resolvePlace(ask.to, start, !flying, ask.mode, ask.via);
   if (!dest) {
-    trip.set({ current: null });
+    set(null);
     return `I couldn't find a place called ${ask.to}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
   }
   const to = labelOf(dest, start);
@@ -352,21 +382,67 @@ export async function showWay(ask: TripAsk): Promise<string> {
     leave: way?.leave,
     also: dest.also,
   });
+  if (keep && !way) return said.reply;
   const legs: Leg[] = way ? way.legs : [{ mode: "straight", line: greatCircle(from, dest) }];
-  trip.set({
-    current: {
-      kind: way ? "road" : "straight",
-      mode: way?.mode ?? ask.mode,
-      from,
-      to: { name: to, lat: dest.lat, lon: dest.lon },
-      legs,
-      line: legs.flatMap((leg) => leg.line),
-      steps: way?.steps,
-      label: said.label,
-      reply: said.reply,
-    },
+  set({
+    kind: way ? "road" : "straight",
+    mode: way?.mode ?? ask.mode,
+    asked: ask.mode,
+    from,
+    to: { name: to, lat: dest.lat, lon: dest.lon },
+    legs,
+    line: legs.flatMap((leg) => leg.line),
+    steps: way?.steps,
+    km: way?.km,
+    minutes: way?.minutes,
+    note: way?.note,
+    leave: way?.leave,
+    label: said.label,
+    reply: said.reply,
   });
   return said.reply;
+}
+
+/** The map's Directions button: the way to a point it shows, from this device or a pinned start. Null when it was drawn, else why not. */
+export async function mapRoute(to: Spot, mode: Mode, from?: Spot): Promise<string | null> {
+  const before = trip.state.current;
+  const said = await showWay({ from: null, to: to.name, mode, part: "way" }, { to, from });
+  return trip.state.current === before ? said : null;
+}
+
+let rerouted = 0;
+/** For a traveller who left the way: a new one from where this device is now, to the same place. */
+export async function reroute() {
+  const way = trip.state.current;
+  if (way?.kind !== "road" || !gps.state.fix || Date.now() - rerouted < 15_000) return; // ponytail: at most one every 15 s, for the free router
+  rerouted = Date.now();
+  await showWay({ from: null, to: way.to.name, mode: way.asked ?? "driving", part: "way" }, { to: way.to }, true);
+}
+
+/** Turn-by-turn: where this device is along the way shown (geo wayProgress). Null with no way or no fix. */
+export function progress(from: number) {
+  const way = trip.state.current;
+  const fix = gps.state.fix;
+  if (way?.kind !== "road" || !way.steps?.length || !fix) return null;
+  return wayProgress(way.line, way.steps.map((s) => s.at), [fix.lon, fix.lat], from);
+}
+
+/** A pin dropped by a press on the map: named from the places on this device, so it works offline and sends nothing out. */
+export async function dropPin(lat: number, lon: number) {
+  const mine = ++latest;
+  const near = await nearPlace({ lat, lon });
+  if (mine !== latest) return;
+  const name = near && near.km < 30 ? `Dropped pin near ${near.place[0]}` : "Dropped pin";
+  const fix = gps.state.fix;
+  const away = fix ? `, ${formatKm(distanceKm(fix.lat, fix.lon, lat, lon))} from you in a straight line` : "";
+  const reply = `${name}, at ${coordinates({ lat, lon })}${away}.`;
+  trip.set({ current: { kind: "place", dropped: true, from: null, to: { name, lat, lon }, legs: [], line: [], label: reply, reply } });
+}
+
+/** Take the pin or the way off the map. */
+export function clearWay() {
+  latest++;
+  trip.set({ current: null });
 }
 
 /**
@@ -375,11 +451,12 @@ export async function showWay(ask: TripAsk): Promise<string> {
  * that name, so the question goes to the chat instead.
  */
 export async function showPlace(name: string): Promise<string | null> {
+  const mine = ++latest;
   const fix = gps.state.fix;
   const found = await resolvePlace(name, fix, false, "driving");
   if (!found) return null;
   const km = fix ? distanceKm(fix.lat, fix.lon, found.lat, found.lon) : null;
   const reply = placeLine({ ...found, km, also: found.also });
-  trip.set({ current: { kind: "place", from: null, to: { name: labelOf(found, null), lat: found.lat, lon: found.lon }, legs: [], line: [], label: reply, reply } });
+  if (mine === latest) trip.set({ current: { kind: "place", from: null, to: { name: labelOf(found, null), lat: found.lat, lon: found.lon }, legs: [], line: [], label: reply, reply } });
   return reply;
 }

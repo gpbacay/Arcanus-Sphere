@@ -20,6 +20,7 @@ const KNOWN: Record<string, string> = {
   "thought graph": "graph-of-thought.html",
   "search engine": "search-engine.html",
   "world map": "world-map.html",
+  "map engine": "world-map.html",
   map: "world-map.html",
   "graph engine": "knowledge-graph",
   "knowledge graph": "knowledge-graph",
