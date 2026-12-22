@@ -631,6 +631,69 @@ export function whereLine(fix: Fix, near: Near | null, { self, live, now }: { se
   return `${where}, within about ${Math.round(fix.accuracy)} metres (${when}).`;
 }
 
+/**
+ * A line with the points it doesn't need taken out: none left out is over `metres` from the line kept (Douglas-Peucker).
+ * `keep`: points that stay whatever their place (a way's turns, which turn-by-turn looks for on the line).
+ */
+export function simplify(line: LngLat[], metres: number, keep: LngLat[] = []): LngLat[] {
+  if (line.length < 3) return line;
+  const held = new Set(keep.map(String));
+  const kept = new Set([0, line.length - 1]);
+  line.forEach((p, i) => held.has(String(p)) && kept.add(i));
+  const fixed = [...kept].sort((a, b) => a - b);
+  const spans = fixed.slice(1).map((end, i): [number, number] => [fixed[i], end]);
+  for (let span = spans.pop(); span; span = spans.pop()) {
+    const [a, b] = span;
+    const scale = Math.cos(rad(line[a][1]));
+    const [dx, dy] = [(line[b][0] - line[a][0]) * scale, line[b][1] - line[a][1]];
+    let [far, at] = [metres, 0];
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = [(line[i][0] - line[a][0]) * scale, line[i][1] - line[a][1]];
+      const t = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(px - t * dx, py - t * dy) * 111_195;
+      if (off > far) [far, at] = [off, i];
+    }
+    if (!at) continue;
+    kept.add(at);
+    spans.push([a, at], [at, b]);
+  }
+  return line.filter((_, i) => kept.has(i));
+}
+
+const TILE = 256;
+/** Where a point is in the world as map tiles draw it (Web Mercator), 0 to 1 from its top left corner. */
+const mercator = ([lon, lat]: LngLat): [number, number] => {
+  const y = rad(Math.max(-85.05, Math.min(85.05, lat)));
+  return [(lon + 180) / 360, (1 - Math.asinh(Math.tan(y)) / Math.PI) / 2];
+};
+
+/**
+ * A still map: the tiles under a box of `width` x `height` px, and `lines` in that box's own px. It is as close as holds
+ * every point inside `pad` ([across, down] px), and no closer than `close`. Lines run on from one another: each point is
+ * the copy of it nearest the one before, so a flight over the Pacific is not drawn back across the whole world.
+ */
+export function stillMap(lines: LngLat[][], { width, height, pad, close }: { width: number; height: number; pad: [number, number]; close: number }) {
+  let last: number | null = null;
+  const world = lines.map((line) => line.map(([lon, lat]) => mercator([(last = last === null ? lon : lon + 360 * Math.round((last - lon) / 360)), lat])));
+  const at = world.flat();
+  const span = (axis: 0 | 1) => at.reduce(([lo, hi], p) => [Math.min(lo, p[axis]), Math.max(hi, p[axis])], [Infinity, -Infinity]);
+  const [[left, right], [top, bottom]] = [span(0), span(1)];
+  let zoom = close;
+  while (zoom > 0 && ((right - left) * TILE * 2 ** zoom > width - 2 * pad[0] || (bottom - top) * TILE * 2 ** zoom > height - 2 * pad[1])) zoom--;
+  const count = 2 ** zoom;
+  const size = TILE * count;
+  const x0 = ((left + right) / 2) * size - width / 2;
+  const y0 = Math.max(0, Math.min(Math.max(0, size - height), ((top + bottom) / 2) * size - height / 2)); // nothing is drawn past the poles
+  const tiles: { z: number; x: number; y: number; left: number; top: number }[] = [];
+  for (let y = Math.floor(y0 / TILE); y < count && y * TILE < y0 + height; y++)
+    for (let x = Math.floor(x0 / TILE); x * TILE < x0 + width; x++) tiles.push({ z: zoom, x: ((x % count) + count) % count, y, left: x * TILE - x0, top: y * TILE - y0 });
+  return { zoom, tiles, lines: world.map((line) => line.map(([x, y]): [number, number] => [x * size - x0, y * size - y0])) };
+}
+
+/** A way's length and time in a line, for the card under a reply: "8.4 km · 25 minutes by car". */
+export const wayNote = (way: { km?: number; minutes?: number; mode?: Mode }) =>
+  way.km == null || way.minutes == null ? "In a straight line: no way found" : `${formatKm(way.km)} · ${formatSpan(way.minutes)} ${HOW[way.mode ?? "driving"]}`;
+
 type End = { name: string; lat: number; lon: number };
 /**
  * What stays on the map once your pinned spot is deleted. A way drawn from it, or a distance said from it, goes back to

@@ -3,7 +3,7 @@
 import { Download } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-// Install Arcanus on a phone, from the top bar. Shown only on a phone-sized screen (CSS) and never once installed.
+// Install Arcanus on a phone, from the menu (AppNav). Shown only on a phone-sized screen (CSS) and never once installed.
 // Where the browser offers its install prompt (Chromium), the button opens it; elsewhere (Safari on iOS) it shows the
 // steps to add Arcanus to the home screen.
 
@@ -84,13 +84,14 @@ export function InstallButton() {
     <>
       <button
         type="button"
-        className="app-nav-btn install-btn"
+        className="side-item install-btn"
         aria-label="Install Arcanus"
         title="Install Arcanus"
         popoverTarget={prompt ? undefined : id}
         onClick={prompt ? install : undefined}
       >
         <Download size={18} aria-hidden />
+        <span>Install Arcanus</span>
       </button>
       {prompt ? null : (
         <div ref={pop} id={id} popover="auto" className="menu info-pop">

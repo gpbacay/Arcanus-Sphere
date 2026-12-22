@@ -2,8 +2,8 @@
 
 // The Graph Engine: Arcanus's root folder as the core, and its thinking revolving round it as a web. The root sits on the
 // center point and every folder and file branches outward. Flat and plain: a folder is a cuboctahedron, a file a small
-// ball, every edge a thin line (dashed for a link, dotted for a mention), each node named where it sits. Click a node to
-// open it; click an edge to light the two nodes it joins; the search finds one. When the files change, the picture moves
+// ball, every edge a thin line (dashed for a link, dotted for a mention). A folder is named where it sits, a file once you
+// point at it or at what it joins (always, when Settings says so: notes.ts graphNames). Click a node to open it; click an edge to light the two nodes it joins; the search finds one. When the files change, the picture moves
 // to the new shape instead of starting over: what is new grows out of its folder and shows bright for a moment.
 //
 // Round the files, on a shell, is the Graph of Thought (links.ts thoughtNet). Nothing in it is decoration: a point is one
@@ -22,7 +22,7 @@ import { errorText, useStore } from "@/shared/store";
 import { workspace } from "./fs";
 import { ide, openDir, openFile } from "./ide";
 import { arc, coreLayout, graphRoot, NET, neighbors, path, threads, thoughtNet, thoughtWeb, type Edge, type Graph, type Kind, type Placed, type Point, type Web } from "./links";
-import { noteGraph, openNote } from "./notes";
+import { graphNames, noteGraph, openNote } from "./notes";
 
 const GOLD = new THREE.Color("#ff9a2e");
 const HOT = new THREE.Color("#fff1c9");
@@ -604,6 +604,7 @@ function find(graph: Graph, query: string) {
 export function NoteGraph({ current }: { current: string }) {
   const version = useStore(workspace, (s) => s.version);
   const thoughts = useStore(mind, (s) => s.thoughts);
+  const hideNames = useStore(graphNames, (s) => s.hide);
   const [graph, setGraph] = useState<Graph | null>(null);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<string | null>(null);
@@ -730,6 +731,9 @@ export function NoteGraph({ current }: { current: string }) {
   // The thoughts named where they are: those still running, and the one pointed at.
   const said = web.placed.filter((p) => p.status === "active" || p.id === hoverThought || p.id === held);
   const heldThought = web.placed.find((p) => p.id === held);
+  // With names hidden, a file is named while something you pointed at, clicked or searched for lights it, or while it is open.
+  const picked = !!(hover || found || chosen || held);
+  const nameless = (n: Graph["nodes"][number]) => hideNames && !n.dir && n.id !== current && !(picked && near.has(n.id));
   const short = (p: Placed) => {
     const text = `${p.operation.replace("_", " ")} · ${p.content}`;
     return text.length > 56 ? `${text.slice(0, 55)}…` : text;
@@ -745,7 +749,8 @@ export function NoteGraph({ current }: { current: string }) {
         data-pointing={hover || hoverThought || overEdge ? true : undefined}
         onPointerDown={(e) => {
           hold.current = true;
-          press.current = local(e);
+          const p = (press.current = local(e));
+          if (e.pointerType !== "mouse") setHover(stage.current?.pick(p.x, p.y) ?? null); // a finger points by pressing; slid off, it opens nothing
         }}
         onPointerMove={(e) => {
           if (e.buttons) {
@@ -796,6 +801,7 @@ export function NoteGraph({ current }: { current: string }) {
               data-near={near.has(n.id) || undefined}
               data-current={n.id === current || undefined}
               data-root={n.id === root || undefined}
+              hidden={nameless(n)}
             >
               {name(n.id)}
             </span>

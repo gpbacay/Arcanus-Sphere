@@ -10,6 +10,7 @@ import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
 import { go, SEARCH } from "@/modules/web";
+import { asLinks } from "@/shared/html";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { claimsFileWork, lastMade, madeSentTooSoon, makeCommand, saveCode, FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, runningArtifact } from "@/shared/pane";
@@ -732,9 +733,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
   };
   const warm = (line: string) => aloud() && voice.warm(line);
   const voicing = (parent: string | null, text?: string) => (aloud() ? voiced(parent, text) : () => undefined);
-  const finish = (text: string, trace: ThoughtStep[]) => {
+  const finish = (text: string, trace: ThoughtStep[], { map, link, sources }: Pick<Msg, "map" | "link" | "sources"> = {}) => {
     if (stale()) return;
-    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun });
+    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, link: asLinks([link])?.[0], sources: asLinks(sources) });
     setReply(chatId, null);
   };
   write(chatId, (chat) => ({
@@ -843,7 +844,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       const said = thought("generate", "Wrote the reply", { parents: [decision], detail: "answered without the language model" });
       say(plan.reply);
       voicing(said)();
-      finish(plan.reply, trace);
+      finish(plan.reply, trace, plan);
       return;
     }
     // A fact question goes to the books you added first. When they don't have it, I don't know it: SmolLM2 would
@@ -918,7 +919,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
           const said = thought("generate", found.known ? "Said what the sources agree on" : "Said I don't know", { parents: [found.kept], detail: "no language model" });
           say(found.line);
           voicing(said)();
-          finish(found.line, [...trace, ...searched]);
+          finish(found.line, [...trace, ...searched], { sources: found.links });
           return;
         } else if (known) {
           // The web couldn't be reached (research returned null).
@@ -944,7 +945,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       const said = thought("generate", "Spoke the result as it is", { parents: [decision], detail: "not rewritten by the language model" });
       say(line);
       voicing(said)();
-      finish(line, [...trace, { label: plan.source ?? "ARC 1", description: plan.source ? "Answered from the result, not rewritten" : "Spoke the note that answers it" }]);
+      finish(line, [...trace, { label: plan.source ?? "ARC 1", description: plan.source ? "Answered from the result, not rewritten" : "Spoke the note that answers it" }], plan);
       return;
     }
 
@@ -1147,7 +1148,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       ...(known && text === known.line ? [fromAlmanac(known)] : []),
       ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said", kind: "think" as const }] : []),
       ...(voice.state.state.off || !aloud() ? [] : [{ label: "Paradee-8M spoke it", description: "Once it was written and checked" }]),
-    ]);
+    ], web && text !== known?.line ? { sources: web.links } : {});
   } catch (err) {
     if (stale()) return;
     // Whatever broke, the reply ends here, so Arcanus is never left stuck thinking.

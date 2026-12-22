@@ -4,6 +4,8 @@
 // their traces. What was saved there is read once, and moved.
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { scopedKey } from "@/modules/account";
+import { savedCard, type MapCard } from "@/modules/location";
+import { asLinks, type Result } from "@/shared/html";
 import { kept } from "@/shared/idb";
 import { Store } from "@/shared/store";
 
@@ -20,6 +22,12 @@ export interface Msg {
   kind?: "boot" | "command";
   /** Full paths of files attached with @. The names in `text` open these. */
   files?: string[];
+  /** The world map as this reply used it: a small map under it that opens the real one. */
+  map?: MapCard;
+  /** The page this reply opened, read or found: a card under it. */
+  link?: Result;
+  /** The sites it rests on, best first: a chip at its end that lists them. */
+  sources?: Result[];
 }
 
 export interface Chat {
@@ -104,6 +112,9 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
               trace: asTrace(m.trace),
               kind: m.kind === "boot" || m.kind === "command" ? m.kind : undefined,
               files: files.length ? files : undefined,
+              map: savedCard(m.map),
+              link: asLinks([m.link])?.[0],
+              sources: asLinks(m.sources),
             },
           ];
         }),

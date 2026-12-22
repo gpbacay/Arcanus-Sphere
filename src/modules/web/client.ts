@@ -231,6 +231,15 @@ export function newTab(address = "", { after, background = false }: { after?: st
   if (address.trim()) void visit(t, toTarget(address), false).catch(() => undefined);
 }
 
+/** Show `url` in the search engine: in the tab that has it, else in the one shown if it is empty, else in a new one. */
+export function openLink(url: string) {
+  openArtifact(SEARCH);
+  const has = browser.state.tabs.find((t) => t.url === url);
+  if (has) pickTab(has.id);
+  else if (blank(here())) void go(url).catch(() => undefined); // why it didn't open is said in its tab
+  else newTab(url);
+}
+
 /** Close a tab, with its page in the live browser. The one shown after it is its neighbour, as in Chrome; the last tab
  *  is never closed, it is replaced by a new one. */
 export function closeTab(id: string) {

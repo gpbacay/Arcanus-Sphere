@@ -9,10 +9,11 @@ import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool
 import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
 import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
-import { coordinates, gps, MAP, noFixReason, showPlace, showWay, whereabouts } from "@/modules/location";
+import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
 import { openArtifact, openPane } from "@/shared/pane";
-import { challenge, plainText, type Page } from "@/shared/html";
+import { challenge, plainText, type Page, type Result } from "@/shared/html";
+import { spokenLine } from "@/modules/voice";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
 import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, stepsIn, tripIn, type ArtifactCommand, type Route } from "./routes";
@@ -22,9 +23,10 @@ import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } f
 
 /**
  * A skill's answer: a reply written without the language model, or facts for the language model to use. `source` names
- * where the facts came from (a web page, a search); without it they are facts about Arcanus.
+ * where the facts came from (a web page, a search); without it they are facts about Arcanus. `map`: what the reply used
+ * the world map for, shown under it as a small map that opens the real one.
  */
-export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string };
+export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[] };
 
 export type Skill = Route & {
   /** Handle the message, or return null to hand it to the language model as plain chat. `guard` throws once the turn
@@ -133,7 +135,7 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
     case "open":
       if (a.off) await switchArtifact(a.name, true);
       openArtifact(a.name);
-      return { step: step("Opened an artifact", [a.name]), reply: a.off ? `${a.title} was turned off. I turned it on and opened it.` : `Opened ${a.title}.` };
+      return { step: step("Opened an artifact", [a.name]), reply: a.off ? `${a.title} was turned off. I turned it on and opened it.` : `Opened ${a.title}.`, map: a.name === MAP ? await mapCard() : undefined };
     case "edit":
       if (!a.path) return { step: step("No file to edit"), reply: `${a.title} is running from the copy I ship, because my files couldn't be opened, so there is no file to edit.` };
       await openFile(a.path);
@@ -223,6 +225,9 @@ function wantsPerson(page: Page, again: string | null): Outcome {
   };
 }
 
+/** A page as a link to it. What isn't on the web (a file, a page of ours) has none: conversation.ts leaves it out. */
+const linkTo = (page: Page): Result => ({ title: page.title, url: page.url, snippet: page.about ?? "", cover: page.image });
+
 /** "a", "a and b", "a, b and c". */
 const listed = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
@@ -243,6 +248,7 @@ async function openSites(sites: string[], by: string): Promise<Outcome> {
   const opened: string[] = [];
   const failed: string[] = [];
   const checks: string[] = [];
+  const links: Result[] = [];
   results.forEach((r, i) => {
     if (r.status === "rejected") return failed.push(`${targets[i].replace(/^search:|^https?:\/\/(?:www\.)?/g, "").replace(/\/$/, "")} (${errorText(r.reason)})`);
     const view = r.value;
@@ -250,6 +256,7 @@ async function openSites(sites: string[], by: string): Promise<Outcome> {
     if (challenge(view.page)) checks.push(siteOf(view.page.url));
     if (view.live) usedBrowser();
     opened.push(view.page.title || view.page.url);
+    links.push(linkTo(view.page));
   });
   const said = [
     apps.length ? `Opened ${listed(apps)}.` : "",
@@ -260,6 +267,7 @@ async function openSites(sites: string[], by: string): Promise<Outcome> {
   return {
     step: { label: `Opened ${opened.length + apps.length} of ${sites.length}`, description: `${by} · open_browser · one tab each`, results: [...apps, ...opened, ...failed] },
     reply: said.join(" ") || "I couldn't open any of them.",
+    sources: links,
   };
 }
 
@@ -369,7 +377,7 @@ export const SKILLS: Skill[] = [
       if (ask) {
         openArtifact(MAP);
         const reply = await showWay(ask);
-        return { step: { label: "Drew the way", description: ask.from ? `${ask.from} → ${ask.to}` : `you → ${ask.to}` }, reply };
+        return { step: { label: "Drew the way", description: ask.from ? `${ask.from} → ${ask.to}` : `you → ${ask.to}` }, reply, map: cardFor(reply) };
       }
       // A place anywhere in the world: pinned on the map and said from the geocoder. No such place: the chat answers.
       const place = placeAsk(text);
@@ -378,7 +386,7 @@ export const SKILLS: Skill[] = [
         const reply = await showPlace(place.place);
         if (!reply) return null;
         openArtifact(MAP);
-        return { step: { label: "Found the place", description: place.place }, reply };
+        return { step: { label: "Found the place", description: place.place }, reply, map: cardFor(reply) };
       }
       const self = /\b(?:where (?:in the world )?are you|your (?:current |live |exact |gps )?(?:location|position|coordinates|whereabouts)|what (?:city|town|country|place) are you in)\b/i.test(text);
       openArtifact(MAP); // the map shows where, opened if it wasn't
@@ -387,6 +395,7 @@ export const SKILLS: Skill[] = [
       return {
         step: { label: "Read this device's location", description: fix?.manual ? "Pinned on the world map" : fix ? `GPS · ±${Math.round(fix.accuracy)} m · ${gps.state.status}` : `no fix · ${gps.state.status}`, results: fix ? [coordinates(fix)] : undefined },
         reply: line ?? noFixReason(),
+        map: await hereCard(),
       };
     },
   },
@@ -504,6 +513,8 @@ export const SKILLS: Skill[] = [
             return {
               step: { label: `Searched ${found.engine || "the web"}`, description: `${by} · ${words}`, results: found.results.slice(0, 4).map((r) => r.title) },
               reply: found.results.length || found.brief ? `I searched ${found.engine} for "${words}". The search engine shows what it found.` : `I searched the web for "${words}" and found nothing.`,
+              link: found.results[0],
+              sources: found.results,
             };
           }
           // In Arcanus's own browser: the live one, a real browser shown in the search engine, which you and I can
@@ -515,12 +526,14 @@ export const SKILLS: Skill[] = [
             return {
               step: { label: "Opened as text", description: `${by} · my live browser couldn't open it: ${why}`, results: [page.url] },
               reply: `I couldn't open ${page.title || page.url} in my live browser (${why.replace(/\.$/, "")}), so the search engine shows its text instead. Press ↗ beside it to open it in your own browser.`,
+              link: linkTo(page),
             };
           }
           usedBrowser();
           return {
             step: { label: "Opened in my browser", description: `${by} · open_browser · live`, results: [page.url] },
             reply: `Opened ${page.title || page.url} in my browser. You can click and type in it, or tell me what to click, type or scroll.`,
+            link: linkTo(page),
           };
         }
         if (call.name === "read_page" && call.arguments.url) {
@@ -531,17 +544,23 @@ export const SKILLS: Skill[] = [
             step: { label: "Read a web page", description: `${by} · read_page`, results: [page.title] },
             facts: [plainText(page.text)],
             source: `The web page "${page.title}" (${page.url})`,
+            link: linkTo(page),
           };
         }
         const query = call.arguments.query?.trim() || text;
         const { results, engine, brief, check } = await search(query);
         if (check && (await showCheck(check, text))) return { step: { label: "Waiting for you", description: `${by} · the search engine asked for a person` }, reply: checkLine(check) };
         if (!brief && !results.length) return { step: { label: "Searched the web", description: `${by} · ${query}` }, reply: `I searched the web for "${query}" and found nothing.` };
-        const top = results.slice(0, 4);
+        // The first whose words say something: a snippet can start with a scrap of the page's menu ("spaces 31.").
+        const best = results.slice(0, 4).find((r) => spokenLine(r.snippet).split(" ").length > 4) ?? results[0];
+        const sources = best ? [best, ...results.filter((r) => r !== best)] : [];
+        const top = sources.slice(0, 4);
         return {
           step: { label: `Searched ${engine}`, description: `${by} · ${query}`, results: top.map((r) => r.title) },
-          facts: brief ? [brief] : top.map((r) => `${r.title}: ${r.snippet} (${r.url})`),
+          facts: brief ? [brief] : top.map((r) => `${r.title}: ${r.snippet}`),
           source: `Web search results for "${query}"`,
+          link: brief ? undefined : { ...top[0], snippet: "" }, // its words are the reply
+          sources,
         };
       } catch (err) {
         // Offline, the reason is the connection, and Arcanus says so in its own words.

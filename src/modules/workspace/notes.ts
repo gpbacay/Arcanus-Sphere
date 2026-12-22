@@ -3,11 +3,31 @@
 // The notes in Arcanus's file system and the [[links]] between them (links.ts), read once per change of the files.
 // The graph view draws them, a [[link]] in a previewed note opens its file, and a reply's context follows them: a note
 // Arcanus reads brings the notes it links to, so a subject split over small files is read whole.
+import { Store } from "@/shared/store";
 import { PC } from "./command";
 import { HOME, SOURCE, list, prose, read, workspace, write } from "./fs";
 import { openFile } from "./ide";
 import { describe, fileGraph, linkGraph, neighbors, resolve, type Graph, type Note } from "./links";
 import { walk } from "./search";
+
+const NAMES_KEY = "arcanus_graph_names_v1";
+const savedNames = () => {
+  try {
+    return localStorage.getItem(NAMES_KEY);
+  } catch {
+    return null; // storage blocked, or no browser yet
+  }
+};
+/** Whether the Graph Engine hides a file's name until you point at it (Settings). On until switched off, on this device. */
+export const graphNames = new Store({ hide: savedNames() !== "shown" });
+export function hideGraphNames(hide: boolean) {
+  graphNames.set({ hide });
+  try {
+    localStorage.setItem(NAMES_KEY, hide ? "hidden" : "shown");
+  } catch {
+    /* storage blocked: the choice lasts this session */
+  }
+}
 
 const MD = /\.(md|markdown)$/i;
 let cached: { version: number; notes: Promise<Note[]> } | null = null;

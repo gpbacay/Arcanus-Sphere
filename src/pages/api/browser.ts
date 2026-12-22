@@ -407,8 +407,8 @@ const MIN_READ = 100;
 async function read(t: Tab) {
   const { result } = (await t.page.send("Runtime.evaluate", { expression: READ, returnByValue: true })) as { result: { value: { url: string; title: string; html: string; inner: string } } };
   const { url, title, html, inner } = result.value;
-  const text = readHtml(html, url, 30_000).text;
-  return { url, title, text: text.length >= MIN_READ ? text : inner };
+  const page = readHtml(html, url, 30_000);
+  return { ...page, title, text: page.text.length >= MIN_READ ? page.text : inner };
 }
 
 // Finding what a command names on the page, for Arcanus's own clicks and typing (modules/web/act.ts): the element whose

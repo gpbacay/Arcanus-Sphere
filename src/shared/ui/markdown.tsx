@@ -39,8 +39,8 @@ function nodes(list: Inline[], key: string): ReactNode[] {
   });
 }
 
-function block(item: Block, index: number, caret: boolean) {
-  const last = caret ? <span className="caret" aria-hidden /> : null;
+/** `last`: what goes after its last word. */
+function block(item: Block, index: number, last: ReactNode) {
   if ("pre" in item) {
     return (
       <pre key={index}>
@@ -131,10 +131,12 @@ function block(item: Block, index: number, caret: boolean) {
 
 /**
  * Markdown as text on the page: an assistant reply, or a file previewed. `caret` is the streaming cursor, kept on the
- * last line. `file`: read as a markdown file is, where the lines of a paragraph run together.
+ * last line; `end` is anything else to put there. `file`: read as a markdown file is, where the lines of a paragraph
+ * run together.
  */
-export function Markdown({ text, caret = false, file = false }: { text: string; caret?: boolean; file?: boolean }) {
+export function Markdown({ text, caret = false, end = null, file = false }: { text: string; caret?: boolean; end?: ReactNode; file?: boolean }) {
   const blocks = parseMarkdown(text, { breaks: !file });
-  if (!blocks.length) return caret ? <span className="caret" aria-hidden /> : null;
-  return blocks.map((item, index) => block(item, index, caret && index === blocks.length - 1));
+  const last = caret ? <span className="caret" aria-hidden /> : end;
+  if (!blocks.length) return last;
+  return blocks.map((item, index) => block(item, index, index === blocks.length - 1 ? last : null));
 }

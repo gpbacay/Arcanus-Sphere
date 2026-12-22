@@ -47,7 +47,7 @@ function readAccounts(): Account[] {
 }
 const writeAccounts = (accounts: Account[]) => localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
 const genderOf = (value: unknown): Gender => (value === "male" || value === "female" ? value : "");
-// An account saved before genders existed reads as "" until it is set in the Account dialog.
+// An account saved before genders existed reads as "" until it is set in Settings, Account.
 const asUser = ({ id, username, name, gender }: User): User => ({ id, username, name, gender: genderOf(gender) });
 const norm = (username: string) => username.trim().toLowerCase();
 

@@ -1,6 +1,6 @@
 // Run: node src/shared/html.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { challenge, decode, plainText, readBrief, readDuckDuckGo, readGoogleCse, readHtml, readSearxng, readWikipedia } from "./html.ts";
+import { asLinks, challenge, dated, decode, plainText, readBrief, readDuckDuckGo, readGoogleCse, readHtml, readSearxng, readWikipedia } from "./html.ts";
 
 assert.equal(decode("a &amp; b &#39;c&#x27; &bogus; &#0;"), "a & b 'c' &bogus; &#0;");
 
@@ -98,4 +98,19 @@ const searx = readSearxng({
 assert.deepEqual(searx.results.map((r) => [r.url, r.snippet]), [["https://stat.go.jp/a", "122.4 million"], ["https://en.wikipedia.org/wiki/Japan", "An island & country"], ["https://un.org/jp", "122 M"]]);
 assert.deepEqual(searx.engines, ["google", "bing", "brave"]);
 assert.deepEqual(readSearxng(null), { results: [], engines: [] });
+
+// A result's date is taken off its words; "days ago" is kept as the day it was.
+const now = Date.UTC(2026, 11, 23, 12);
+assert.deepEqual(dated("Dec 9, 2026 ... It is small.", now), { snippet: "It is small.", date: "2026-12-09" });
+assert.deepEqual(dated("6 days ago ... It is small.", now), { snippet: "It is small.", date: "2026-12-17" });
+assert.deepEqual(dated("30 minutes ago ... New.", now), { snippet: "New.", date: "2026-12-23" });
+assert.deepEqual(dated("Dec 9, 2026 is the day it came out.", now), { snippet: "Dec 9, 2026 is the day it came out." });
+// What the engines and the page itself give for a card: https pictures only.
+const [rich] = readGoogleCse(`_({"results":[{"titleNoFormatting":"T","unescapedUrl":"https://a.com/x","contentNoFormatting":"Dec 9, 2026 ... Hi","richSnippet":{"cseThumbnail":{"src":"https://t.com/s.png"},"cseImage":{"src":"http://a.com/plain.png"}}}]});`);
+assert.deepEqual(rich, { title: "T", url: "https://a.com/x", snippet: "Hi", image: "https://t.com/s.png", date: "2026-12-09" });
+const card = readHtml(`<head><title>T</title><meta content='/og.png' property='og:image'><meta name="description" content="A &amp; B"></head><body><meta name="twitter:image" content="https://no.com/x.png"><p>Words</p></body>`, "https://a.com/p/");
+assert.deepEqual([card.image, card.about, card.text], ["https://a.com/og.png", "A & B", "Words"]);
+// Links read back from storage: only web addresses, once each, and only https pictures.
+assert.deepEqual(asLinks([{ url: "javascript:alert(1)", title: "x" }, { url: "https://a.com", title: "A", snippet: 3, image: "data:image/png;base64,", date: "soon" }, { url: "https://a.com", title: "again" }, null]), [{ title: "A", url: "https://a.com", snippet: "" }]);
+assert.equal(asLinks("nope"), undefined);
 console.log("html ok");

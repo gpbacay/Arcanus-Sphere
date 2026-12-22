@@ -7,7 +7,7 @@ export { FILE_COMMANDS, fileCommand, sourceAction } from "./terminal";
 export { fileCatalog, fileNames, searchFiles, shortPath, type FileResults } from "./search";
 export type { FileHit, FindOptions, LineHit } from "./find";
 export { closeFile, ide, openFile, show as showTab, showFile } from "./ide";
-export { linkedNotes, openNote, whereItSits } from "./notes";
+export { graphNames, hideGraphNames, linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
 export { claimsFileWork, lastMade, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
 export { makeAction, saveCode } from "./make";

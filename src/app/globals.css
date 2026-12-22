@@ -193,7 +193,6 @@ body {
 }
 
 /* —— Surfaces. Docked panes are a tone and a 1px line. What floats is one step up, with a shadow, and rounded. —— */
-.app-topbar,
 .side-pane {
   border: 1px solid var(--outline-variant);
   border-radius: 0; /* docked panes meet the window's edge square (rule 4) */
@@ -214,7 +213,6 @@ body {
   border-radius: var(--shape-xl);
   background: var(--surface-container-low);
 }
-.app-dialog,
 [data-mobile="true"][data-sidebar="sidebar"] {
   border: 0;
   border-radius: var(--shape-xl);
@@ -583,6 +581,260 @@ select.field option {
 .icon-btn[data-open="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
+}
+
+/* A card under a reply: a picture, then what it shows and the way in. All of it is one button or link. The world map in
+   small (MapCard: the tiles are dimmed as the world map dims them, world-map.html "streets"), or a web page (LinkCard). */
+.chat-card {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-lg);
+  background: var(--surface-container-low);
+  color: var(--on-surface);
+  text-align: left;
+  text-shadow: none;
+  transition: border-color var(--t-short) var(--ease), background var(--t-short) var(--ease);
+}
+.chat-card:hover {
+  border-color: var(--outline);
+  background: var(--surface-container-high);
+}
+.chat-card-view {
+  position: relative;
+  display: block;
+  height: 148px;
+  overflow: hidden;
+  background: #04121c; /* the map's own sea, until a tile arrives or with none to show */
+}
+.map-card-still {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: block;
+  overflow: hidden;
+  transform: translateX(-50%);
+}
+.map-card-still img {
+  position: absolute;
+  width: 256px;
+  max-width: none;
+  height: 256px;
+  filter: brightness(0.8) saturate(0.7) contrast(1.05);
+}
+.map-card-still svg {
+  position: absolute;
+  inset: 0;
+}
+.map-card-me {
+  fill: var(--primary);
+  stroke: #fff;
+  stroke-width: 2px;
+}
+.map-card-near {
+  fill: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.map-card-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 6px;
+  border-radius: var(--shape-xs) 0 0 0;
+  background: var(--surface-container-low);
+  color: var(--on-surface-variant);
+  font: var(--label-small);
+}
+.chat-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.chat-card-foot svg {
+  flex: none;
+  color: var(--on-surface-variant);
+}
+.chat-card:hover .chat-card-foot svg {
+  color: var(--primary);
+}
+.chat-card-words {
+  flex: 1;
+  min-width: 0;
+}
+.chat-card-title,
+.chat-card-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-card-title {
+  font: var(--title-small);
+}
+.chat-card-note {
+  color: var(--on-surface-variant);
+  font: var(--body-small);
+}
+
+.link-card-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.91; /* what pages draw their link picture for */
+  object-fit: cover;
+  background: var(--surface-container-high);
+}
+.link-card-title,
+.link-card-note,
+.source-title,
+.source-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.link-card-title,
+.source-title {
+  font: var(--title-small);
+}
+.link-card-note,
+.source-note {
+  margin-top: 2px;
+  color: var(--on-surface-variant);
+  font: var(--body-small);
+}
+.chat-card .site {
+  margin-top: 6px;
+}
+/* A site: its icon and its address. */
+.site {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--on-surface-variant);
+  font: var(--label-small);
+}
+.site-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+img.site-icon {
+  padding: 1px;
+  background: #fff; /* icons are drawn for a light tab: a dark one (GitHub's) was lost on this surface */
+}
+.site-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The sites behind an answer: a chip after its last word, and the list it opens. */
+.source-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 8px 0 4px;
+  border-radius: 11px;
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  font: var(--label-small);
+  vertical-align: -2px;
+  text-shadow: none;
+  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+}
+.source-chip .site-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.source-chip:hover {
+  background: var(--surface-container-highest);
+  color: var(--on-surface);
+}
+.source-chip[data-open] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+@media (hover: none) {
+  .source-chip {
+    height: 28px;
+    border-radius: 14px;
+    padding: 0 10px 0 7px;
+  }
+  .source-chip::after {
+    content: "";
+    position: absolute;
+    inset: -10px 0; /* a 48px target, without the line growing */
+  }
+}
+.source-list {
+  position: fixed;
+  inset: auto;
+  width: min(380px, calc(100vw - 16px));
+  max-height: min(400px, calc(100dvh - 32px));
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: name-in var(--t-short) var(--ease);
+}
+.source-list:not(:popover-open) {
+  display: none;
+}
+.source {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 12px;
+  border-radius: var(--shape-sm);
+  color: var(--on-surface);
+  text-decoration: none;
+}
+.source + .source {
+  position: relative;
+  margin-top: 1px;
+}
+.source + .source::before {
+  content: "";
+  position: absolute;
+  inset: -1px 12px auto;
+  height: 1px;
+  background: var(--outline-variant);
+}
+.source:is(:hover, :focus-visible) {
+  background: var(--fill-1);
+}
+.source:hover .source-title {
+  color: var(--primary);
+}
+.source:focus-visible {
+  outline-offset: -2px;
+}
+.source-words {
+  flex: 1;
+  min-width: 0;
+}
+.source-title {
+  margin-top: 6px;
+}
+.source-picture {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--shape-sm);
+  object-fit: cover;
+  background: var(--surface-container-high);
 }
 
 /* —— Thread. Your message is a bubble on --surface-container-high; Arcanus's reply has none: body text on the pane, as wide
@@ -1320,17 +1572,7 @@ select.field option {
   }
 }
 
-/* —— Top bar buttons: the mark, then the panes, the dialogs, and (last) the orb's tools —— */
-.app-nav-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-right: 12px;
-}
-.app-nav-gap {
-  flex: 1;
-}
-/* A 32px circle with an 18px icon. The circle shows only on hover; open (a page shown, a dialog up) is a brighter icon. */
+/* —— The phone's top bar: a menu button and you. —— */
 .app-nav-btn {
   display: grid;
   place-items: center;
@@ -1350,22 +1592,15 @@ select.field option {
 .app-nav-btn:active {
   background: var(--fill-2);
 }
-/* Install Arcanus: on a phone only (below). */
-.app-nav-btn.install-btn {
-  display: none;
-}
-.app-nav-btn[aria-expanded="true"] {
-  color: var(--on-surface);
-}
-/* The Artifacts button (the Graph of Thought is there) shows a dot while Arcanus is thinking, so the bar shows a mind at work even when closed. */
-.app-nav-btn[data-live] {
+/* The Artifacts row (the Graph of Thought is there) shows a dot on its icon while Arcanus is thinking, so the sidebar shows a mind at work even when that pane is closed. */
+.side-item[data-live] {
   position: relative;
 }
-.app-nav-btn[data-live]::after {
+.side-item[data-live]::after {
   content: "";
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 9px;
+  left: 28px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -1500,15 +1735,6 @@ select.field option {
   background: color-mix(in srgb, var(--on-error-container) var(--state-hover), transparent);
 }
 
-/* —— Top bar: the mark, the three pages, power and the dialogs (placed by the workbench, at the end of this file) —— */
-.app-topbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.app-topbar-title {
-  font: var(--title-small);
-}
 .pop-menu .menu-item[aria-checked="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
@@ -2616,109 +2842,260 @@ select.field option {
   flex: 1;
   margin-left: 4px;
 }
-/* —— Dialogs: a 28px-cornered sheet on --surface-container-high over the scrim, 24px of padding, a title-large title,
-   the actions at the bottom right. Controls in it are the standard density: 48px fields, 40px buttons. —— */
-.app-dialog {
-  margin: auto;
-  overflow: visible;
-}
-.app-dialog::backdrop {
-  background: var(--scrim);
-}
-.app-dialog[open] {
-  animation: dialog-in var(--t-long) var(--ease);
-}
+/* —— Settings: a page over the workbench. A bar, the categories down the left, and the open one on the right, each
+   setting a --surface-container-low card. Controls are the standard density: 48px fields, 40px buttons. A phone shows
+   the categories or one of them, not both (at the foot of this file). —— */
 @keyframes dialog-in {
   from {
     opacity: 0;
     transform: translateY(8px) scale(0.98);
   }
 }
-
-.app-dialog {
-  width: min(420px, calc(100vw - 32px));
-  max-height: min(760px, calc(100dvh - 32px));
+.settings {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
   padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--on-surface);
 }
-.app-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  overflow-y: auto;
+.settings[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / 272px minmax(0, 1fr);
+  animation: dialog-in var(--t-medium) var(--ease);
 }
-.app-dialog-head {
+.settings :is(h1, h2, p, ul) {
+  margin: 0;
+}
+.settings-bar {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 12px;
+  height: 56px;
+  padding: 0 12px 0 28px;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container);
 }
-.app-dialog-head .icon-btn {
+.settings-bar h1 {
+  flex: 1;
+  font: var(--title-medium);
+}
+.settings-bar .icon-btn {
   width: 40px;
   height: 40px;
-  margin: -8px -8px -8px auto;
 }
-.app-dialog h2 {
-  margin: 0;
-  font: var(--title-large);
+.settings-back {
+  display: none;
 }
-.app-dialog p,
-.app-dialog li {
-  margin-block: 0;
-  font: var(--body-medium);
-}
-.app-dialog p,
-.setting-note {
-  color: var(--on-surface-variant);
-}
-.device-details {
-  margin-top: 8px;
-}
-.device-details li {
-  display: flex;
-  gap: 12px;
-  font: var(--body-small);
-  overflow-wrap: anywhere;
-}
-.device-details li span {
-  flex: 0 0 4.5rem;
-  color: var(--on-surface-variant);
-}
-.app-dialog ul {
+.settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 0;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--outline-variant);
+  overflow-y: auto;
+}
+.settings-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   padding: 0;
   list-style: none;
+}
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: var(--shape-md);
+  color: var(--on-surface-variant);
+  font: var(--label-large);
+  text-align: left;
+  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+}
+.side-item span {
+  flex: 1;
+}
+.side-item:hover {
+  background: var(--fill-1);
+  color: var(--on-surface);
+}
+.side-item[aria-current] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.side-item[data-danger]:hover {
+  background: color-mix(in srgb, var(--error) var(--state-hover), transparent);
+  color: var(--error);
+}
+.side-item:focus-visible {
+  outline-offset: -2px;
+}
+.settings-more {
+  display: none;
+}
+.settings-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(760px, 100% - 48px);
+  margin: 32px auto 48px;
+}
+.settings-page h2 {
+  font: var(--title-large);
+}
+.settings-page h2 + p {
+  margin: 4px 0 8px;
+  color: var(--on-surface-variant);
+  font: var(--body-medium);
+}
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: var(--shape-lg);
+  background: var(--surface-container-low);
+}
+.settings-card.voice-row {
+  flex-direction: row;
+  gap: 24px;
+}
+.settings-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: var(--title-medium);
+}
+.settings-title svg {
+  flex: none;
+  color: var(--on-surface-variant);
+}
+.settings-card .settings-title + .setting-note {
+  max-width: 68ch;
+  margin-top: 4px;
+  font: var(--body-medium);
+}
+.settings-card strong {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+/* One of a few: each choice a row with its radio, side by side where there is room. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+.choice {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
   border: 1px solid var(--outline-variant);
   border-radius: var(--shape-md);
+  cursor: pointer;
+  transition: background var(--t-short) var(--ease), border-color var(--t-short) var(--ease);
 }
-.app-dialog li {
-  padding: 12px 16px;
+.choice:hover {
+  background: var(--fill-1);
 }
-.app-dialog li + li {
-  border-top: 1px solid var(--outline-variant);
+.choice input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--primary);
 }
-.app-dialog .device-details {
-  border: 0;
-  border-radius: 0; /* a plain list inside the dialog: the dialog's own corner frames it */
+.choice:has(:checked) {
+  border-color: transparent;
+  background: var(--secondary-container);
 }
-.app-dialog .device-details li {
-  padding: 2px 0;
+.choice:has(:checked) :is(.setting-label, .setting-note) {
+  color: var(--on-secondary-container);
 }
-.app-dialog .device-details li + li {
-  border-top: 0;
+.choice:has(:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
-.app-dialog .field {
+.choice input:focus-visible {
+  outline: none;
+}
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+.settings-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-fields > [data-wide],
+.settings-fields > .settings-save {
+  grid-column: 1 / -1;
+}
+.settings .field {
   height: 48px;
 }
-.app-dialog .btn,
-.app-dialog .btn-primary {
+.settings .btn {
   height: 40px;
   padding: 0 24px;
 }
-.app-dialog .row {
-  justify-content: flex-end;
+.settings-save {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.settings-save [data-bad] {
+  color: var(--error);
+}
+.settings-facts {
+  display: grid;
   gap: 8px;
+  margin: 0;
+  font: var(--body-medium);
+}
+.settings-facts div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 12px;
+}
+.settings-facts dt {
+  color: var(--on-surface-variant);
+}
+.settings-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.settings-list {
+  padding: 0;
+  list-style: none;
+  font: var(--body-medium);
+}
+.settings-list li {
+  padding: 12px 0;
+  border-top: 1px solid var(--outline-variant);
+}
+.settings-list li:last-child {
+  padding-bottom: 0;
 }
 .setting-label {
   display: block;
@@ -2728,6 +3105,7 @@ select.field option {
 .setting-note {
   display: block;
   margin: 0;
+  color: var(--on-surface-variant);
   font: var(--body-small);
 }
 /* A model on its way to this device. Drawn here: the border reset turns the native bar into the browser's green one. */
@@ -2795,35 +3173,6 @@ select.field option {
 }
 .voice-row input:disabled {
   opacity: var(--disabled);
-}
-
-.model-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.model-row .field {
-  margin-top: 8px;
-}
-
-.account-form,
-.account-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.account-form label {
-  gap: 4px;
-}
-.account-form .field {
-  margin-top: 8px;
-}
-.account-form [data-bad] {
-  color: var(--error);
-}
-.account-form .row {
-  display: flex;
-  margin-top: 0;
 }
 
 /* —— Sign in: one --surface-container-low card with a 28px corner, 400px at most, 48px fields and one filled button.
@@ -3575,6 +3924,12 @@ button.md-wiki:hover {
   max-width: 22ch;
   overflow: hidden;
   text-overflow: ellipsis;
+  animation: name-in var(--t-medium) var(--ease); /* a name that was hidden (Settings, Auto-hide file names) fades in */
+}
+@keyframes name-in {
+  from {
+    opacity: 0;
+  }
 }
 .note-graph-labels span[data-dir] {
   color: var(--on-surface);
@@ -3792,7 +4147,8 @@ button.md-wiki:hover {
    center's page shows on the other side meanwhile, and the page it covers there is hidden, not closed. Docked panes
    are solid: nothing moves behind them, so they need no blur (which costs the models frames). —— */
 :root {
-  --top-h: 48px;
+  --side-w: 232px;
+  --top-h: 0px;
   --foot-h: 24px;
   --left-w: clamp(280px, 24vw, 380px);
   --right-w: clamp(260px, 22vw, 360px);
@@ -3803,8 +4159,12 @@ button.md-wiki:hover {
   grid-template-rows: var(--top-h) minmax(0, 1fr) var(--foot-h);
   width: 100vw;
   height: 100dvh;
+  padding-left: var(--side-w); /* the sidebar stands there, beside the sections */
   overflow: hidden;
   background: var(--surface-container-lowest);
+}
+.app-shell:has(> .app-side[data-rail]) {
+  --side-w: 56px;
 }
 .app-shell:not(:has(> [data-at="left"])) {
   --left-w: 0px;
@@ -3817,18 +4177,134 @@ button.md-wiki:hover {
   display: none;
 }
 
-/* The top bar: the mark, the three pages, then power and the dialogs. */
-.app-topbar {
-  grid-area: 1 / 1 / 2 / -1;
-  position: relative;
-  inset: auto;
+/* The left sidebar. A popover element, so the phone can open it as a drawer (at the foot of this file); here it is
+   simply in place. Narrow (folded, or a window with no room), its rows are their icons alone: a container query, so
+   the width is all that decides. */
+.app-side {
+  position: fixed;
+  inset: 0 auto 0 0;
   z-index: 30;
-  height: var(--top-h);
-  padding: 0 12px 0 16px;
-  gap: 4px;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: var(--side-w);
+  height: auto;
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
   border: 0;
-  border-bottom: 1px solid var(--outline-variant);
+  border-right: 1px solid var(--outline-variant);
   background: var(--surface-container);
+  color: var(--on-surface);
+}
+.app-side .side-item {
+  flex: none;
+  min-height: 40px;
+  padding: 0 11px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.app-side .side-item[aria-expanded="true"] {
+  color: var(--on-surface); /* a page that is open */
+}
+.app-brand {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  font: var(--title-small);
+}
+.app-side-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-left: 10px;
+}
+.app-side-head .icon-btn {
+  width: 40px;
+  height: 40px;
+}
+.side-chats {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 12px;
+}
+.side-chats h2 {
+  margin: 0;
+  padding: 8px 11px;
+  color: var(--on-surface-variant);
+  font: var(--label-medium);
+}
+.side-chats ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.side-chats .side-item {
+  min-height: 36px;
+  font: var(--body-medium);
+}
+.app-side-foot {
+  flex: none;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.app-side .install-btn {
+  display: none; /* on a phone only (below) */
+}
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--shape-full);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font: var(--label-large);
+}
+.app-side .side-you {
+  padding: 0 6px;
+}
+.side-item .avatar {
+  flex: none;
+}
+@container (max-width: 80px) {
+  .side-item span:not(.avatar),
+  .side-chats,
+  .app-brand > span:last-child {
+    display: none;
+  }
+  .app-side-head {
+    padding-left: 0;
+  }
+  .app-side-head .app-brand {
+    flex: 0 0 40px;
+    justify-content: center;
+    height: 40px;
+  }
+}
+@media (min-width: 768px) {
+  .app-topbar {
+    display: none;
+  }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .app-shell {
+    --side-w: 56px;
+  }
+  .app-side-head .icon-btn {
+    display: none;
+  }
 }
 
 /* The sections. */
@@ -4240,26 +4716,12 @@ button.md-wiki:hover {
   top: 6px;
   right: 6px;
 }
-.cloud-form {
-  margin-top: 14px;
-}
-.cloud-form .row {
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-}
 
 /* ——————————————————————————————————————————————————————————————————————————————————————————————————————————————
    Phone and touch, in one place, last, so what they override is already drawn.
    (max-width: 767px) is the size: one page at a time under the top bar, the sheets rise from the bottom.
    (hover: none) is the finger: the standard density, 40px controls with a 48px hit area, and rows, tabs and fields of 48px.
    —————————————————————————————————————————————————————————————————————————————————————————————————————————————— */
-@keyframes sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-
 /* —— Phone: one page at a time under the top bar —— */
 @media (max-width: 767px) {
   :root {
@@ -4267,7 +4729,7 @@ button.md-wiki:hover {
   }
 
   .signin-pane .field,
-  .account-form .field {
+  .settings .field {
     font-size: 16px; /* stops iOS from zooming the page when the field is focused */
   }
   /* Tabs, fields and buttons a thumb can hit: see (hover: none) below. */
@@ -4290,25 +4752,68 @@ button.md-wiki:hover {
     max-width: 90%;
   }
 
-  /* A dialog is a bottom sheet: it rises from the foot of the screen, --shape-xl on its top corners, and keeps clear of the home bar. */
-  .app-dialog[open] {
-    width: 100%;
-    max-width: 100%;
-    max-height: min(90dvh, 760px);
-    margin: auto 0 0;
-    padding-bottom: calc(24px + env(safe-area-inset-bottom));
-    border-radius: var(--shape-xl) var(--shape-xl) 0 0;
-    animation: sheet-in var(--t-long) var(--ease);
+  /* Settings: the categories as a list, then the one you open in its place, with the way back in the bar. */
+  .settings[open] {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .settings[data-menu] .settings-body,
+  .settings:not([data-menu]) :is(.settings-nav, .settings-mark) {
+    display: none;
+  }
+  .settings:not([data-menu]) .settings-back {
+    display: inline-flex;
+  }
+  .settings-bar {
+    padding: 0 8px 0 20px;
+  }
+  .settings:not([data-menu]) .settings-bar {
+    padding-left: 8px;
+  }
+  .settings-nav {
+    padding: 8px 0 16px;
+    border-right: 0;
+  }
+  .settings-nav ul {
+    gap: 0;
+  }
+  .settings-nav .side-item {
+    min-height: 56px;
+    padding: 0 20px;
+    border-radius: 0;
+    color: var(--on-surface);
+  }
+  .settings-nav li {
+    border-bottom: 1px solid var(--outline-variant);
+  }
+  .settings-nav .side-item[aria-current]:not(:hover) {
+    background: transparent;
+    color: var(--on-surface);
+  }
+  .settings-more {
+    display: block;
+    color: var(--on-surface-variant);
+  }
+  .settings-page {
+    width: calc(100% - 24px);
+    margin: 20px auto 32px;
+  }
+  .settings-page > div:first-child {
+    padding: 0 8px;
+  }
+  .settings-card {
+    padding: 16px;
   }
 
-  /* A phone: one column, the page in front fills it (the others wait, hidden), the top bar scrolls sideways if it must,
-     and no status bar. Moving and expanding sections mean nothing here. */
+  /* A phone: one column, the page in front fills it (the others wait, hidden), under a bar with the menu
+     button and you, and no status bar. Moving and expanding sections mean nothing here. */
   :root {
-    --top-h: 44px;
+    --top-h: 48px;
   }
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--top-h) minmax(0, 1fr);
+    padding-left: 0;
     padding-top: env(safe-area-inset-top);
   }
   .side-pane,
@@ -4372,26 +4877,60 @@ button.md-wiki:hover {
     max-width: none;
   }
   .app-status,
-  .app-topbar-title,
   .pane-move,
   .pane-expand {
     display: none;
   }
   .app-topbar {
-    gap: 0;
-    padding: 0 2px 0 8px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    grid-area: 1 / 1;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface-container);
   }
-  .app-topbar > * {
-    flex: none;
+  /* The sidebar as a drawer over the page, from the left. */
+  .app-side {
+    width: min(300px, 84vw);
+    padding: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+    border-right: 0;
+    border-radius: 0 var(--shape-lg) var(--shape-lg) 0;
+    box-shadow: var(--elevation-3);
+    transform: translateX(-100%);
+    transition: transform var(--t-medium) var(--ease), overlay var(--t-medium) allow-discrete, display var(--t-medium) allow-discrete;
   }
-  .app-nav-btn {
-    width: 34px;
-    height: 36px;
+  .app-side:not(:popover-open) {
+    display: none;
   }
-  .app-nav-btn.install-btn {
-    display: grid;
+  .app-side:popover-open {
+    transform: none;
+  }
+  @starting-style {
+    .app-side:popover-open {
+      transform: translateX(-100%);
+    }
+  }
+  .app-side::backdrop {
+    background: var(--scrim);
+  }
+  .app-side .side-item {
+    min-height: 48px;
+  }
+  .app-side .side-item[data-front] {
+    background: var(--secondary-container); /* the page in front: a phone shows one */
+    color: var(--on-secondary-container);
+  }
+  .app-side .install-btn {
+    display: flex;
+  }
+  .app-side-head .icon-btn,
+  .app-side .side-you {
+    display: none; /* it doesn't fold, and you are in the bar */
+  }
+  .app-side-head {
+    min-height: 40px;
   }
 
   /* A phone: View in AR goes under the scene, not beside it, where there is no room. The scene keeps the top. */

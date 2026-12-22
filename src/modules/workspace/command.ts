@@ -105,7 +105,7 @@ export function sourceCommand(input: string): SourceCommand | null {
   m = text.match(FIND);
   if (m) return { kind: "find", query: m[1].replace(/^["“']|["”']$/g, "") };
   m = text.match(FILE);
-  if (m) return { kind: "open", path: m[1] };
+  if (m && !/^[\w-]+\.[\w.-]*[a-z]{2,}\//i.test(m[1])) return { kind: "open", path: m[1] }; // "github.com/vercel/next.js" is a web page
   return OPEN.test(text) ? { kind: "open" } : null;
 }
 

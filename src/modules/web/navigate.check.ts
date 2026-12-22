@@ -6,6 +6,9 @@ assert.equal(browserUrl("youtube", "ASMR"), "https://www.youtube.com/results?sea
 assert.equal(browserUrl("YouTube"), "https://www.youtube.com/");
 assert.equal(browserUrl("https://github.com/gpbacay", "arcane"), "https://github.com/search?q=arcane&type=repositories");
 assert.equal(browserUrl("example.com/docs"), "https://example.com/docs");
+assert.equal(browserUrl("github.com/gpbacay/arcane"), "https://github.com/gpbacay/arcane"); // a page of a site it knows
+assert.equal(browserUrl("https://github.com/gpbacay/arcane"), "https://github.com/gpbacay/arcane");
+assert.equal(browserUrl("github.com"), "https://github.com/");
 assert.equal(browserUrl("nytimes"), "https://www.nytimes.com/");
 // Words that name no site are a web search, made by the relay. Never Google's results page: it answers an automated
 // browser with a CAPTCHA (the screenshot that started this).

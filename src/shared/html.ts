@@ -7,8 +7,51 @@ export type Page = {
   title: string;
   /** One block per line: "# " starts a heading, "- " a list item. Links are written inline as [text](url). */
   text: string;
+  /** What the page gives whoever links to it: a picture and a sentence about itself (og:image, og:description). */
+  image?: string;
+  about?: string;
 };
-export type Result = { title: string; url: string; snippet: string };
+/** `image`: a small picture of it, `cover`: the page's own, full size. `date`: the day it is from, "2026-12-22". */
+export type Result = { title: string; url: string; snippet: string; image?: string; cover?: string; date?: string };
+
+const ADDRESS = /^https?:\/\/[^/\s]/;
+/** An address a picture can be shown from: https, as Arcanus's own page may be. */
+const picture = (src: unknown) => (typeof src === "string" && /^https:\/\/[^/\s"'<>]/.test(src) && src.length < 2000 ? src : undefined);
+
+// Google starts a dated result's snippet with its date: "Dec 22, 2026 ... It is", "6 days ago ... It is".
+const DATED = /^(?:([A-Z][a-z]{2,8} \d{1,2}, \d{4})|(\d+) (min|hour|day)(?:ute)?s? ago)\s*(?:\.{3}|…|[—–·])\s*/;
+const AGO: Record<string, number> = { min: 60_000, hour: 3_600_000, day: 86_400_000 };
+
+/** A result's words and its date apart: the date is about the page, not part of what it says (verify.ts would weigh its
+ *  numbers), and "6 days ago" is wrong a day later in a saved chat, so it is kept as the day it was. */
+export function dated(snippet: string, now = Date.now()): { snippet: string; date?: string } {
+  const m = snippet.match(DATED);
+  const at = m ? (m[1] ? Date.parse(`${m[1]} UTC`) : now - Number(m[2]) * AGO[m[3]]) : NaN;
+  return Number.isNaN(at) ? { snippet } : { snippet: snippet.slice(m![0].length), date: new Date(at).toISOString().slice(0, 10) };
+}
+
+/** A result with what else its engine said of it; what it didn't say is left out. */
+function result(title: string, url: string, snippet: string, more: { image?: unknown; cover?: unknown; date?: unknown } = {}): Result {
+  const said = dated(strip(snippet));
+  const [image, cover] = [picture(more.image), picture(more.cover)];
+  const date = said.date ?? (typeof more.date === "string" ? more.date.match(/^\d{4}-\d\d-\d\d/)?.[0] : undefined);
+  return { title: strip(title), url, snippet: said.snippet, ...(image && { image }), ...(cover && { cover }), ...(date && { date }) };
+}
+
+/** Links as a message keeps them: checked field by field (they are read back from storage, and came from the web), one
+ *  per address, cut to what a card shows. Undefined when there are none. */
+export function asLinks(value: unknown): Result[] | undefined {
+  const links: Result[] = [];
+  for (const v of Array.isArray(value) ? value : []) {
+    if (typeof v?.url !== "string" || !URL.canParse(v.url) || !ADDRESS.test(v.url) || links.some((l) => l.url === v.url)) continue;
+    const [image, cover] = [picture(v.image), picture(v.cover)];
+    const date = typeof v.date === "string" && /^\d{4}-\d\d-\d\d$/.test(v.date) && !Number.isNaN(Date.parse(v.date)) ? v.date : undefined;
+    const text = (t: unknown, max: number) => (typeof t === "string" ? t.replace(/\s+/g, " ").trim().slice(0, max) : "");
+    links.push({ title: text(v.title, 200) || v.url, url: v.url, snippet: text(v.snippet, 300), ...(image && { image }), ...(cover && { cover }), ...(date && { date }) });
+    if (links.length === 8) break;
+  }
+  return links.length ? links : undefined;
+}
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", copy: "©" };
 
@@ -35,6 +78,16 @@ const bare = (html: string) =>
     const href = attrs.match(/\bhref\s*=\s*("[^"]*"|'[^']*')/i)?.[1];
     return `<${close}${name}${href ? ` href=${href}` : ""}>`;
   });
+
+/** What a page's <meta> says under the first of `names` it has. */
+function meta(html: string, ...names: string[]) {
+  const head = html.split(/<body\b/i, 1)[0];
+  for (const name of names) {
+    const tag = head.match(new RegExp(`<meta\\b[^>]*\\b(?:property|name)\\s*=\\s*["']${name}["'][^>]*>`, "i"))?.[0];
+    const content = tag?.match(/\bcontent\s*=\s*("[^"]*"|'[^']*')/i)?.[1].slice(1, -1);
+    if (content?.trim()) return strip(content);
+  }
+}
 
 /** A page as readable text with its links inline, capped at `max` characters. Code (<pre>) comes back fenced with ```,
  *  its lines as they were; a heading as "#" to "######" by its level. */
@@ -69,7 +122,10 @@ export function readHtml(html: string, url: string, max = 60_000): Page {
     .map((line) => line.replace(/[ \t ]+/g, " ").trim())
     .filter((line) => line && !/^(?:-|#{1,6})$/.test(line))
     .map((line) => line.replace(/^\u0000(\d+)\u0000$/, (_, i: string) => `\`\`\`\n${code[Number(i)]}\n\`\`\``));
-  return { url, title, text: lines.join("\n").slice(0, max) };
+  const shown = meta(html, "og:image", "og:image:url", "twitter:image");
+  const image = picture(shown && URL.canParse(shown, url) ? new URL(shown, url).href : undefined);
+  const about = meta(html, "og:description", "description", "twitter:description");
+  return { url, title, text: lines.join("\n").slice(0, max), ...(image && { image }), ...(about && { about }) };
 }
 
 /** The page's words without link targets: what the language model reads. */
@@ -134,7 +190,7 @@ export function readBrief(markdown: string): Result[] {
 }
 
 type Searx = {
-  results?: { title?: string; url?: string; content?: string; engines?: string[] }[];
+  results?: { title?: string; url?: string; content?: string; engines?: string[]; thumbnail?: string; img_src?: string; publishedDate?: string | null }[];
   answers?: (string | { answer?: string; url?: string })[];
   infoboxes?: { infobox?: string; id?: string; content?: string; urls?: { url?: string }[] }[];
 };
@@ -144,16 +200,16 @@ type Searx = {
  *  twice keeps its first words. `engines`: the engines that answered, most results first. */
 export function readSearxng(json: unknown): { results: Result[]; engines: string[] } {
   const j = (json ?? {}) as Searx;
-  const hits = [
+  const hits: ({ [key in keyof Result]?: string | null } | undefined)[] = [
     ...(j.answers ?? []).map((a) => (typeof a === "string" ? undefined : { title: a.answer, url: a.url, snippet: a.answer })),
     ...(j.infoboxes ?? []).map((b) => ({ title: b.infobox, url: /^https?:/.test(b.id ?? "") ? b.id : b.urls?.[0]?.url, snippet: b.content })),
-    ...(j.results ?? []).map((r) => ({ title: r.title, url: r.url, snippet: r.content })),
+    ...(j.results ?? []).map((r) => ({ title: r.title, url: r.url, snippet: r.content, image: r.thumbnail, cover: r.img_src, date: r.publishedDate })),
   ];
   const results: Result[] = [];
   for (const h of hits) {
     // A site is needed: an engine that cloaks its links gave "http:///go/v1/…".
-    if (!h?.title || !h.url || !/^https?:\/\/[^/\s]/.test(h.url) || results.some((r) => r.url === h.url)) continue;
-    results.push({ title: strip(h.title), url: h.url, snippet: strip(h.snippet ?? "") });
+    if (!h?.title || !h.url || !ADDRESS.test(h.url) || results.some((r) => r.url === h.url)) continue;
+    results.push(result(h.title, h.url, h.snippet ?? "", h));
     if (results.length >= 14) break;
   }
   const count = new Map<string, number>();
@@ -165,13 +221,20 @@ export function readSearxng(json: unknown): { results: Result[]; engines: string
  *  Throws on a refusal or any other page. */
 export function readGoogleCse(jsonp: string): Result[] {
   const j = JSON.parse(jsonp.slice(jsonp.indexOf("{"), jsonp.lastIndexOf("}") + 1)) as {
-    results?: { titleNoFormatting?: string; unescapedUrl?: string; contentNoFormatting?: string }[];
+    results?: {
+      titleNoFormatting?: string;
+      unescapedUrl?: string;
+      contentNoFormatting?: string;
+      richSnippet?: { cseThumbnail?: { src?: string }; cseImage?: { src?: string }; metatags?: { articlePublishedTime?: string } };
+    }[];
     error?: { message?: string };
   };
   if (j.error) throw new Error(`Google: ${j.error.message ?? "refused"}`);
-  return (j.results ?? []).flatMap((r) =>
-    r.titleNoFormatting && /^https?:\/\/[^/\s]/.test(r.unescapedUrl ?? "") ? [{ title: strip(r.titleNoFormatting), url: r.unescapedUrl!, snippet: strip(r.contentNoFormatting ?? "") }] : [],
-  );
+  return (j.results ?? []).flatMap((r) => {
+    if (!r.titleNoFormatting || !ADDRESS.test(r.unescapedUrl ?? "")) return [];
+    const rich = r.richSnippet;
+    return [result(r.titleNoFormatting, r.unescapedUrl!, r.contentNoFormatting ?? "", { image: rich?.cseThumbnail?.src, cover: rich?.cseImage?.src, date: rich?.metatags?.articlePublishedTime })];
+  });
 }
 
 /** Results from the Wikipedia search API (list=search, format=json). */

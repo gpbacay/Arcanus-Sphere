@@ -9,6 +9,7 @@
 // A confirmed answer is also kept as a file in .arcanus/knowledge, with its sources and date, so the next time it is
 // asked it comes from Arcanus's own books, offline. What was rejected is not kept.
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
+import type { Result } from "@/shared/html";
 import { errorText } from "@/shared/store";
 import { slug } from "@/modules/harness";
 import { settle, thought } from "@/modules/mind";
@@ -27,6 +28,8 @@ export type Researched = {
    *  answer itself; unbacked() then checks what it wrote against `said`. */
   said: Map<string, string>;
   evidence: string[];
+  /** The pages of the sites it rests on: those that agree, or, when none do, those it read. */
+  links: Result[];
   /** The sentence the sites agree on, when they do: what is said when the language model can't write it. */
   answer?: string;
   /** Keep what was said as a book (.arcanus/knowledge), with the sites it came from, so it is known offline next time.
@@ -59,6 +62,8 @@ export async function research(question: string, parent: string | null, onStep?:
   const said = new Map<string, string>();
   const tried = new Set<string>(); // queries searched, in lower case
   const pages: string[] = []; // result addresses, best first: what may be read
+  const results: Result[] = [];
+  const linksOf = (sites: string[]) => sites.flatMap((site) => results.find((r) => siteOf(r.url) === site) ?? []);
   const read = new Set<string>(); // sites already read
   const steps: string[] = []; // what each round did, for the trace
   let verdict: Verdict = verify(question, said);
@@ -103,10 +108,11 @@ export async function research(question: string, parent: string | null, onStep?:
       if (round === 1 && found.check && (await showCheck(found.check, question))) {
         settle(step, { content: "The search engine asked for a person", detail: found.check });
         const kept = thought("keep_best", "Waiting for you to clear the check", { parents: [step] });
-        return { line: checkLine(found.check), known: false, kept, said: new Map(), evidence: [], keep: () => undefined, step: { label: "Waiting for you", description: `${found.engine} answered alone: the search engine asked for a person`, results: [found.check], kind: "search" } };
+        return { line: checkLine(found.check), known: false, kept, said: new Map(), evidence: [], links: [], keep: () => undefined, step: { label: "Waiting for you", description: `${found.engine} answered alone: the search engine asked for a person`, results: [found.check], kind: "search" } };
       }
       const more = sourcesOf(found.results, found.brief);
       merge(said, more);
+      results.push(...found.results);
       pages.push(...found.results.map((r) => r.url).filter((url) => /^https?:/.test(url) && !pages.includes(url)));
       settle(step, { content: `Searched ${found.engine || "the web"}`, detail: `${more.size} sites`, results: [...more.keys()].slice(0, 6) });
       steps.push(`searched "${query}"`);
@@ -142,6 +148,7 @@ export async function research(question: string, parent: string | null, onStep?:
       kept,
       said,
       evidence,
+      links: linksOf([...said.keys()].slice(0, EVIDENCE_SITES)),
       keep,
       step: { label: "Checked the web: not confirmed", description: verdict.why + tries, results: verdict.sites.slice(0, 4), kind: "search", output: evidence.join("\n") },
     };
@@ -154,6 +161,7 @@ export async function research(question: string, parent: string | null, onStep?:
     kept,
     said,
     evidence,
+    links: linksOf(sites),
     answer: best.text.replace(/\s+([.,;:!?])/g, "$1"),
     keep: (answer, backers = sites) => keep(answer, backers),
     step: { label: `Checked the web: ${sites.length} sites agree`, description: `on "${best.anchor}"${best.against.length ? ` · ${best.against.length} disagreed` : ""}${tries}`, results: sites.slice(0, 4), kind: "search", output: evidence.join("\n") },

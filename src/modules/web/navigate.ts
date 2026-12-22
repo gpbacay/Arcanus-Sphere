@@ -66,7 +66,8 @@ export function browserUrl(site: string, query = ""): string {
   const q = query.trim().replace(/^(?:search(?:\s+for)?|look up|find)\s+/i, "").trim();
   const raw = site.trim();
   const hit = known(raw);
-  if (hit) return q ? hit.search(q) : hit.home;
+  // "github.com/gpbacay/arcane" is a page of it, not its home: opened as the address it is, below.
+  if (hit && (q || !/^(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}\/\S+$/i.test(raw))) return q ? hit.search(q) : hit.home;
   if (/^https?:\/\//i.test(raw)) {
     const url = new URL(raw);
     const on = known(url.hostname);

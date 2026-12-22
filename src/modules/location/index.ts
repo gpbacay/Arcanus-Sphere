@@ -5,6 +5,7 @@
 // Offline: the GPS keeps working (a phone's satellite fix needs no network; a desktop's Wi-Fi location does), the last
 // fix is kept per account so a later visit still knows it, and places are named from public/geo/places.json.
 import { scopedKey } from "@/modules/account";
+import { openArtifact } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import {
   airportFor,
@@ -18,6 +19,7 @@ import {
   nearest,
   placeLabel,
   placeLine,
+  simplify,
   steady,
   wayProgress,
   wayReply,
@@ -34,7 +36,7 @@ import {
   type TripAsk,
 } from "./geo";
 
-export { coordinates, placeName, type Fix, type Near } from "./geo";
+export { coordinates, placeName, stillMap, wayNote, type Fix, type Leg, type Near } from "./geo";
 
 /** The world map's tab: its file in .arcanus/artifacts/. */
 export const MAP = "world-map.html";
@@ -68,6 +70,67 @@ export type MapWay = {
 export const trip = new Store<{ current: MapWay | null }>({ current: null });
 /** One line for the reply's context while the world map is the artifact on screen. */
 export const mapContext = () => (trip.state.current ? `On the world map: ${trip.state.current.reply}` : "");
+
+/**
+ * The world map in small, under a reply that used it (chat/MapCard.tsx): the way or the pin it showed, kept with the
+ * message, so pressing it later puts that back on the map. `way` null: nothing to point at, the whole world. `you`: the
+ * pin is where this device was.
+ */
+export type MapCard = { way: Omit<MapWay, "line"> | null; you?: boolean };
+
+/** The card for an answer about a way or a place: what it drew, or the whole world when it drew nothing (no such place). */
+export function cardFor(reply: string): MapCard {
+  const way = trip.state.current;
+  if (way?.reply !== reply) return { way: null }; // another conversation's, or the one before
+  const { line, ...kept } = way; // `line` is the legs end to end: put back when it is shown
+  if (!line.length) return { way: kept };
+  // A road's every bend is thousands of points, saved again with each message: 8 m off is nothing on a map.
+  const turns = way.steps?.flatMap((s) => (s.at ? [s.at] : []));
+  return { way: { ...kept, legs: way.legs.map((leg) => ({ ...leg, line: simplify(leg.line, 8, turns) })) } };
+}
+
+/** The card for where this device is, or the whole world when that isn't known: the map is where you can pin it. */
+export async function hereCard(): Promise<MapCard> {
+  const { fix } = gps.state;
+  if (!fix) return { way: null };
+  const near = await nearPlace(fix);
+  const name = near && near.km < 15 ? placeLabel({ name: near.place[0], detail: named(near.place) }, true) : "Your location";
+  const reply = `${name}, at ${coordinates(fix)}.`;
+  return { you: true, way: { kind: "place", from: null, to: { name, lat: fix.lat, lon: fix.lon }, legs: [], label: reply, reply } };
+}
+
+/** The card for the world map as it is now: its way or its pin, else where this device is. */
+export const mapCard = async () => (trip.state.current ? cardFor(trip.state.current.reply) : hereCard());
+
+/** Open the world map on what a card shows. */
+export function openCard({ way, you }: MapCard) {
+  const now = trip.state.current;
+  const fix = gps.state.fix;
+  // Where you are, with nothing else on the map: it is centered on you already, and a pin would only cover the dot.
+  const there = you && !now && fix && way && distanceKm(fix.lat, fix.lon, way.to.lat, way.to.lon) < 0.1;
+  if (way && !there) {
+    latest++; // a way still being found gives way to this one
+    // Set even when it is the one shown: the map moves back to it.
+    trip.set({ current: now?.reply === way.reply ? now : { ...way, line: way.legs.flatMap((leg) => leg.line) } });
+  }
+  openArtifact(MAP);
+}
+
+const isAt = (p: unknown): p is At => Number.isFinite((p as At | null)?.lat) && Number.isFinite((p as At | null)?.lon);
+/** A card read back from storage: one from an older version, or edited, that can't be drawn is dropped. */
+export function savedCard(value: unknown): MapCard | undefined {
+  const card = value as Partial<MapCard> | null | undefined;
+  if (!card || typeof card !== "object" || card.way === undefined) return undefined;
+  const { way } = card;
+  if (!way) return { way: null };
+  const drawn =
+    isAt(way.to) &&
+    [way.to.name, way.reply, way.label].every((s) => typeof s === "string") &&
+    (!way.from || isAt(way.from)) &&
+    Array.isArray(way.legs) &&
+    way.legs.every((leg) => Array.isArray(leg?.line) && leg.line.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])));
+  return drawn ? { way, you: card.you === true || undefined } : undefined;
+}
 
 /** off: not asked yet · asking: waiting for the first fix · live: fixes coming in · denied / unavailable: no fix. */
 export type GpsStatus = "off" | "asking" | "live" | "denied" | "unavailable";

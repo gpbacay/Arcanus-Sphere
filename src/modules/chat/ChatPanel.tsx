@@ -7,11 +7,12 @@ import { voice } from "@/modules/voice";
 import { closePane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
-import { COMPOSER_ID, Composer } from "./Composer";
-import { discard, releaseHeld, useBusyHere } from "./conversation";
+import { Composer } from "./Composer";
+import { discard, useBusyHere } from "./conversation";
+import { startNew } from "./Conversations";
 import { Icon } from "./parts";
 import { Thread } from "./Thread";
-import { chatStore, newChat, rename, select, selectCurrent, undo } from "./store";
+import { chatStore, rename, select, selectCurrent, undo } from "./store";
 
 type Mood = "off" | "ready" | "thinking" | "speaking";
 
@@ -97,13 +98,6 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
     setMenuOpen(false);
   }
 
-  function startNew() {
-    newChat();
-    releaseHeld();
-    setMenuOpen(false);
-    document.getElementById(COMPOSER_ID)?.focus();
-  }
-
   function commitRename() {
     if (renaming) rename(renameValue, renaming);
     setRenaming(null);
@@ -172,7 +166,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
               {!shown.length ? <p className="menu-empty">No conversation matches.</p> : null}
             </div>
             <div className="menu-sep" />
-            <button type="button" role="menuitem" className="menu-item" onClick={startNew}>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => (setMenuOpen(false), startNew())}>
               New conversation
             </button>
             <button

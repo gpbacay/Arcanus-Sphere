@@ -6,6 +6,8 @@ import { useStore } from "@/shared/store";
 import { ChainOfThoughtTrace, type ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { booting, discard, live, resend, retry, speak, useBusyHere } from "./conversation";
+import { LinkCard, Sources } from "./Links";
+import { MapCard } from "./MapCard";
 import { linkMentions } from "./mention";
 import { Markdown } from "@/shared/ui/markdown";
 import { MAX, chatStore, selectCurrent, setEditing, setReplyTo, type Msg } from "./store";
@@ -187,7 +189,7 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
       {message.text ? (
         message.role === "assistant" && message.kind !== "command" ? (
           <div className="msg-bubble md">
-            <Markdown text={message.text} />
+            <Markdown text={message.text} end={message.sources ? <Sources links={message.sources} /> : null} />
           </div>
         ) : message.role === "user" ? (
           <UserText text={message.text} files={message.files} />
@@ -195,6 +197,8 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
           <div className="msg-bubble">{message.text}</div>
         )
       ) : null}
+      {message.map ? <MapCard card={message.map} /> : null}
+      {message.link ? <LinkCard page={message.link} /> : null}
       <div className="msg-actions">
         <time dateTime={new Date(message.at).toISOString()}>{clock(message.at)}</time>
         {message.kind === "command" ? null : (

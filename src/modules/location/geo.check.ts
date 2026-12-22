@@ -17,11 +17,14 @@ import {
   placeLabel,
   placeLine,
   placeName,
+  simplify,
   splitFerries,
+  stillMap,
   wayProgress,
   steady,
   transitWay,
   tripAsk,
+  wayNote,
   wayReply,
   whereLine,
   withoutYou,
@@ -360,5 +363,28 @@ assert.equal(wayProgress(path, marks, path[3]).left, 0);
 const back: [number, number][] = [[125, 7], [125, 7.002], [125, 7]];
 assert.equal(wayProgress(back, back, [125, 7.001]).next, 1);
 assert.equal(wayProgress(back, back, [125, 7.001], 1).next, 2);
+
+// The small map under a reply: a line loses only what doesn't show, and a turn stays whatever its place.
+const bend: [number, number][] = [[125, 7], [125.00001, 7.001], [125, 7.002], [125.01, 7.002]];
+assert.deepEqual(simplify(bend, 8), [bend[0], bend[2], bend[3]]);
+assert.deepEqual(simplify(bend, 8, [bend[1]]), bend);
+assert.deepEqual(simplify(bend.slice(0, 2), 8), bend.slice(0, 2));
+const box = { width: 360, height: 148, pad: [64, 34] as [number, number], close: 15 };
+// One place: in the middle, as close as asked, on the tile OpenStreetMap gives it.
+const pin = stillMap([[[125.6128, 7.0731]]], { ...box, close: 11 });
+assert.equal(pin.zoom, 11);
+assert.deepEqual(pin.lines[0][0].map(Math.round), [180, 74]);
+assert.ok(pin.tiles.some((t) => t.x === 1738 && t.y === 983 && t.left <= 180 && t.left + 256 > 180), JSON.stringify(pin.tiles));
+// The box is covered whole, and every point is inside the padding, near or far.
+for (const line of [bend, greatCircle({ lat: 7.07, lon: 125.61 }, { lat: 35.68, lon: 139.69 }), greatCircle({ lat: 35.68, lon: 139.69 }, { lat: 34.05, lon: -118.24 })]) {
+  const still = stillMap([line, [line.at(-1)!]], box);
+  for (const [x, y] of still.lines.flat()) assert.ok(x >= 63.9 && x <= 296.1 && y >= 33.9 && y <= 114.1, `${x},${y} at zoom ${still.zoom}`);
+  for (const [x, y] of [[0, 0], [359, 0], [0, 147], [359, 147]]) assert.ok(still.tiles.some((t) => t.left <= x && x < t.left + 256 && t.top <= y && y < t.top + 256), `${x},${y} has no tile`);
+}
+// The drive after a flight over the Pacific starts where it lands, not a world away.
+const [flown, driven] = stillMap([greatCircle({ lat: 35.68, lon: 139.69 }, { lat: 34.05, lon: -118.24 }), [[-118.24, 34.05], [-118.2, 34]]], box).lines;
+assert.ok(Math.abs(flown.at(-1)![0] - driven[0][0]) < 0.01);
+assert.equal(wayNote({ km: 8.4, minutes: 25, mode: "driving" }), "8.4 km · 25 minutes by car");
+assert.equal(wayNote({}), "In a straight line: no way found");
 
 console.log("geo ok");

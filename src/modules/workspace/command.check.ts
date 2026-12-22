@@ -34,6 +34,7 @@ assert.deepEqual(sourceCommand("Open your source code."), { kind: "open" });
 assert.deepEqual(sourceCommand("show me your own code"), { kind: "open" });
 assert.deepEqual(sourceCommand("open page.tsx"), { kind: "open", path: "page.tsx" });
 assert.deepEqual(sourceCommand("please read your file src/modules/voice/client.ts"), { kind: "open", path: "src/modules/voice/client.ts" });
+assert.equal(sourceCommand("open github.com/vercel/next.js"), null); // a web page, not a file
 assert.deepEqual(sourceCommand("git status"), { kind: "status" });
 assert.deepEqual(sourceCommand("what branch are you on?"), { kind: "status" });
 assert.deepEqual(sourceCommand("what changed in your code"), { kind: "status" });

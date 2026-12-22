@@ -40,7 +40,7 @@ export const EARLIER = "", CALL_TURNS = [], NOT_ORDERS = "", ONLY_ASKED = "";
 // device, mind, location, web
 export const deviceCommand = nothing, movedOn = () => {}, plainText = same, sentTooSoon = no, writeNote = later;
 export const thought = () => "t", settle = () => {}, revise = () => {}, interrupted = () => {};
-export const MAP = "map.html", mapContext = () => "", go = later, SEARCH = "";
+export const MAP = "map.html", mapContext = () => "", savedCard = nothing, asLinks = () => undefined, go = later, SEARCH = "";
 // workspace
 export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
 export const writeFile = later, createSkill = later, fileCommand = nothing, guardrails = later, instructions = later, linkedNotes = list, memories = list;

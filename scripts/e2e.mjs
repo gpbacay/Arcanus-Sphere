@@ -166,8 +166,16 @@ try {
     throw new Error(`Timed out after ${seconds} s waiting for ${what}`);
   };
   const click = async (selector) => {
-    const [x, y] = JSON.parse(await page(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+r.height/2])})()`));
+    const [x, y] = JSON.parse(await page(`(()=>{const r=[...document.querySelectorAll(${JSON.stringify(selector)})].find((e)=>e.checkVisibility()).getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+r.height/2])})()`));
     for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
+  /** A row of the sidebar, which on a phone is behind the menu button. */
+  const nav = async (label) => {
+    if (await page(`document.querySelector('[aria-label="Menu"]').checkVisibility()`)) {
+      await click('[aria-label="Menu"]');
+      await sleep(500);
+    }
+    await click(`.app-side [aria-label="${label}"]`);
   };
   const type = async (selector, value) => {
     await page(`document.querySelector(${JSON.stringify(selector)}).focus()`);
@@ -351,19 +359,19 @@ try {
     await send("Emulation.clearDeviceMetricsOverride");
     await tab("AR Engine");
     await sleep(800);
-    await click('[aria-label="Settings"]');
-    await until("the Settings dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
+    await nav("Settings");
+    await until("the Settings dialog", () => page(`!!document.querySelector("dialog.settings[open]")`), 5);
     await sleep(500);
     await shoot("settings.png");
-    await click('.app-dialog [aria-label="Close"]');
-    await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
-    // The Account dialog: text fields, a text button beside a filled one.
+    await click('.settings [aria-label="Close"]');
+    await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.settings[open]")`), 5);
+    // Settings on its Account category: text fields and a filled button.
     await click('[aria-label="Account"]');
-    await until("the Account dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
+    await until("the Account dialog", () => page(`!!document.querySelector("dialog.settings[open]")`), 5);
     await sleep(500);
     await shoot("account.png");
-    await click('.app-dialog [aria-label="Close"]');
-    await until("the Account dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
+    await click('.settings [aria-label="Close"]');
+    await until("the Account dialog closed", () => page(`!document.querySelector("dialog.settings[open]")`), 5);
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     // A phone has a finger, not a mouse: the touch sizes are under (hover: none), which a phone-sized window doesn't match until touch is emulated.
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -371,28 +379,28 @@ try {
     // A phone shows one pane at a time, and the one that was open last is not always the chat.
     // A web answer opens the search engine, which can stay in front of the chat: press Chat (on a phone that brings an open pane to the front) until the thread is what shows.
     for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
-      await click('.app-nav-btn[aria-label="Chat"]');
+      await nav("Chat");
       await sleep(800);
     }
     log(`shots: touch emulated: ${await page(`matchMedia("(hover: none)").matches + " · actions opacity " + getComputedStyle([...document.querySelectorAll(".msg-actions")].at(-1)).opacity + " · icon button " + (document.querySelector(".panel-head .icon-btn")?.getBoundingClientRect().width)`)}`);
     await shoot("phone.png");
     log(`shots: sideways scroll on the phone: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
-    // The phone's two other faces: a dialog as a bottom sheet, and the Operating System page (touch sizes).
-    await step("the Settings sheet on the phone", async () => {
-      await click('[aria-label="Settings"]');
-      await until("the Settings dialog", () => page(`!!document.querySelector("dialog.app-dialog[open]")`), 5);
+    // The phone's two other faces: Settings as a list of its categories, and the Operating System page (touch sizes).
+    await step("Settings on the phone", async () => {
+      await nav("Settings");
+      await until("the Settings dialog", () => page(`!!document.querySelector("dialog.settings[open]")`), 5);
       await sleep(600);
       await shoot("phone-settings.png");
-      await click('.app-dialog [aria-label="Close"]');
-      await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.app-dialog[open]")`), 5);
+      await click('.settings [aria-label="Close"]');
+      await until("the Settings dialog closed", () => page(`!document.querySelector("dialog.settings[open]")`), 5);
     });
     await step("the Operating System on the phone", async () => {
-      await click('.app-nav-btn[aria-label="Operating System"]');
+      await nav("Operating System");
       await sleep(900);
       await shoot("phone-os.png");
       log(`shots: sideways scroll on the phone's Operating System: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
       for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
-        await click('.app-nav-btn[aria-label="Chat"]');
+        await nav("Chat");
         await sleep(800);
       }
     });
