@@ -34,7 +34,10 @@ function Reading({ label, title, onClose }: { label: string; title?: string; onC
 /** Which language model writes the replies, and the way to change it now. ARC 1 is built in: shown, not changeable. */
 function ModelPick() {
   const chosen = useStore(chosenModel, (s) => s.size);
-  useStore(llm.state, (s) => s.status); // Qwen3 taking over from SmolLM2 changes the detail
+  // Both change what stands in: Qwen3 taking over (state), and its own load moving or failing (next).
+  useStore(llm.state, () => llm.standIn());
+  const standIn = useStore(llm.next, () => llm.standIn());
+  const note = !standIn ? "" : llm.next.state.status === "error" ? " · failed" : " · loading";
   const cloud = cloudOn() ? cloudSettings().model : "";
   const sizes = (Object.keys(MODELS) as ModelSize[]).filter((size) => size !== "qwen" || hasGpu());
   return (
@@ -44,7 +47,7 @@ function ModelPick() {
       className="model-pick"
       trigger={
         <>
-          <span className="truncate">{cloud || MODELS[chosen].label}</span>
+          <span className="truncate">{cloud || MODELS[chosen].label + note}</span>
           <Icon name="chevron" size={12} />
         </>
       }

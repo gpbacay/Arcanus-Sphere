@@ -332,7 +332,7 @@ async function buildLive(prior: Msg[], user: Msg, plan: Plan, from: string): Pro
   const attached = handed.length
     ? thought("retrieve", handed.length === 1 ? "Reading a file you attached" : `Reading ${handed.length} files you attached`, { parents: [from], results: filesNow().map(shortPath) })
     : null;
-  const context = thought("aggregate", "Gathered what SmolLM2 will read", { parents: [from, source, attached], detail: description, results });
+  const context = thought("aggregate", `Gathered what ${writerLabel()} will read`, { parents: [from, source, attached], detail: description, results });
   // Only its own facts are evidence: a recalled note may have nothing to do with the question.
   return { turns, step: { label: "Context", description, results }, evidence: own, context };
 }
@@ -421,7 +421,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
   const step: ThoughtStep | null = lines.length
     ? { label: "Context", description: `${used.toLocaleString()} of ${BUDGET.toLocaleString()} characters`, results: lines }
     : null;
-  const context = thought("aggregate", "Gathered what SmolLM2 will read", {
+  const context = thought("aggregate", `Gathered what ${writerLabel()} will read`, {
     parents: [from, ...sources],
     detail: `${used.toLocaleString()} of ${BUDGET.toLocaleString()} characters`,
     results: lines,
@@ -901,12 +901,13 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     const ready = cloud || llm.state.state.status === "ready";
     // A riddle or a word problem: Qwen3 reasons first (up to ~100 s), typed only. Nothing of it is shown, so say so.
     const reasons = !spoken && !skill && !cloud && !plan.facts?.length && llm.size() === "qwen" && needsReasoning(meant.text);
-    const where = cloud ? "Writing in the cloud" : reasons ? "Thinking it through, then writing on this device" : "Writing on this device";
+    const standIn = cloud ? "" : llm.standIn();
+    const where = cloud ? "Writing in the cloud" : reasons ? "Thinking it through, then writing on this device" : `Writing on this device${standIn ? ` · standing in: ${standIn}` : ""}`;
     show([...trace, writing(ready ? where : "Waiting for the model to load on this device")]);
     const generating = thought("generate", "Writing the reply", {
       parents: [built.context],
       active: true,
-      detail: ready ? `${writer} is writing` : "waiting for SmolLM2 to load",
+      detail: ready ? `${writer} is writing` : `waiting for ${writer} to load`,
     });
     // A reply grounded in its own notes is about itself, so it is said by itself (asSelf), whatever the model slipped into.
     // Every reply with facts keeps their years and pronouns: "2015" and "she" from notes that say 2025 and he are put back.
@@ -967,7 +968,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
       say(notes ?? NO_MODEL);
       finish(notes ?? NO_MODEL, [
         ...trace,
-        { label: "SmolLM2 unavailable", description: errorText(err) },
+        { label: `${writer} unavailable`, description: errorText(err) },
         ...(notes ? [{ label: "Answered from memory", description: "The recalled notes, read as they are" }] : []),
       ]);
       return;
@@ -1000,12 +1001,12 @@ async function answer(chatId: string, prior: Msg[], user: Msg, skill = agentOf(c
     // A reply cut after a clause ("I am online,") ends on a full stop, not the comma.
     let text = cutOff || strayed ? said.join(" ").replace(/[\s,;:–—-]+$/, ".") || wholeSentences(written) : written;
     const wrote = result.cached
-      ? { label: "Recalled an earlier reply", description: "Same prompt as before, and SmolLM2 writes the same words for it, so it didn't run again" }
+      ? { label: "Recalled an earlier reply", description: "Same prompt as before, and the model writes the same words for it, so it didn't run again" }
       : {
           label: `${result.cloud ?? MODELS[result.local ?? llm.size()].label} wrote this`,
           description: result.cloud
             ? `First word in ${(result.firstMs / 1000).toFixed(1)} s · about ${result.tokens} tokens · in the cloud`
-            : `First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}${result.fellBack ? ` · the cloud model couldn't (${result.fellBack.slice(0, 120)})` : ""}`,
+            : `${result.standIn ? `Standing in: ${result.standIn} · ` : ""}First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}${result.fellBack ? ` · the cloud model couldn't (${result.fellBack.slice(0, 120)})` : ""}`,
         };
     const grounded = built.evidence.length ? grounding(text, built.evidence) : null;
     // The reply as written, said now that it has passed every check.
@@ -1075,11 +1076,11 @@ async function answerCall(chatId: string, user: Msg, decision: string, stale: ()
     { label: "Read the message", description: user.text },
     { label: "Called by name", description: 'A call for attention, read as "Are you there? Are you listening?"' },
   ];
-  const writing: ThoughtStep[] = [...trace, { label: "SmolLM2", description: "Writing on this device", status: "active" }];
+  const writing: ThoughtStep[] = [...trace, { label: writerLabel(), description: "Writing on this device", status: "active" }];
   const reply = live.state.reply;
   if (reply?.times) stamp(reply.times, writing); // the same array `show` keeps, so these steps are timed too
   live.set({ reply: { ...reply, chatId, to: user.id, trace: writing, text: "" } });
-  const said = thought("generate", "Answering my name", { parents: [decision], active: true, detail: "SmolLM2, sampled" });
+  const said = thought("generate", "Answering my name", { parents: [decision], active: true, detail: `${writerLabel()}, sampled` });
   const drafts: string[] = [];
   try {
     // ponytail: up to 4 drafts. Measured: 12 of 12 calls were answered within 3.
@@ -1089,7 +1090,7 @@ async function answerCall(chatId: string, user: Msg, decision: string, stale: ()
       const text = answersCall(written.text);
       if (text) {
         settle(said, { content: "Answered my name", detail: drafts.length ? `${drafts.length + 1} drafts` : "first draft" });
-        return { text, said, trace: [...trace, { label: `${MODELS[written.local ?? llm.size()].label} wrote this`, description: `Sampled, so the words differ from call to call${drafts.length ? ` · ${drafts.length} drafts set aside` : ""}` }] };
+        return { text, said, trace: [...trace, { label: `${MODELS[written.local ?? llm.size()].label} wrote this`, description: `${written.standIn ? `Standing in: ${written.standIn} · ` : ""}Sampled, so the words differ from call to call${drafts.length ? ` · ${drafts.length} drafts set aside` : ""}` }] };
       }
       drafts.push(written.text);
     }

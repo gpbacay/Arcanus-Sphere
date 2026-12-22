@@ -9,7 +9,7 @@ import { cloudOn, cloudSettings, cloudWrite } from "./cloud";
 
 export type Turn = { role: "system" | "user" | "assistant"; content: string };
 /** `prompted`: the prompt's length in tokens; `reused`: how many of them came from the last reply's KV cache. */
-export type Written = { text: string; /** The model on this device that wrote it. */ local?: ModelSize; tokens: number; firstMs: number; perSecond: number; prompted?: number; reused?: number; cached?: boolean; /** The cloud model that wrote it. */ cloud?: string; /** Why the cloud model didn't, so SmolLM2 did. */ fellBack?: string };
+export type Written = { text: string; /** The model on this device that wrote it. */ local?: ModelSize; tokens: number; firstMs: number; perSecond: number; prompted?: number; reused?: number; cached?: boolean; /** The cloud model that wrote it. */ cloud?: string; /** Why the cloud model didn't, so SmolLM2 did. */ fellBack?: string; /** Why SmolLM2 wrote though Qwen3 is chosen. */ standIn?: string };
 type Pending = { onToken: (text: string) => void; resolve: (r: Written) => void; reject: (e: Error) => void };
 
 // The two sizes of SmolLM2. Scored by `npm run eval` on the same 26 messages: 135M passed 19 and 360M passed 24,
@@ -66,11 +66,21 @@ class Llm {
   private running: ModelSize | null = null;
   /** Counts the choices made: a Qwen3 that finishes loading after another model was chosen is let go. */
   private epoch = 0;
+  /** Qwen3's own load, behind SmolLM2: its progress, or why it failed. */
+  next = new Store<LoadState>(IDLE);
 
   /** The model writing replies now: the one chosen, except that SmolLM2-135M writes for Qwen3 until Qwen3 is ready. */
   size(): ModelSize {
     const chosen = modelSize();
     return chosen === "qwen" && !this.upgraded ? "small" : chosen;
+  }
+
+  /** Why SmolLM2-135M is writing though Qwen3 is chosen; "" when the chosen model writes. */
+  standIn(): string {
+    if (!this.worker || this.size() === modelSize()) return "";
+    const { status, error, loaded, total } = this.next.state;
+    if (status === "error") return `${MODELS.qwen.label} didn't load (${error}). Pick it again to retry`;
+    return `${MODELS.qwen.label} is still loading${status === "loading" && loaded < total ? ` (${Math.floor((loaded / total) * 100)}%)` : ""}`;
   }
 
   private spawn(size: ModelSize, state: Store<LoadState>) {
@@ -102,7 +112,7 @@ class Llm {
     this.upgrading = true;
     const epoch = this.epoch;
     // Behind Moonshine and Smart Turn (afterGpu): the voice is ready first, and two GPU compiles at once kill the tab.
-    afterGpu(() => this.spawn("qwen", new Store<LoadState>(IDLE))).then(
+    afterGpu(() => this.spawn("qwen", this.next)).then(
       (qwen) => {
         // In the line of replies, so the one being written finishes on SmolLM2 and the next is Qwen3's.
         // ponytail: a Qwen3 chosen away from mid-download still finishes loading before it is let go.
@@ -118,7 +128,10 @@ class Llm {
           this.state.set({ status: "ready", device: "webgpu" });
         });
       },
-      (err: unknown) => console.warn("Qwen3 didn't load; SmolLM2 keeps writing.", err),
+      (err: unknown) => {
+        console.warn("Qwen3 didn't load; SmolLM2 keeps writing.", err);
+        if (epoch === this.epoch) this.upgrading = false; // picking it again tries again
+      },
     );
   }
 
@@ -127,12 +140,14 @@ class Llm {
    * one (the switch waits its turn in the line). Qwen3 is handed over as at boot: SmolLM2-135M writes until it is ready.
    */
   use(size: ModelSize) {
-    if (size === modelSize()) return;
+    // Picking Qwen3 again after it failed to load is a retry.
+    if (size === modelSize() && this.next.state.status !== "error") return;
     localStorage.setItem(MODEL_KEY, size);
     chosenModel.set({ size });
     this.epoch++;
     this.upgraded = false;
     this.upgrading = false;
+    this.next.set({ ...IDLE, error: undefined });
     if (!this.worker) return; // not started yet: start() loads the one chosen
     this.turn = this.turn.then(() => {
       this.replies.clear(); // another model's words
@@ -182,13 +197,14 @@ class Llm {
     const job = this.turn.then(async () => {
       // Read here, in the line, not before it: Qwen3 may have taken over from SmolLM2 meanwhile.
       const local = this.size();
+      const standIn = this.standIn();
       const worker = await this.start();
       const written = await new Promise<Written>((resolve, reject) => {
         id = ++this.seq;
         this.pending.set(id, { onToken, resolve, reject });
         worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix, reason: opts?.reason });
       });
-      return { ...written, local };
+      return { ...written, local, standIn };
     });
     this.turn = job.catch(() => undefined);
     const written = await job;
@@ -215,7 +231,7 @@ export const llmEngine: Engine = {
     return MODELS[llm.size()].label;
   },
   get detail() {
-    return MODELS[llm.size()].detail + (llm.size() !== modelSize() ? ` · ${MODELS[modelSize()].label} takes over once its GPU is ready` : "");
+    return [MODELS[llm.size()].detail, llm.standIn()].filter(Boolean).join(" · ");
   },
   state: llm.state,
   start: () => void llm.start().catch(() => undefined),
