@@ -112,7 +112,7 @@ export function AppNav() {
             label={label}
             title={title}
             aria-expanded={shown.split(" ").includes(page)}
-            data-front={page === front || undefined}
+            data-front={(page === front && !(page === "chat" && fresh)) || undefined} // a new conversation has its own row
             data-live={(page === "artifacts" && thinking) || undefined}
             onClick={() => (drawer() ? openPane(page) : togglePane(page))} // the drawer goes to a page; the sidebar also closes one
           />

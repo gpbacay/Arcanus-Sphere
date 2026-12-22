@@ -523,13 +523,17 @@ export const PER_REASONING = 24; // the latest thoughts of each
 export const LINGER = 8_000; // how long a settled thought keeps hold of the files it read
 
 /** The files a thought's results name, among the graph's nodes: a path, or its end ("self.md", "memory/plan"), with or
- *  without what a file search says after it ("self.md · 2"). */
+ *  without what a file search says after it ("self.md · 2"). A file the graph doesn't draw (one of the source's) names the
+ *  nearest folder of it that is drawn. */
 export function thoughtTargets(results: string[] = [], ids: string[]): string[] {
   const found = results.flatMap((r) => {
-    const want = r.split(" · ")[0].trim().replace(/^\/+/, "");
-    if (want.length < 3 || /\s/.test(want)) return [];
-    const hit = ids.find((id) => id === want) ?? ids.find((id) => id.endsWith(`/${want}`) || id.endsWith(`/${want}.md`));
-    return hit ? [hit] : [];
+    let want = r.split(" · ")[0].trim().replace(/^\/+/, "");
+    if (/\s/.test(want)) return [];
+    for (; want.length >= 3; want = want.slice(0, Math.max(0, want.lastIndexOf("/")))) {
+      const hit = ids.find((id) => id === want) ?? ids.find((id) => id.endsWith(`/${want}`) || id.endsWith(`/${want}.md`));
+      if (hit) return [hit];
+    }
+    return [];
   });
   return [...new Set(found)];
 }
@@ -538,9 +542,9 @@ export function thoughtTargets(results: string[] = [], ids: string[]): string[] 
  * The Graph of Thought as the web round the files: the newest reasonings (each a root thought, a message or a wake, and
  * all that grew from it), their thoughts joined by parent, and one reasoning to the next in the order they came. A
  * thought reaches for the files its results name while it runs, and lets go LINGER after it settles: so the web
- * connects to the files only while the thinking needs them.
+ * connects to the files only while the thinking needs them. The reasoning of `picked` is in it however old it is.
  */
-export function thoughtWeb(thoughts: ThoughtLike[], ids: string[], now: number): Web {
+export function thoughtWeb(thoughts: ThoughtLike[], ids: string[], now: number, picked = ""): Web {
   const root = new Map<string, string>();
   const groups = new Map<string, ThoughtLike[]>();
   for (const t of thoughts) {
@@ -550,7 +554,11 @@ export function thoughtWeb(thoughts: ThoughtLike[], ids: string[], now: number):
     groups.set(r, [...(groups.get(r) ?? []), t]);
   }
   const last = (list: ThoughtLike[]) => Math.max(...list.map((t) => t.at + (t.ms ?? 0)));
-  const recent = [...groups.values()].sort((a, b) => last(b) - last(a)).slice(0, REASONINGS).map((list) => list.slice(-PER_REASONING));
+  const kept = groups.get(root.get(picked) ?? "");
+  const recent = [...groups.values()]
+    .sort((a, b) => last(b) - last(a))
+    .filter((list, i) => i < REASONINGS || list === kept)
+    .map((list) => (list === kept ? list : list.slice(-PER_REASONING)));
   const placed: Placed[] = recent.flatMap((list, group) => list.map((t) => ({ id: t.id, group, operation: t.operation, content: t.content, status: t.status })));
   const group = new Map(placed.map((p) => [p.id, p.group]));
   const by = new Map(thoughts.map((t) => [t.id, t]));

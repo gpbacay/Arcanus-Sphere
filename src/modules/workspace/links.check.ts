@@ -112,6 +112,7 @@ const thoughts: ThoughtLike[] = [
 ];
 assert.deepEqual(thoughtTargets(["memory/plan", "self.md", "graph-tester", "a b c"], files), [".arcanus/memory/plan.md", ".arcanus/self.md"]);
 assert.deepEqual(thoughtTargets(["self.md · 2", "memory/plan.md · name", "web: go to self.md"], files), [".arcanus/self.md", ".arcanus/memory/plan.md"]); // a file search says how many lines it found in each
+assert.deepEqual(thoughtTargets(["source/src/app/page.tsx · 3", "source/README.md", "Asia/Tokyo"], [...files, ".arcanus/source"]), [".arcanus/source"]); // a file the graph doesn't draw: the folder it is in
 const web = thoughtWeb(thoughts, files, 2000);
 assert.deepEqual(web.placed.map((p) => `${p.id}@${p.group}`), ["t3@0", "t4@0", "t5@0", "t1@1", "t2@1"]); // the newest reasoning first
 assert.deepEqual(web.edges, [["t3", "t4"], ["t3", "t5"], ["t4", "t5"], ["t1", "t2"]]);
@@ -120,6 +121,13 @@ assert.deepEqual(web.ties, [{ thought: "t4", node: ".arcanus/memory/plan.md", en
 // Settled long enough ago, a thought lets go of its files; one still running keeps hold.
 assert.deepEqual(thoughtWeb(thoughts, files, 1060 + LINGER + 1).ties.map((x) => x.thought), ["t5"]);
 assert.equal(thoughtWeb(Array.from({ length: 30 }, (_, i) => t(`m${i}`, i ? [`m${i - 1}`] : [], i)), files, 0).placed.length, PER_REASONING);
+// One picked in the list may be older than the newest reasonings: its reasoning joins the web, whole, so there is something to turn to.
+const long = [...Array.from({ length: 30 }, (_, i) => t(`o${i}`, i ? [`o${i - 1}`] : [], i)), t("a", [], 1000), t("b", [], 2000), t("c", [], 3000)];
+assert.deepEqual(thoughtWeb(long, files, 0).placed.map((p) => p.id), ["c", "b", "a"]);
+assert.deepEqual(thoughtWeb(long, files, 0, "b").placed.map((p) => p.id), ["c", "b", "a"]);
+const joined = thoughtWeb(long, files, 0, "o2");
+assert.equal(joined.placed.length, 33);
+assert.ok(joined.placed.some((p) => p.id === "o2" && p.group === 3));
 // The web sits on a shell outside the files' ball, a thought by its parent, and new thoughts move none of the others.
 const net = thoughtNet(web.placed, web.edges);
 assert.equal(net.size, 5);

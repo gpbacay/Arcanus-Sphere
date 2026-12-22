@@ -406,8 +406,9 @@ function build(mount: HTMLElement, labels: Labels, hold: { current: boolean }): 
     camera.updateProjectionMatrix();
     const half = Math.min(camera.fov / 2, (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180) / Math.PI);
     const distance = REACH / Math.sin((half * Math.PI) / 180);
-    turn = null;
-    camera.position.setLength((whole = Math.max(distance, 1.4)));
+    whole = Math.max(distance, 1.4);
+    if (turn) turn.far = whole; // still on its way to what you picked: it gets there, at the new distance
+    else camera.position.setLength(whole);
     controls.maxDistance = distance * 2.4;
     controls.update();
     renderer.setSize(w, h, false);
@@ -673,7 +674,7 @@ export function NoteGraph({ current }: { current: string }) {
     return d;
   }, [graph]);
   // Every tie, however old: the stage lets go of each as its time runs out, so this needs no clock.
-  const web = useMemo(() => thoughtWeb(thoughts, graph ? graph.nodes.map((n) => n.id) : [], 0), [thoughts, graph]);
+  const web = useMemo(() => thoughtWeb(thoughts, graph ? graph.nodes.map((n) => n.id) : [], 0, held ?? ""), [thoughts, graph, held]);
   const results = useMemo(() => (graph ? find(graph, thoughts, query) : []), [graph, thoughts, query]);
 
   // The stage is made once and kept: a change of files moves it, so the view and what you were looking at stay.
@@ -779,7 +780,7 @@ export function NoteGraph({ current }: { current: string }) {
   const card = chosen
     ? { text: `${name(chosen[0])} ${SAID[chosen[2]]} ${name(chosen[1])}`, files: [chosen[0], chosen[1]] }
     : heldThought
-      ? { text: said(heldThought) + (used.length ? " · used" : " · used no files"), files: used }
+      ? { text: said(heldThought) + (used.length ? " · used" : ""), files: used }
       : found
         ? { text: `Found in ${found.split("/").slice(0, -1).join("/") || rootName}`, files: [found] }
         : null;
@@ -864,7 +865,7 @@ export function NoteGraph({ current }: { current: string }) {
             <b>Your files.</b> Folders and files branch out from the root at the center. A solid line is a folder and what it holds, or code and what it imports. A dashed line is a link written in a note, <code>[[a note&apos;s name]]</code> or <code>[text](path)</code>. A dotted line is a note that only names another.
           </p>
           <p>
-            <b>Arcanus&apos;s thoughts.</b> Its {REASONINGS} latest reasonings are a web round the files, and all of them are in the list. While a thought reads a file, a line joins the two.
+            <b>Arcanus&apos;s thoughts.</b> Its {REASONINGS} latest reasonings are a web round the files, and all of them are in the list; an older one joins the web while you have it picked. While a thought reads a file, a line joins the two.
           </p>
           <p>Pick a thought in either one: the graph turns to it and lights the files it used, and the list opens at it. Click a file to open it. Drag to look round, scroll to come closer.</p>
         </Info>
@@ -972,7 +973,7 @@ export function NoteGraph({ current }: { current: string }) {
             {files} {files === 1 ? "file" : "files"}
           </li>
           <li data-kind="thought" data-live={thinking || undefined}>
-            {thinking ? "thinking" : `${web.placed.length} recent ${web.placed.length === 1 ? "thought" : "thoughts"}`}
+            {thinking ? "thinking" : `${web.placed.length < thoughts.length ? `${web.placed.length} of ` : ""}${thoughts.length} ${thoughts.length === 1 ? "thought" : "thoughts"}`}
           </li>
         </ul>
         <ul className="note-graph-keys" aria-label="Files and folders in the graph">

@@ -2,18 +2,18 @@
 
 // A new conversation, in the chat's own tab: a question over the message field, which starts in the middle, and a few
 // things to ask under it. The first message sends the field to the foot, where it stays (ChatPanel.tsx, globals.css).
-import { AppWindow, ChevronDown, ChevronUp, Clock, FileSearch, Globe, MapPin, Shapes, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock, FileSearch, Globe, MapPin, Shapes, Waypoints, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { account } from "@/modules/account";
 import { useStore } from "@/shared/store";
 import { send } from "./conversation";
 
-/** Each is sent as it reads, and is something Arcanus does with a tool, whichever language model is loaded. */
+/** Each is sent as it reads, and is something Arcanus does with a tool, whichever language model is loaded, every time it is asked. */
 const IDEAS: { icon: LucideIcon; text: string }[] = [
   { icon: MapPin, text: "Show me Mount Fuji on the map" },
   { icon: FileSearch, text: "Search your files for memory" },
-  { icon: AppWindow, text: "Make a pomodoro timer artifact" },
-  { icon: Globe, text: "How tall is Mount Everest?" },
+  { icon: Waypoints, text: "Open the graph of thought" },
+  { icon: Globe, text: "What is the population of Japan?" },
   { icon: Clock, text: "What time is it in Tokyo?" },
   { icon: Shapes, text: "What can you do?" },
 ];

@@ -3793,7 +3793,7 @@ button.md-wiki:hover {
   border-left: 1px solid var(--outline-variant);
 }
 /* No room for both side by side: the list goes under the graph. */
-@container graph-room (max-width: 679px) {
+@container graph-room (max-width: 759px) {
   .graph-room > .art-split {
     flex-direction: column;
   }
@@ -4076,13 +4076,13 @@ button.md-wiki:hover {
 /* A thought in the web: what Arcanus is doing, while it runs, or the one pointed at. */
 .note-graph-labels span[data-thought] {
   max-width: 220px;
+  padding: 4px 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   font-style: italic;
-  color: var(--on-surface-variant);
-}
-.note-graph-labels span[data-thought="active"] {
   color: var(--on-surface);
+  background: var(--surface-container-high); /* one picked is turned to the middle, in front of the root's name */
+  border-radius: 8px;
 }
 .note-graph-labels span[data-thought="failed"] {
   color: var(--error);
