@@ -18,6 +18,14 @@ export function afterGpu<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** What a loading model is doing. A percentage only while bytes move: preparing the model once they have all arrived
+ *  reports nothing and takes minutes on a slow graphics chip, so it is named, never shown as 100%. */
+export function loadingText({ loaded, total, downloading }: { loaded: number; total: number; downloading?: boolean }) {
+  if (!total) return "starting";
+  if (loaded >= total) return "preparing";
+  return `${downloading ? "downloading" : "reading"} ${Math.floor((loaded / total) * 100)}%`;
+}
+
 /** Boot can leave this model: it is ready, it failed, it is off, or it waits until something asks for it. */
 export function engineSettled(engine: BootEngine) {
   const s = engine.state.state;

@@ -11,7 +11,7 @@ import { canListen, listen } from "@/modules/listen";
 import { llm } from "@/modules/llm";
 import { voice } from "@/modules/voice";
 import { power } from "@/shared/power";
-import { useStore } from "@/shared/store";
+import { loadingText, useStore } from "@/shared/store";
 import { Markdown } from "@/shared/ui/markdown";
 import { live, queued, send, stop, talk, useBusy } from "./conversation";
 import { heardLine, Icon } from "./parts";
@@ -34,7 +34,7 @@ export function ArChat() {
   const heard = useStore(listen.state, heardLine);
   const problem = useStore(listen.state, (s) => s.problem);
   const model = useStore(llm.state, (s) => s.status);
-  const pct = useStore(llm.state, (s) => (s.total ? Math.min(99, Math.round((s.loaded / s.total) * 100)) : 0));
+  const progress = useStore(llm.state, loadingText);
   const reply = useStore(live, (s) => s.reply);
   const waiting = useStore(queued, (s) => s.items.length);
   const current = useStore(chatStore, selectCurrent);
@@ -90,7 +90,7 @@ export function ArChat() {
   // Arcanus is doing.
   const status = !on
     ? "Arcanus is off · type /run to start it"
-    : heard || (busy ? `Thinking on this device${waiting ? ` · ${waiting} queued` : ""}` : speaking ? "Speaking · tap the mic to talk over it" : loading ? `Waking up${pct ? ` · ${pct}%` : "…"} · you can still talk` : "");
+    : heard || (busy ? `Thinking on this device${waiting ? ` · ${waiting} queued` : ""}` : speaking ? "Speaking · tap the mic to talk over it" : loading ? `Waking up · ${progress} · you can still talk` : "");
   const step = reply?.trace.findLast((s) => s.status === "active")?.label ?? reply?.trace.at(-1)?.label;
 
   return (

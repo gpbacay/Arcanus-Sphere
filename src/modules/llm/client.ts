@@ -4,7 +4,7 @@
 // and a cache of finished replies.
 import { Lru } from "@/shared/lru";
 import { afterGpu } from "@/shared/boot";
-import { Store, IDLE, startWorker, type Engine, type LoadState } from "@/shared/store";
+import { Store, IDLE, loadingText, startWorker, type Engine, type LoadState } from "@/shared/store";
 import { cloudOn, cloudSettings, cloudWrite } from "./cloud";
 
 export type Turn = { role: "system" | "user" | "assistant"; content: string };
@@ -28,8 +28,70 @@ export type ModelSize = keyof typeof MODELS;
 const MODEL_KEY = "arcanus_model_v1";
 const CHOSE_ANOTHER = new Error("Another model was chosen");
 
-/** This browser has WebGPU, which Qwen3 needs. */
-export const hasGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
+const PHONE_KEY = "arcanus_qwen_phone_v1"; // "on": Qwen3 asked for on a phone · "crashed": it ended the page
+const TRYING_KEY = "arcanus_qwen_trying"; // there while a phone works with Qwen3: still there next visit, the page was ended
+const SETTLE = 60_000; // ms Qwen3 stays on trial after a load or a reply: what loads beside it can still end the page
+
+const hasGpu = () => typeof navigator !== "undefined" && "gpu" in navigator;
+
+/** A phone or a tablet. */
+const onPhone = () =>
+  typeof navigator !== "undefined" &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent ?? "") ||
+    // A phone asking for the desktop site, or an iPad: they name themselves a computer, but are only ever touched.
+    Boolean(globalThis.matchMedia?.("(pointer: coarse) and (hover: none)").matches));
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null; // storage blocked, or no browser yet
+  }
+};
+
+// The last visit was ended while Qwen3 was at work: it is switched off, or the page would go down on every visit.
+if (read(TRYING_KEY)) {
+  localStorage.removeItem(TRYING_KEY);
+  localStorage.setItem(PHONE_KEY, "crashed");
+}
+
+/** Whether a phone has asked for Qwen3 anyway, as a store for Settings. */
+export const phoneQwen = new Store<{ choice: "off" | "on" | "crashed" }>({ choice: (read(PHONE_KEY) as "on" | "crashed" | null) ?? "off" });
+
+/** This is a phone with WebGPU, where Qwen3 is only loaded when asked for. */
+export const canAskQwen = () => hasGpu() && onPhone();
+
+/** Qwen3 can run here: WebGPU, and a computer. Loading it takes gigabytes, and a phone's browser may end a tab that
+ *  asks for that, so there it runs only when asked for. */
+export const runsQwen = () => hasGpu() && (!onPhone() || phoneQwen.state.choice === "on");
+
+// A page closed or put aside is not a crash: the mark goes with it, and comes back if the work is still on.
+let atWork = 0;
+const mark = () => {
+  if (atWork && globalThis.document?.visibilityState !== "hidden") localStorage.setItem(TRYING_KEY, "1");
+  else localStorage.removeItem(TRYING_KEY);
+};
+globalThis.document?.addEventListener("visibilitychange", mark);
+globalThis.addEventListener?.("pagehide", () => localStorage.removeItem(TRYING_KEY));
+
+/** Run a load or a reply of `size`, marked while a phone does it with Qwen3. */
+function onTrial<T>(size: ModelSize, task: Promise<T>): Promise<T> {
+  if (size !== "qwen" || !onPhone()) return task;
+  atWork++;
+  mark();
+  const over = () => void setTimeout(() => (atWork--, mark()), SETTLE);
+  task.then(over, over);
+  return task;
+}
+
+/** "Load Qwen3 anyway" in Settings. */
+export function setPhoneQwen(on: boolean) {
+  const was = modelSize();
+  localStorage.setItem(PHONE_KEY, on ? "on" : "off");
+  if (!on) localStorage.removeItem(TRYING_KEY);
+  phoneQwen.set({ choice: on ? "on" : "off" });
+  llm.use(on ? "qwen" : "small", was);
+}
 
 /** The model chosen in Settings, a choice for this device like the voice; Qwen3 unless another was chosen. */
 export function modelSize(): ModelSize {
@@ -40,7 +102,7 @@ export function modelSize(): ModelSize {
     // storage blocked, or no browser yet: the default
   }
   if (chosen === "small" || chosen === "large") return chosen;
-  return hasGpu() ? "qwen" : "small";
+  return runsQwen() ? "qwen" : "small";
 }
 
 /** The model chosen, as a store, so the composer's picker and Settings show a change at once. */
@@ -70,19 +132,19 @@ class Llm {
   /** Qwen3's own load, behind SmolLM2: its progress, or why it failed. */
   next = new Store<LoadState>(IDLE);
 
-  /** The model writing replies now: the one chosen, except that SmolLM2-135M writes for Qwen3 until Qwen3 is ready. */
+  /** The model writing replies now: the one chosen, except that SmolLM2-135M writes for Qwen3 until Qwen3 is ready.
+   *  Not on a phone: two models at once is memory it doesn't have, so there Qwen3 loads alone and replies wait. */
   size(): ModelSize {
     const chosen = modelSize();
-    return chosen === "qwen" && !this.upgraded ? "small" : chosen;
+    return chosen === "qwen" && !this.upgraded && !onPhone() ? "small" : chosen;
   }
 
   /** Why SmolLM2-135M is writing though Qwen3 is chosen; "" when the chosen model writes. */
   standIn(): string {
     if (!this.worker || this.size() === modelSize()) return "";
-    const { status, error, loaded, total, downloading } = this.next.state;
+    const { status, error } = this.next.state;
     if (status === "error") return `${MODELS.qwen.label} didn't load (${error}). Pick it again to retry`;
-    const percent = status === "loading" && loaded < total ? ` (${Math.floor((loaded / total) * 100)}%)` : "";
-    return `${MODELS.qwen.label} is ${downloading ? "downloading, this once" : "still loading"}${percent}`;
+    return `${MODELS.qwen.label} is loading · ${status === "loading" ? loadingText(this.next.state) : "waiting its turn"}`;
   }
 
   private spawn(size: ModelSize, state: Store<LoadState>, made?: (worker: Worker) => void) {
@@ -111,7 +173,7 @@ class Llm {
           made?.terminate();
           reject(CHOSE_ANOTHER);
         };
-        this.spawn(size, this.state, (w) => (made = w)).then(resolve, reject);
+        onTrial(size, this.spawn(size, this.state, (w) => (made = w))).then(resolve, reject);
       }));
       this.running = size;
       worker.catch(() => this.worker === worker && (this.worker = null));
@@ -160,9 +222,9 @@ class Llm {
    * Write with another model from the next reply on, without reloading. The reply being written finishes on the old
    * one (the switch waits its turn in the line). Qwen3 is handed over as at boot: SmolLM2-135M writes until it is ready.
    */
-  use(size: ModelSize) {
+  use(size: ModelSize, was = modelSize()) {
     // Picking Qwen3 again after it failed to load is a retry.
-    if (size === modelSize() && this.next.state.status !== "error") return;
+    if (size === was && this.next.state.status !== "error") return;
     localStorage.setItem(MODEL_KEY, size);
     chosenModel.set({ size });
     this.upgraded = false;
@@ -220,11 +282,11 @@ class Llm {
       const local = this.size();
       const standIn = this.standIn();
       const worker = await this.start();
-      const written = await new Promise<Written>((resolve, reject) => {
+      const written = await onTrial(local, new Promise<Written>((resolve, reject) => {
         id = ++this.seq;
         this.pending.set(id, { onToken, resolve, reject });
         worker.postMessage({ type: "generate", id, turns, maxNewTokens: opts?.maxNewTokens, sample: opts?.sample, prefix: opts?.prefix, reason: opts?.reason });
-      });
+      }));
       return { ...written, local, standIn };
     });
     this.turn = job.catch(() => undefined);

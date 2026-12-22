@@ -74,7 +74,7 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     id: "smollm2",
     title: "Language model: SmolLM2 or Qwen3",
     content:
-      "I write open answers, including who made me, with Qwen3-0.6B on your graphics chip (WebGPU); it takes a minute or two to start, so SmolLM2-135M answers until it is ready. Without WebGPU, or when you choose it in Settings, I use SmolLM2 Q4 on the CPU instead: the 135M model, or the larger 360M one. In live voice that is a sentence or two, written from the conversation so far and the notes I recall for what you said. It reads and writes text only: I cannot look at images.",
+      "I write open answers, including who made me, with Qwen3-0.6B on your graphics chip (WebGPU); it takes a minute or two to start, so SmolLM2-135M answers until it is ready. On a phone or tablet (unless you turn on Load Qwen3 anyway), without WebGPU, or when you choose it in Settings, I use SmolLM2 Q4 on the CPU instead: the 135M model, or the larger 360M one. In live voice that is a sentence or two, written from the conversation so far and the notes I recall for what you said. It reads and writes text only: I cannot look at images.",
   },
   {
     id: "arc1",

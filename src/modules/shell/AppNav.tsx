@@ -7,7 +7,7 @@ import { pane, sectionOf, togglePane, type Page } from "@/shared/pane";
 import { useStore, type LoadState, type Store } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
 import { listen } from "@/modules/listen";
-import { chosenModel, CLAUDE_MODELS, cloudSettings, hasGpu, llm, MODELS, OPENAI_BASES, saveCloud, setModelSize, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
+import { canAskQwen, chosenModel, CLAUDE_MODELS, cloudSettings, llm, MODELS, OPENAI_BASES, phoneQwen, runsQwen, saveCloud, setModelSize, setPhoneQwen, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { mind } from "@/modules/mind";
 import { voice } from "@/modules/voice";
@@ -234,6 +234,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
 function SettingsDialog({ onClose }: { onClose: () => void }) {
   const speak = useStore(voice.state, (s) => !s.off);
   const model = useStore(chosenModel, (s) => s.size);
+  const phone = useStore(phoneQwen, (s) => s.choice);
   return (
     <AppDialog title="Settings" onClose={onClose}>
       <label className="voice-row">
@@ -245,13 +246,31 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </label>
       <label className="model-row">
         <span className="setting-label">Language model</span>
-        <span className="setting-note">Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip. It takes a minute or two to start, so SmolLM2-135M answers until it is ready. A change takes effect from the next reply. ARC 1, which decides what each message needs, is built in.</span>
+        <span className="setting-note">
+          {runsQwen()
+            ? "Qwen3 follows your instructions, your books and the conversation far better, on your graphics chip. It takes a minute or two to start, so SmolLM2-135M answers until it is ready."
+            : "SmolLM2 runs on this device. Qwen3 needs a recent graphics chip and a lot of memory."}{" "}
+          A change takes effect from the next reply. ARC 1, which decides what each message needs, is built in.
+        </span>
         <select className="field" value={model} onChange={(event) => setModelSize(event.target.value as ModelSize)}>
-          {hasGpu() ? <option value="qwen">{MODELS.qwen.label} · best answers, on the GPU · 570 MB</option> : null}
+          {runsQwen() ? <option value="qwen">{MODELS.qwen.label} · best answers, on the GPU · 570 MB</option> : null}
           <option value="small">{MODELS.small.label} · starts fastest · 180 MB</option>
           <option value="large">{MODELS.large.label} · better answers, slow · 390 MB</option>
         </select>
       </label>
+      {canAskQwen() ? (
+        <label className="voice-row">
+          <span>
+            <span className="setting-label">Load Qwen3 anyway</span>
+            <span className="setting-note">
+              {phone === "crashed"
+                ? "The page was closed while Qwen3 was working last time, so this was switched off. You can try again."
+                : "It needs gigabytes of memory and may close the page on a phone. If it does, this switches itself off. Replies wait until it is ready."}
+            </span>
+          </span>
+          <input type="checkbox" checked={phone === "on"} onChange={(event) => setPhoneQwen(event.target.checked)} />
+        </label>
+      ) : null}
       <ModelDownloads />
       <CloudModel />
     </AppDialog>
@@ -261,7 +280,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 /** A model on its way to this device, as it arrives. Nothing when it isn't downloading. */
 function Download<T extends LoadState>({ store, name }: { store: Store<T>; name: string }) {
   const { status, downloading, loaded, total } = useStore(store);
-  if (status !== "loading" || !downloading || !total) return null;
+  if (status !== "loading" || !downloading || !total || loaded >= total) return null; // all here: the note below says what is next
   return (
     <label className="model-download">
       <span className="setting-note">
@@ -277,7 +296,7 @@ function ModelDownloads() {
   const writing = useStore(llm.state, () => MODELS[llm.size()].label);
   useStore(llm.state, () => llm.standIn());
   const standIn = useStore(llm.next, () => llm.standIn());
-  const arriving = useStore(llm.next, (s) => s.status === "loading" && !!s.downloading);
+  const arriving = useStore(llm.next, (s) => s.status === "loading" && !!s.downloading && s.loaded < s.total);
   const failed = useStore(llm.next, (s) => s.status === "error");
   return (
     <>

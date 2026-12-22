@@ -15,7 +15,7 @@ import { FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, i
 import { chatLine, openArtifact, openPane, pane, pin, shownAt } from "@/shared/pane";
 import { markBooted, power, setPower } from "@/shared/power";
 import { stageShown, whenShown } from "@/shared/stage";
-import { Store, bootInTurn, engineSettled, errorText, useStore, type Engine } from "@/shared/store";
+import { Store, bootInTurn, engineSettled, errorText, loadingText, useStore, type Engine } from "@/shared/store";
 import { timed } from "@/shared/thought";
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { MAX, chatStore, currentChat, newChat, push, remove, select, write, type Chat, type Msg, type Removal } from "./store";
@@ -463,10 +463,9 @@ export const booting = new Store<{ id: string | null; steps: ThoughtStep[] }>({ 
 
 /** One model as a step of the boot log: its size as the description, its state as the chip. */
 function engineStep({ name, detail, later, state: { state: s } }: Engine): ThoughtStep {
-  const pct = s.total ? Math.min(100, Math.round((s.loaded / s.total) * 100)) : 0;
   if (s.off) return { label: name, description: detail, status: "pending", results: ["off"] };
   if (s.status === "ready") return { label: name, description: detail, results: [s.device === "webgpu" ? "WebGPU" : "ready"] };
-  if (s.status === "loading") return { label: name, description: detail, status: "active", results: [s.total ? `${s.downloading ? "downloading " : ""}${pct}%` : "starting"] };
+  if (s.status === "loading") return { label: name, description: detail, status: "active", results: [loadingText(s)] };
   if (s.status === "error") return { label: name, description: `${detail} · ${s.error ?? "failed"} · /run retries`, results: ["failed"] };
   if (later) return { label: name, description: detail, status: "pending", results: ["when you talk"] };
   return { label: name, description: detail, status: "pending", results: ["waiting"] };

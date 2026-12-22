@@ -1,6 +1,6 @@
 // Run: node src/shared/boot.check.ts
 import assert from "node:assert/strict";
-import { afterGpu, bootInTurn, engineSettled, type BootEngine } from "./boot.ts";
+import { afterGpu, bootInTurn, engineSettled, loadingText, type BootEngine } from "./boot.ts";
 
 function phase(status: BootEngine["state"]["state"]["status"] = "idle") {
   return { state: { status, off: undefined as boolean | undefined } };
@@ -38,5 +38,11 @@ release();
 await first;
 await second;
 assert.deepEqual(gpu, ["start-a", "end-a", "start-b"]);
+
+// Never 100%: once every byte is in, the model is still being prepared.
+assert.equal(loadingText({ loaded: 0, total: 0 }), "starting");
+assert.equal(loadingText({ loaded: 999, total: 1000, downloading: true }), "downloading 99%");
+assert.equal(loadingText({ loaded: 500, total: 1000 }), "reading 50%");
+assert.equal(loadingText({ loaded: 1000, total: 1000, downloading: true }), "preparing");
 
 console.log("boot ok");

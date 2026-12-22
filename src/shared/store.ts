@@ -42,7 +42,7 @@ export type LoadState = {
 
 export const IDLE: LoadState = { status: "idle", loaded: 0, total: 0, downloading: false };
 
-export { bootInTurn, engineSettled } from "./boot";
+export { bootInTurn, engineSettled, loadingText } from "./boot";
 
 /** An on-device model a module owns. Boot starts each one except those that wait until first use. */
 export interface Engine {

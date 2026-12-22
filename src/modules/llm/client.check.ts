@@ -41,10 +41,13 @@ class FakeWorker {
   }
 }
 const saved = new Map<string, string>();
+// The minute a phone's Qwen3 stays on trial passes at once.
+const later = setTimeout;
+Object.defineProperty(globalThis, "setTimeout", { value: (task: () => void, ms = 0) => later(task, Math.min(ms, 40)), configurable: true });
 Object.defineProperties(globalThis, {
   Worker: { value: FakeWorker, configurable: true },
   navigator: { value: { gpu: {} }, configurable: true },
-  localStorage: { value: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) }, configurable: true },
+  localStorage: { value: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v), removeItem: (k: string) => saved.delete(k) }, configurable: true },
 });
 console.warn = () => {};
 
@@ -86,6 +89,28 @@ llm.use("small");
 assert.equal((await waiting).local, "small");
 assert.equal(made.find((w) => w.name.includes("360M"))?.terminated, true);
 assert.equal(llm.state.state.status, "ready");
+
+// A phone never loads Qwen3, whatever was chosen before: the tab would be ended for the memory it takes.
+const { modelSize } = await import(pathToFileURL(join(out, "client.mjs")).href);
+llm.use("qwen");
+Object.defineProperty(globalThis, "navigator", { value: { gpu: {}, userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile" }, configurable: true });
+assert.equal(modelSize(), "small");
+
+// Asked for anyway: it loads on its own, on trial until it has settled.
+const { setPhoneQwen } = await import(pathToFileURL(join(out, "client.mjs")).href);
+setPhoneQwen(true);
+await new Promise((resolve) => setTimeout(resolve, 5));
+assert.equal(saved.get("arcanus_qwen_trying"), "1");
+assert.equal((await ask()).local, "qwen");
+await wait();
+await wait();
+assert.equal(saved.has("arcanus_qwen_trying"), false);
+
+// The page ended while it was on trial: the next visit switches it off.
+saved.set("arcanus_qwen_trying", "1");
+const again = await import(`${pathToFileURL(join(out, "client.mjs")).href}?again`);
+assert.equal(again.phoneQwen.state.choice, "crashed");
+assert.equal(again.modelSize(), "small");
 
 rmSync(out, { recursive: true, force: true });
 console.log("llm handover ok");
