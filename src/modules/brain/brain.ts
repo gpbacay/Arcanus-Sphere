@@ -53,6 +53,8 @@ export interface Plan {
   /** The page it opened, read or found, shown as a card; and the sites behind what it says. */
   link?: Result;
   sources?: Result[];
+  /** Opens the link the reply gives, so you needn't press it. The chat calls it, unless no one is there to see it. */
+  open?: () => void;
 }
 
 const LEARNED = `${HOME}/routing.json`;
@@ -239,7 +241,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   if (opts?.conversation) talkingIn = opts.conversation;
   if (outcome) {
     trace.push(outcome.step);
-    return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source, map: outcome.map, link: outcome.link, sources: outcome.sources };
+    return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source, map: outcome.map, link: outcome.link, sources: outcome.sources, open: outcome.open };
   }
   // Answered as chat. A question about Arcanus that missed the "about" route is still grounded in its own notes, so
   // the model answers from them instead of inventing a self.

@@ -9,7 +9,7 @@ import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
-import { draftSentTooSoon, planNote, plannerChat, plannerCommand } from "@/modules/planner";
+import { claimsPlanWork, draftSentTooSoon, planNote, plannerChat, plannerCommand } from "@/modules/planner";
 import { go, SEARCH } from "@/modules/web";
 import { asLinks } from "@/shared/html";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
@@ -697,6 +697,7 @@ async function saidAboutYou(prior: Msg[]) {
 const CODE_ASK = "Put the whole code in one fenced code block.";
 const NOTE_ASK = "Reply with only the text itself, as it should read on the page: no greeting, no explanation, no Markdown.";
 const NOT_DONE = 'I haven\'t done that: nothing was made or changed. Ask me plainly, like "create a folder named Notes", or use /mkdir and /write.';
+const NOT_PLANNED = "I haven't put anything on your planner for that. Say it with a time, like “I have a meeting at 10pm, mark my calendar and remind me”.";
 
 type Answering = {
   skill?: Skill;
@@ -850,6 +851,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       thought("execute", "Started a new conversation for a new topic", { parents: [decision], detail: `apart from “${old}”` });
       show(trace);
     }
+    // The link the reply gives is opened too, so there is nothing to press. Only for you, here: a job of the clock's, or
+    // a reply in a conversation you have left, doesn't change what is on your screen.
+    if (aloud() && !reading.alone) plan.open?.();
     if (plan.reply) {
       const said = thought("generate", "Wrote the reply", { parents: [decision], detail: "answered without the language model" });
       say(plan.reply);
@@ -1134,6 +1138,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       text = `${put.reply}\n\n${draft}`;
     } else if (!skill && claimsFileWork(text) && !(lastMade() && text.includes(lastMade().split("/").pop()!))) {
       text = NOT_DONE; // the language model can't touch a file: what it says it did, it didn't
+      say(text);
+      voicing(generating, "Speaking what really happened")();
+    } else if (!skill && claimsPlanWork(text)) {
+      text = NOT_PLANNED; // nor the planner
       say(text);
       voicing(generating, "Speaking what really happened")();
     } else sayWritten();

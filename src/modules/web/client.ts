@@ -9,17 +9,29 @@
 // =_blank, Ctrl or middle click) opens one next to the tab it came from; closing the one shown shows its neighbour. A
 // tab costs a page in the live browser only once it shows a live page, and only the tab shown streams frames.
 // `browser.state` is the tab shown, as the one browser was before there were tabs, so what read it still does.
+//
+// A search you ask for brings more than links (`media`): the videos for it, the song it names, the encyclopedia's page.
+// One for something to watch or hear plays its first video by itself (Player.tsx), and so does a YouTube address, which
+// is shown as such a results page: YouTube's own is empty without its scripts.
 import { challenge, type Page, type Result } from "@/shared/html";
+import { Lru } from "@/shared/lru";
+import { videoId, wantsVideo, youtubeSearch, type Media, type Video } from "@/shared/media";
 import { openArtifact, showWork } from "@/shared/pane";
 import { Store, errorText } from "@/shared/store";
 import { closeLive, liveEvents, openLive, showLive, sweepLive } from "./live";
+import { play } from "./Player";
 import { MAX_TABS, afterClose, opened, tabTitle, type Strip } from "./tabs";
 
 /** The search engine's tab: its file in .arcanus/artifacts/. */
 export const SEARCH = "search-engine.html";
 
+/** What was found for a search. `engine`: who found it, "" while the links are still on their way. `media`: undefined until
+ *  it is asked for and here. `lead`: the search is for its first video, which heads the page. */
+type Results = { kind: "results"; query: string; results: Result[]; engine: string; brief?: string; /** A search engine's check for a person, to clear in the live browser. */ check?: string; media?: Media; lead?: boolean; images?: Result[] };
 /** `live`: the page is in the live browser, shown as it is; otherwise it is in the reader, as text. */
-export type View = { kind: "page"; page: Page; live?: boolean } | { kind: "results"; query: string; results: Result[]; engine: string; brief?: string; /** A search engine's check for a person, to clear in the live browser. */ check?: string };
+export type View = { kind: "page"; page: Page; live?: boolean } | Results;
+/** How a target is opened. `light`: see fetchPage. `rich`: a search brings its `media` too. `play`: its video starts. */
+type How = { light?: boolean; rich?: boolean; play?: boolean };
 
 /** One tab. `live`: its page is (or is being opened) in the live browser. `seq`: the newest load, so an older one that
  *  finishes late doesn't replace it. */
@@ -152,15 +164,73 @@ async function fetchPage(t: TabState, url: string, light: boolean): Promise<View
   return { kind: "page", page: quick ?? (await relay<Page>(`url=${encodeURIComponent(url)}`)) };
 }
 
-async function load(t: TabState, target: string, light = false): Promise<View> {
+type Found = Pick<Results, "results" | "engine" | "brief" | "check">;
+const searchWeb = (query: string) => relay<Found>(`q=${encodeURIComponent(query)}`);
+
+/** The videos seen so far, by id: what may be played, and what it is called. */
+const videos = new Map<string, Video>();
+/** The pictures of what was found: the only ones the search engine may ask for (`picture`), so a page can't use one to
+ *  send words out. ponytail: both grow with every search until Arcanus is reloaded. */
+const pictures = new Set<string>();
+const icon = (url: string) => (URL.canParse(url) ? `https://${new URL(url).host}/favicon.ico` : "");
+
+function seen(results: Result[], media?: Media) {
+  for (const r of results) for (const p of [r.image, r.cover, icon(r.url)]) if (p) pictures.add(p);
+  for (const v of media?.videos ?? []) videos.set(v.id, v);
+  for (const p of [...(media?.videos ?? []).map((v) => v.image), media?.song?.cover, media?.song?.photo, media?.about?.image, media?.about && icon(media.about.url)]) if (p) pictures.add(p);
+}
+
+const asked = new Lru<string, Promise<Media>>(20);
+/** What a search shows besides links. Asked once for the same words, so the chat and the page share one answer. */
+function mediaFor(query: string): Promise<Media> {
+  const key = query.trim().toLowerCase();
+  let media = asked.get(key);
+  if (!media) {
+    media = relay<Media>(`media=${encodeURIComponent(query)}`).then((m) => (seen([], m), m));
+    media.catch(() => asked.delete(key)); // offline, say: asked again next time
+    asked.set(key, media);
+  }
+  return media;
+}
+const leads = (query: string, media: Media) => !!media.videos.length && (!!media.song || wantsVideo(query));
+
+// ponytail: a second for the videos to arrive with the links; later ones move the links down the page as they come.
+const TOGETHER = 1000;
+
+async function load(t: TabState, target: string, how: How = {}): Promise<View> {
   const mine = ++t.seq;
+  const current = () => mine === t.seq;
+  const start = (media?: Media) => how.play && t.id === activeId && media?.videos[0] && play(media.videos[0]);
+  /** Add to the results shown, if they are still these. */
+  const add = (more: Partial<Results>) => current() && t.view?.kind === "results" && patch(t, { view: { ...t.view, ...more } });
   patch(t, { loading: target, error: "" });
   try {
     const query = target.startsWith("search:") ? target.slice(7) : "";
-    const view: View = query
-      ? { kind: "results", query, ...(await relay<{ results: Result[]; engine: string; brief?: string; check?: string }>(`q=${encodeURIComponent(query)}`)) }
-      : await fetchPage(t, target, light);
-    if (mine === t.seq) patch(t, { view, loading: "", live: view.kind === "page" && !!view.live });
+    let view: View | null = null;
+    if (query) {
+      const rich = how.rich ? mediaFor(query).catch((): Media => ({ videos: [] })) : undefined;
+      const found = await searchWeb(query);
+      seen(found.results);
+      const media = await Promise.race([rich, new Promise<undefined>((done) => setTimeout(done, rich ? TOGETHER : 0))]);
+      const lead = !!media && leads(query, media);
+      view = { kind: "results", query, ...found, media, lead };
+      if (lead) start(media);
+      else if (rich && !media)
+        void rich.then((late) => {
+          add({ media: late, lead: leads(query, late) });
+          if (current() && leads(query, late)) start(late);
+        });
+    } else if (videoId(target) || youtubeSearch(target)) {
+      view = await watchPage(target);
+      if (view) {
+        const { query: words, media } = view as Results;
+        start(media);
+        // Its video needn't wait for the links to the rest of the web.
+        void searchWeb(words).then((found) => (seen(found.results), add(found)), () => add({ engine: "YouTube" }));
+      }
+    }
+    view ??= await fetchPage(t, target, !!how.light);
+    if (current()) patch(t, { view, loading: "", live: view.kind === "page" && !!view.live });
     return view;
   } catch (err) {
     // What was in the tab stays in it, and so does whether it was a live page.
@@ -169,10 +239,31 @@ async function load(t: TabState, target: string, light = false): Promise<View> {
   }
 }
 
+/** A YouTube address as a results page headed by its video: the one it is of, or the first for the words it searches.
+ *  Null when YouTube can't be read: the address then opens as any other. */
+async function watchPage(target: string): Promise<Results | null> {
+  try {
+    const id = videoId(target);
+    let video = videos.get(id);
+    if (id && !video) {
+      const { title, channel } = await relay<{ title: string; channel: string }>(`video=${id}`);
+      video = { id, title, channel, length: "", views: "", age: "", image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` };
+    }
+    const query = video?.title || youtubeSearch(target);
+    const found = await mediaFor(query).catch((err) => (video ? { videos: [] } : Promise.reject(err)) as Promise<Media>);
+    const media = video ? { ...found, videos: [video, ...found.videos.filter((v) => v.id !== id)] } : found;
+    if (!media.videos.length) return null;
+    seen([], media);
+    return { kind: "results", query, results: [], engine: "", media, lead: true };
+  } catch {
+    return null;
+  }
+}
+
 /** Open `target` in `t`, as a new history entry. */
-function visit(t: TabState, target: string, light: boolean) {
+function visit(t: TabState, target: string, how: How) {
   patch(t, { history: [...t.history.slice(0, t.at + 1), target], at: t.at + 1 });
-  return load(t, target, light);
+  return load(t, target, how);
 }
 
 const here = () => tabs.get(activeId)!;
@@ -196,24 +287,25 @@ function agentTab(): TabState {
  * Open an address or a search as a new history entry, and show the search engine. In the tab shown, unless `tab` is
  * "agent": Arcanus's own tab, which the chat uses so what it opens or reads never replaces a page of yours. `light`:
  * read it with the relay first (see `fetchPage`), for when what is wanted is its words. Stepping back or reloading
- * opens the live browser. `aside`: Arcanus looks it up to answer you, so it doesn't take the chat off the screen.
+ * opens the live browser. `aside`: Arcanus looks it up to answer you, so it doesn't take the chat off the screen; nothing
+ * plays, and the question goes to no one but the search engines unless it is `rich`.
  */
-export function go(input: string, { light = false, tab = "same", aside = false }: { light?: boolean; tab?: "same" | "agent"; aside?: boolean } = {}): Promise<View> {
+export function go(input: string, { light = false, tab = "same", aside = false, rich = !aside }: { light?: boolean; tab?: "same" | "agent"; aside?: boolean; rich?: boolean } = {}): Promise<View> {
   const t = tab === "agent" ? agentTab() : here();
   (aside ? showWork : openArtifact)(SEARCH);
-  return visit(t, toTarget(input), light);
+  return visit(t, toTarget(input), { light, rich, play: !aside });
 }
 
 export function step(delta: -1 | 1) {
   const t = here();
   if (!t.history[t.at + delta]) return;
   patch(t, { at: t.at + delta });
-  load(t, t.history[t.at], false).catch(() => undefined);
+  load(t, t.history[t.at], { rich: true }).catch(() => undefined); // back on a page, not asking for its video again
 }
 
 export const reload = () => {
   const t = here();
-  if (t.history[t.at]) load(t, t.history[t.at]).catch(() => undefined);
+  if (t.history[t.at]) load(t, t.history[t.at], { rich: true }).catch(() => undefined);
 };
 
 /** Show what the shown tab holds no longer: its results or page (a search with nothing to open on the web). */
@@ -228,12 +320,19 @@ export function newTab(address = "", { after, background = false }: { after?: st
   const t = add(after);
   if (!background) activeId = t.id;
   touch();
-  if (address.trim()) void visit(t, toTarget(address), false).catch(() => undefined);
+  if (address.trim()) void visit(t, toTarget(address), { rich: true, play: !background }).catch(() => undefined);
 }
 
-/** Show `url` in the search engine: in the tab that has it, else in the one shown if it is empty, else in a new one. */
+/** Show `url` in the search engine: in the tab that has it, else in the one shown if it is empty, else in a new one. A
+ *  video already on a results page plays there. */
 export function openLink(url: string) {
   openArtifact(SEARCH);
+  const id = videoId(url);
+  const on = id && [...tabs.values()].find((t) => t.view?.kind === "results" && t.view.lead && t.view.media?.videos.some((v) => v.id === id));
+  if (on) {
+    pickTab(on.id);
+    return playVideo(id);
+  }
   const has = browser.state.tabs.find((t) => t.url === url);
   if (has) pickTab(has.id);
   else if (blank(here())) void go(url).catch(() => undefined); // why it didn't open is said in its tab
@@ -276,7 +375,7 @@ export function openMany(inputs: string[]): Promise<PromiseSettledResult<View>[]
   touch();
   openArtifact(SEARCH);
   return Promise.allSettled(
-    inputs.map((input, i) => (into[i] ? visit(into[i], toTarget(input), false) : Promise.reject(new Error(`${MAX_TABS} tabs are open, so it wasn't opened.`)))),
+    inputs.map((input, i) => (into[i] ? visit(into[i], toTarget(input), { rich: true }) : Promise.reject(new Error(`${MAX_TABS} tabs are open, so it wasn't opened.`)))),
   );
 }
 
@@ -291,8 +390,48 @@ export async function browse(url: string, { open = false } = {}): Promise<Page &
 /** The tab shown holds a page in the live browser: Arcanus's clicks and typing (act.ts) can go there. */
 export const liveShown = () => !!tabs.get(activeId)?.live;
 
-/** Search the web in Arcanus's browser. `brief` is the page text free-search read, when it ran. */
-export async function search(query: string) {
-  const view = await go(`search:${query}`, { tab: "agent", aside: true });
+/** Play a video that was found. */
+export function playVideo(id: string) {
+  const video = videos.get(id);
+  if (video) play(video);
+}
+
+/** The video a message asks for ("go to youtube and search asmr", "play halo by beyoncé"), found and shown on its
+ *  results page in Arcanus's own tab, but not started: the reply does that, if you are there to see it. */
+export async function findVideo(target: string): Promise<Video | undefined> {
+  const found = await watchPage(target); // asked first: when YouTube can't be read, no tab is changed for it
+  if (found) await go(target, { tab: "agent", aside: true });
+  return found?.media?.videos[0];
+}
+
+/** The video `query` is a search for, if it is one for something to watch or hear. */
+export const videoFor = (query: string): Promise<Video | undefined> =>
+  mediaFor(query).then((media) => (leads(query, media) ? media.videos[0] : undefined), () => undefined);
+
+/** Fetch more for the results shown, which weren't asked for with them: videos and what the search is about, or pictures. */
+export async function searchMore(what: "media" | "images") {
+  const t = here();
+  const view = t.view;
+  if (view?.kind !== "results" || view[what]) return;
+  const more: Partial<Results> =
+    what === "media"
+      ? { media: await mediaFor(view.query).catch((): Media => ({ videos: [] })) }
+      : { images: await relay<{ results: Result[] }>(`images=${encodeURIComponent(view.query)}`).then((r) => r.results, () => []) };
+  seen(more.images ?? []);
+  if (t.view?.kind === "results" && t.view.query === view.query) patch(t, { view: { ...t.view, ...more } });
+}
+
+/** A picture of something that was found, for the search engine: sealed, it can load none itself. */
+export async function picture(url: string): Promise<Blob> {
+  if (!pictures.has(url)) throw new Error("That picture isn't in what was found.");
+  const res = await fetch(`/api/web?picture=${encodeURIComponent(url)}`, { headers: { "x-arcanus": "web" } });
+  if (!res.ok) throw new Error(`The picture didn't come (${res.status}).`);
+  return res.blob();
+}
+
+/** Search the web in Arcanus's browser. `brief` is the page text free-search read, when it ran. `rich`: you asked for this
+ *  search, so its page shows all it can. */
+export async function search(query: string, { rich = false } = {}) {
+  const view = await go(`search:${query}`, { tab: "agent", aside: true, rich });
   return view.kind === "results" ? view : { results: [] as Result[], engine: "", query, brief: undefined as string | undefined, check: undefined as string | undefined };
 }

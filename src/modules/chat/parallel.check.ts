@@ -42,7 +42,7 @@ export const deviceCommand = nothing, movedOn = () => {}, plainText = same, sent
 export const thought = () => "t", settle = () => {}, revise = () => {}, interrupted = () => {};
 export const MAP = "map.html", mapContext = () => "", savedCard = nothing, asLinks = () => undefined, go = later, SEARCH = "";
 // planner
-export const draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {};
+export const claimsPlanWork = no, draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {};
 // workspace
 export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
 export const writeFile = later, createSkill = later, fileCommand = nothing, guardrails = later, instructions = later, linkedNotes = list, memories = list;

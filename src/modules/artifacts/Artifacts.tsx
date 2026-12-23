@@ -353,6 +353,7 @@ export function Frame({ file, label, fill = false }: { file: Artifact; label: st
       <iframe
         ref={frame}
         className="art-frame"
+        data-artifact={file.name}
         title={label}
         sandbox="allow-scripts"
         allow={file.name === MAP ? "screen-wake-lock *" : undefined} // the screen stays on during turn-by-turn

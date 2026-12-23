@@ -228,7 +228,8 @@ for (const [text, route] of [
   ["write a python script in notepad", "make"], ["open notepad and write a shopping list", "make"], ["write a note about who created you in notepad", "make"], ["open youtube and search asmr", "web"], ["why are you named arcanus", "about"],
 ] as const) assert.equal((await decide(routerMemory(), text)).route, route, text);
 // The planner's claim comes before the rest, and takes none of the held-out messages.
-for (const text of ["remind me to search for flights at 5pm", "every weekday at 8 search the web for AI news", "add a task to write the report", "what's on my calendar today", "make a plan for the product launch", "take a note: Ana prefers mornings", "open my kanban board"]) {
+for (const text of ["remind me to search for flights at 5pm", "every weekday at 8 search the web for AI news", "add a task to write the report", "what's on my calendar today", "make a plan for the product launch", "take a note: Ana prefers mornings", "open my kanban board",
+  "I have a meeting later in 10pm mark my claendar and remin me later", "i have a meeting at 10pm"]) {
   assert.equal((await decide(routerMemory(), text)).route, "planner", text);
 }
 for (const text of Object.values(SETS).flatMap((set) => Object.values(set).flat())) assert.notEqual((await decide(routerMemory(), text)).route, "planner", text);

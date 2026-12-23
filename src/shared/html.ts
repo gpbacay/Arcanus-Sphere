@@ -225,6 +225,9 @@ export function readGoogleCse(jsonp: string): Result[] {
       titleNoFormatting?: string;
       unescapedUrl?: string;
       contentNoFormatting?: string;
+      /** An image search's: `unescapedUrl` is then the picture, and this the page it is on. */
+      originalContextUrl?: string;
+      tbLargeUrl?: string;
       richSnippet?: { cseThumbnail?: { src?: string }; cseImage?: { src?: string }; metatags?: { articlePublishedTime?: string } };
     }[];
     error?: { message?: string };
@@ -232,6 +235,7 @@ export function readGoogleCse(jsonp: string): Result[] {
   if (j.error) throw new Error(`Google: ${j.error.message ?? "refused"}`);
   return (j.results ?? []).flatMap((r) => {
     if (!r.titleNoFormatting || !ADDRESS.test(r.unescapedUrl ?? "")) return [];
+    if (r.originalContextUrl) return ADDRESS.test(r.originalContextUrl) ? [result(r.titleNoFormatting, r.originalContextUrl, "", { image: r.tbLargeUrl, cover: r.unescapedUrl })] : [];
     const rich = r.richSnippet;
     return [result(r.titleNoFormatting, r.unescapedUrl!, r.contentNoFormatting ?? "", { image: rich?.cseThumbnail?.src, cover: rich?.cseImage?.src, date: rich?.metatags?.articlePublishedTime })];
   });

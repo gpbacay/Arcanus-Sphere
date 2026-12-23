@@ -46,6 +46,17 @@ const GO = /^(?:please\s+)?(?:go\s*to|navigate to|take me to|pull up|open|browse
 const AND_SEARCH = /^(.*?)(?:\s+and\s+|\s*,\s*)(?:search(?:\s+for)?|look up|find)\s+(.+)$/i;
 const ASK = /^(?:please\s+)?(?:search(?:\s+(?:the\s+)?(?:web|internet|online))?(?:\s+for)?|google|look\s+up|find\s+online)\s+([\s\S]+)$/i;
 
+/** "Play halo by beyoncé", "listen to asmr on youtube", "watch the eclipse on youtube": a video, on YouTube. Not a game to
+ *  play with me, nor "watch" alone, which is said of much else. */
+const PLAY = /^(?:please\s+)?(?:(?:play|listen\s+to)\s+(?:me\s+)?([\s\S]+?)(?:\s+(?:on|in|from)\s+(?:youtube|yt))?|watch\s+([\s\S]+?)\s+(?:on|in|from)\s+(?:youtube|yt))[?.!]*$/i;
+const NOT_A_VIDEO = /^(?:a |the |some )?(?:games?|chess|cards|tag|hide and seek|dead|dumb|along|with|this|that|it|me|my|your|again|next|a role|the role|devil'?s advocate)\b|\bwith (?:me|you)\b|\bgames?$/i;
+/** What a message asks to have played, or "". */
+export function playAsk(text: string): string {
+  const m = text.trim().match(PLAY);
+  const what = (m?.[1] ?? m?.[2] ?? "").replace(FILLER, "").trim();
+  return NOT_A_VIDEO.test(what) ? "" : what;
+}
+
 const keyOf = (site: string) =>
   site.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").replace(/\.(?:com|org|net)$/, "");
 
@@ -121,6 +132,8 @@ function searchCall(query: string): WebCall {
  * Used when ARC 1 holds a tool back, and as the tool ARC 1 is asked to fill when the command is plain.
  */
 export function commandTool(text: string): WebCall | null {
+  const what = playAsk(text);
+  if (what) return { name: "open_browser", arguments: { site: "youtube", query: what } };
   const go = text.trim().match(GO);
   if (go) {
     const rest = go[1].replace(/[?.!]+$/, "").replace(FILLER, "").trim();

@@ -12,6 +12,7 @@
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
 //     "planner.task.set" | …                 what is on the Planner (./planner.ts), for the Planner alone
+//     "video.play" | "search.picture" | …    what was found on the web, for the search engine alone (SEARCH_CALLS)
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
 //     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
 //                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
@@ -30,7 +31,7 @@ import { clearMind, mind, pickThought, processes } from "@/modules/mind";
 import { PLANNER } from "@/modules/planner";
 import { body } from "@/modules/sphere";
 import { engine, findFiles, runSearch } from "@/modules/search";
-import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pickTab, readLive, reload, step, watchLive } from "@/modules/web";
+import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, picture, pickTab, player, playVideo, readLive, reload, SEARCH, searchMore, setStage, step, watchLive, type Stage } from "@/modules/web";
 import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { choosing, cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
@@ -53,7 +54,7 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
   },
   // The search engine (modules/search) and the browser it reads the web with (modules/web), which the chat drives too.
   search: {
-    stores: [engine, browser, pane],
+    stores: [engine, browser, pane, player],
     read: () => {
       const { query, options, files, searching, web } = engine.state;
       const { view, loading, error, history, at, tabs, active } = browser.state;
@@ -66,6 +67,7 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
         // The tab shown (its view, and whether it can go back or forward), and every tab as the strip draws it.
         browser: { view, loading, error, back: at > 0, forward: at < history.length - 1, here: at >= 0, tabs, active },
         reading: pane.state.pinned?.href ?? null, // the page Arcanus reads with every message
+        playing: player.state.id, // the video that plays, by its id
       };
     },
   },
@@ -216,6 +218,18 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   modules: (name: string, paths?: string[]) => linkModules(String(name), paths, fileText),
 };
 
+/** The search engine's own calls. Each takes only what was already found (web/client.ts), so none can carry words out. */
+const SEARCH_CALLS: typeof CALLS = {
+  "video.play": onGesture((id: string) => playVideo(String(id))),
+  // Where the player goes on its page, in its own pixels, or nowhere (web/Player.tsx).
+  "video.stage": (at: Stage | null) => {
+    const [x, y, width, height, top, bottom] = [at?.x, at?.y, at?.width, at?.height, at?.top, at?.bottom].map(Number);
+    setStage(at && [x, y, width, height, top, bottom].every(Number.isFinite) && width > 0 && height > 0 ? { x, y, width, height, top, bottom } : null);
+  },
+  "search.more": (what: string) => searchMore(what === "images" ? "images" : "media"),
+  "search.picture": (url: string) => picture(String(url)),
+};
+
 /** The Planner's own calls. */
 const PLANNER_CALLS = plannerCalls(onGesture);
 
@@ -298,7 +312,7 @@ export function connect(frame: () => Window | null | undefined, artifact: string
 
   const asked = new Map<string, () => void>(); // the topics this frame asked for, and how to stop each
   const wanted = (name: string) => (!TOPICS[name].only || TOPICS[name].only === artifact) && (!TOPICS[name].asked || asked.has(name));
-  const calls = artifact === PLANNER ? { ...CALLS, ...PLANNER_CALLS } : CALLS;
+  const calls = artifact === PLANNER ? { ...CALLS, ...PLANNER_CALLS } : artifact === SEARCH ? { ...CALLS, ...SEARCH_CALLS } : CALLS;
   const sendTopic = async (name: string) => wanted(name) && post({ ...((await TOPICS[name].read()) as object), arcanus: name });
   const sendAll = () => Object.keys(TOPICS).forEach((name) => void sendTopic(name));
   const WATCH: Record<string, () => () => void> = { live: watchLive };

@@ -110,6 +110,11 @@ const [rich] = readGoogleCse(`_({"results":[{"titleNoFormatting":"T","unescapedU
 assert.deepEqual(rich, { title: "T", url: "https://a.com/x", snippet: "Hi", image: "https://t.com/s.png", date: "2026-12-09" });
 const card = readHtml(`<head><title>T</title><meta content='/og.png' property='og:image'><meta name="description" content="A &amp; B"></head><body><meta name="twitter:image" content="https://no.com/x.png"><p>Words</p></body>`, "https://a.com/p/");
 assert.deepEqual([card.image, card.about, card.text], ["https://a.com/og.png", "A & B", "Words"]);
+// An image search: the page it is on is the link, and the picture is what it shows. (A page's own address is all that opens.)
+assert.deepEqual(
+  readGoogleCse(`_({"results":[{"titleNoFormatting":"Cover","unescapedUrl":"https://i.co/a.jpg","contentNoFormatting":"x","originalContextUrl":"https://open.co/track","tbLargeUrl":"https://t.co/s"},{"titleNoFormatting":"No page","unescapedUrl":"https://i.co/b.jpg","originalContextUrl":"javascript:1"}]});`),
+  [{ title: "Cover", url: "https://open.co/track", snippet: "", image: "https://t.co/s", cover: "https://i.co/a.jpg" }],
+);
 // Links read back from storage: only web addresses, once each, and only https pictures.
 assert.deepEqual(asLinks([{ url: "javascript:alert(1)", title: "x" }, { url: "https://a.com", title: "A", snippet: 3, image: "data:image/png;base64,", date: "soon" }, { url: "https://a.com", title: "again" }, null]), [{ title: "A", url: "https://a.com", snippet: "" }]);
 assert.equal(asLinks("nope"), undefined);

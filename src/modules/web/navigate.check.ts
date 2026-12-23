@@ -1,5 +1,6 @@
 // Run: node src/modules/web/navigate.check.ts
 import assert from "node:assert/strict";
+import { playAsk } from "./navigate.ts";
 import { browserUrl, commandTool, mergeCall } from "./navigate.ts";
 
 assert.equal(browserUrl("youtube", "ASMR"), "https://www.youtube.com/results?search_query=ASMR");
@@ -87,3 +88,8 @@ assert.equal(held?.name, "open_browser");
 assert.equal(browserUrl(held!.arguments.site, held!.arguments.query).includes("search_query=ASMR"), true);
 
 console.log("navigate ok");
+// "Play X" is X on YouTube, whose first video then plays by itself (client.ts); a game with me is not.
+for (const [text, what] of [["play vibrate by la mave", "vibrate by la mave"], ["Please play Halo by Beyoncé on YouTube!", "Halo by Beyoncé"], ["listen to asmr", "asmr"], ["watch the eclipse on youtube", "the eclipse"], ["play me some jazz", "some jazz"]])
+  assert.equal(playAsk(text), what, text);
+for (const text of ["play a game", "play chess with me", "play with me", "watch out for rain", "watch the kids", "how do I play the guitar", "let's play", "play devil's advocate"]) assert.equal(playAsk(text), "", text);
+assert.equal(browserUrl("youtube", commandTool("play vibrate by la mave")!.arguments.query), "https://www.youtube.com/results?search_query=vibrate%20by%20la%20mave");

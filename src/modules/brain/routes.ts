@@ -23,7 +23,7 @@ export { placeAsk, rememberTrip, tripAsk, tripIn };
 // eslint-disable-next-line no-restricted-imports -- Node runs routing.check.ts and can't resolve "@/"; command.ts is pure
 import { deviceCommand, deviceSteps } from "../device/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: web/navigate.ts is pure
-import { isSite } from "../web/navigate.ts";
+import { isSite, playAsk } from "../web/navigate.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: workspace/command.ts is pure
 import { makeCommand, sourceCommand } from "../workspace/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: artifacts/command.ts is pure
@@ -40,6 +40,7 @@ const PLANNING: Record<PlannerCommand["kind"], string> = {
   move: "a task moved on", reschedule: "asked to reschedule something", remove: "asked to take something off the planner", agenda: "asked what is planned", when: "asked when something is",
   tasks: "asked about the tasks", jobs: "asked what is scheduled", open: "asked for the planner", board: "asked for a board", note: "a note to keep", map: "asked for a mind map",
   branch: "added to a mind map", draft: "asked for a plan", answer: "answered what I asked", snooze: "snoozed a reminder",
+  nudge: "asked for a reminder before something", offer: "told me of something coming up", unclear: "about the planner, but not clear",
 };
 
 export type Route = {
@@ -350,6 +351,7 @@ export const ROUTES: Route[] = [
     claim(text) {
       if (/^connect mcp\s/i.test(text)) return undefined; // an MCP server's address belongs to the tool skill
       if (GO.test(text)) return "asked to open a site";
+      if (playAsk(text)) return "asked to play something";
       return LINK.test(text) ? "a link" : ASK_WEB.test(text) ? "asked to search the web" : undefined;
     },
   },

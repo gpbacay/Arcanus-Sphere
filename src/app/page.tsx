@@ -19,6 +19,7 @@ import { plans, startClock } from "@/modules/planner";
 import { AppNav, SETTINGS_PAGE, StatusBar } from "@/modules/shell";
 import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
+import { Player } from "@/modules/web";
 import { EDITOR_PAGE, FileSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
 import { AR_ENGINE, editorInArtifacts, pane, phoneLayout, shownAt } from "@/shared/pane";
@@ -130,6 +131,7 @@ function Home() {
         <FileSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
       <StatusBar />
+      <Player />
     </main>
   );
 }

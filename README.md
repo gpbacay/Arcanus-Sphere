@@ -103,6 +103,7 @@ An artifact is an `.html` page in `.arcanus/artifacts/`, run as a tab of the Art
 Where Arcanus and you plan. Both change the same files, so what you say in the chat is on the board, and what you drag on the board is what Arcanus answers from.
 
 - **Say it or do it.** "Add a task to call Ana friday at 3pm", "schedule lunch with Sam tomorrow from 12 to 1", "move the website task to doing", "what's on this week?", "what should I do next?". The words are read by rules ([command.ts](src/modules/planner/command.ts), [when.ts](src/modules/planner/when.ts)), not by the language model, so the time said back is the one kept.
+- **Tell it, typos and all.** "I have a meeting later in 10pm mark my claendar and remin me later" is one appointment with a reminder before it. "I have a meeting at 10pm" on its own is offered, not added. When a time or a name is missing Arcanus asks, and "10pm" is enough of an answer. What it can't read it says it can't; the language model never answers for the planner.
 - **Jobs run by themselves.** "Remind me every weekday at 8 to stretch", "every morning at 7 search the web for AI news", "run the cleanup script every 2 hours". A job reminds you, sends Arcanus a message as you would in the chat, or runs one of its scripts; its answers go in a conversation of their own. Cron works too (`0 9 * * 1-5`). The **heartbeat** looks over the plan every half hour and speaks up only about something new.
 - **It catches up.** The clock is in the page, so it runs while Arcanus is open in a tab. Opened again, it lists the reminders you missed and runs each missed job once, marked late.
 - **Plans are drafted, then yours.** "Make a plan for the product launch" has the language model write the steps; nothing is added until you keep them.
@@ -144,6 +145,10 @@ Arcanus carries out one such request at a time, and only when you make it. SmolL
 ## Browser
 
 The search engine artifact is Arcanus's browser: type an address or a search. Paste a link in the chat or say "search for …" and Arcanus browses the same way, then answers from the page or the results. **Ask Arcanus** on a page keeps it in the model's context until you remove it.
+
+- **The results page.** What you searched for comes first (its name, an overview, an About panel), then the links, with All, Videos, Images and Files across the top. A search for a song or a video is headed by its YouTube video, which plays by itself. Leave the page and it goes on playing small in a corner, until you press × or it ends.
+- **The link opens by itself.** Ask in the chat to search the web and the first result opens in the search engine; Back is the results. "Play …" and "go to youtube and search …" play the first video. A question answered from its sources opens nothing, and neither does a scheduled job or a conversation you aren't looking at.
+- **Where it comes from.** The relay reads videos from YouTube, a song's facts from iTunes and Deezer, its first four lines from LRCLIB (with a link to the rest), and the overview from Wikipedia. No key is needed, no model writes the overview, and each site is sent your search or the song's name. The player is YouTube's own, without its cookies, so YouTube sees what you watch. It needs Chrome or Edge; other browsers get a link to YouTube.
 
 Pages arrive as text through `src/app/api/web/route.ts` (a browser page can't read other sites itself) and show in reader view: most sites refuse to be framed, and the app's cross-origin isolation blocks frames anyway. Search uses your SearXNG (`npm run searxng`, or `SEARXNG_URL`) when there is one, else Google through the request its own embedded search box makes (no key, no browser, so it works on a deployed copy; Google ends whole-web search for such engines on 2027-01-01), else DuckDuckGo and the engines behind it, and Wikipedia last. The relay refuses private and local network addresses and other sites' pages; add a rate limit before deploying it publicly. Offline, everything else still works.
 
@@ -209,7 +214,7 @@ src/
     voice/        Paradee: worker + playback through the analyser, with a cache of spoken sentences
     listen/       speech to text, full duplex: microphone frames, Silero voice detection (vad.worker.ts), the utterance segmenter (segment.ts), Smart Turn end-of-turn detection (turn.ts, turn.worker.ts), Moonshine tiny (listen.worker.ts)
     mind/         the live Graph of Thought: every thought a node, its parents its edges, laid out as a graph (layout.ts)
-    planner/      tasks, calendar, schedule and mind maps: times in words (when.ts), the files (plan.ts, store.ts), what the chat asks (command.ts, act.ts), and the clock that runs what is due (clock.ts)
+    planner/      tasks, calendar, schedule and mind maps: times in words (when.ts), their spelling (spell.ts), the files (plan.ts, store.ts), what the chat asks (command.ts, act.ts), and the clock that runs what is due (clock.ts)
     artifacts/    the Artifacts pane: a tab for each artifact and open file, the sealed frame a file artifact runs in (seal.ts), the bridge that is its only way in (bridge.ts), and the libraries it may import (modules.ts)
     chat/         conversations (store.ts), answering (conversation.ts), the chat panel UI
     sphere/       what the sphere artifact is told (body.ts), its frame budget (pace.ts), and AR, which keeps its own copy of the orb (orb.ts)

@@ -1,14 +1,18 @@
 // Run: node src/modules/planner/command.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { awaitDraft, plannerCommand, plannerMovedOn } from "./command.ts";
+import { awaitAnswer, awaitDraft, claimsPlanWork, plannerCommand, plannerMovedOn } from "./command.ts";
+import { spelled } from "./spell.ts";
 
 const now = new Date(2026, 11, 23, 10, 30); // Wednesday, December 23, 2026, 10:30 AM
 /** The command as one line: its kind, then what it names, with a time as its rule. */
+const line = (c: Record<string, unknown>): string => {
+  const { kind, when, nudge, event, ...rest } = c as { kind: string; when?: { rule: string; length?: number } | null; nudge?: number; event?: object };
+  if (event) return `${kind} | ${line(event as Record<string, unknown>)}`;
+  return [kind, ...Object.values(rest).filter((v) => v !== "" && v !== false), ...(when ? [when.rule, ...(when.length ? [when.length] : [])] : when === null ? ["?"] : []), ...(nudge === undefined ? [] : [`${nudge} min before`])].join(" | ");
+};
 const read = (text: string) => {
   const c = plannerCommand(text, now) as Record<string, unknown> | null;
-  if (!c) return null;
-  const { kind, when, ...rest } = c as { kind: string; when?: { rule: string; length?: number } | null };
-  return [kind, ...Object.values(rest).filter((v) => v !== "" && v !== false), ...(when ? [when.rule, ...(when.length ? [when.length] : [])] : when === null ? ["?"] : [])].join(" | ");
+  return c && line(c);
 };
 const wrong: string[] = [];
 const is = (text: string, want: string | null) => {
@@ -107,6 +111,66 @@ is("plan a birthday party for Ana", "draft | Birthday party for Ana");
 is("break the website redesign into tasks", "draft | Website redesign");
 is("plan a meeting with Ana for friday at 3", "event | Meeting with Ana | 2026-12-25T15:00");
 
+// Told, not asked for: what is coming up, with "mark my calendar" or "remind me" said beside it, typos and all.
+const MEETING = "event | Meeting | 2026-12-23T22:00 | 10 min before";
+is("I have a meeting later in 10pm mark my claendar and remin me later", MEETING);
+is("i have a meeting later at 10pm, mark my calendar and remind me later", MEETING);
+is("Mark my calendar, I have a meeting at 10pm. Remind me.", MEETING);
+is("mark my calendar for a meeting at 10pm and remind me", MEETING);
+is("schedule a meeting at 10pm and remind me", MEETING);
+is("remind me i have a meeting at 10pm", MEETING);
+is("I have a dentist appointment tomorrow at 9am, remind me an hour before", "event | Dentist appointment | 2026-12-24T09:00 | 60 min before");
+is("I have a meeting at 10pm, remind me at 9pm", "event | Meeting | 2026-12-23T22:00 | 60 min before");
+is("i have an exam on friday, remind me the day before", "event | Exam | 2026-12-25 | 1440 min before");
+is("my meeting is at 10pm, add it to my calendar", "event | Meeting | 2026-12-23T22:00");
+is("there's a party on saturday at 7pm, put it on my calendar", "event | Party | 2026-12-26T19:00");
+is("I'm meeting Ana tomorrow at 3, put it in my calendar", "event | Meeting Ana | 2026-12-24T15:00");
+is("put it in my planner that i have a meeting with Ana at 10pm", "event | Meeting with Ana | 2026-12-23T22:00");
+is("add to my calendar: meeting with Ana friday from 2 to 4pm", "event | Meeting with Ana | 2026-12-25T14:00 | 120");
+is("mark my calendar: dentist friday 3pm", "event | Dentist | 2026-12-25T15:00");
+is("save the date: wedding on june 5", "event | Wedding | 2027-06-05");
+is("block my calendar friday from 2 to 4pm", "event | Blocked | 2026-12-25T14:00 | 120");
+is("I have a meeting, mark my calendar", "event | Meeting | ?");
+is("mark my calendar", "event | ?");
+is("add this to my calendar", "event | ?");
+is("I need to call Ana tomorrow at 3pm, remind me", "remind | Call Ana | 2026-12-24T15:00");
+is("I need to buy milk, add it to my list", "task | Buy milk | ?");
+is("add a task to pay the rent on friday and remind me", "task | Pay the rent | 2026-12-25 | 10 min before");
+// More than one time in it: it is asked about, not kept with half of it in the title.
+is("I have a meeting at 10pm and dinner at 7pm, mark my calendar", "unclear | several");
+// Nobody asked for it to be kept, so it is offered.
+is("i have a meeting at 10pm", "offer | event | Meeting | 2026-12-23T22:00");
+is("We have a team meeting tomorrow at 3pm.", "offer | event | Team meeting | 2026-12-24T15:00");
+is("meeting with Ana tomorrow 3pm", "offer | event | Meeting with Ana | 2026-12-24T15:00");
+is("I have a meeting later", "event | Meeting | ?");
+// Other ways of asking.
+is("my flight is on friday at 6am, dont let me forget", "event | Flight | 2026-12-25T06:00 | 10 min before");
+is("schedule me a haircut on saturday 11am", "event | Haircut | 2026-12-26T11:00");
+is("do i have a meeting later", "agenda | 2026-12-23 | 1");
+is("what time is my meeting later", "when | meeting");
+is("cancel my meeting", "remove | meeting | meeting");
+is("cancel my meeting at 10pm", "remove | meeting | meeting");
+is("don't let me forget to pay the rent on friday", "remind | Pay the rent | 2026-12-25");
+is("notify me at 5pm to leave", "remind | Leave | 2026-12-23T17:00");
+is("set reminder for 5pm to call mom", "remind | Call mom | 2026-12-23T17:00");
+is("reminder: call mom at 5pm", "remind | Call mom | 2026-12-23T17:00");
+is("remind me later to call Ana", "remind | Call Ana | ?");
+is("remind me later at 10pm about the meeting", "remind | The meeting | 2026-12-23T22:00");
+is("remind me 30 minutes before my meeting", "nudge | meeting | ? | 30 min before");
+is("remind me an hour before my meeting at 10pm", "nudge | meeting | 2026-12-23T22:00 | 60 min before");
+is("set a meeting at 10 pm", "event | Meeting | 2026-12-23T22:00");
+is("add meeting with Ana at 10pm", "event | Meeting with Ana | 2026-12-23T22:00");
+// Misspelled.
+is("shedule a meating tommorow at 3pm", "event | Meeting | 2026-12-24T15:00");
+is("remind me tommorow at 8 to call mom", "remind | Call mom | 2026-12-24T08:00");
+is("put gym on my calender every monday at 6am", "event | Gym | 0 6 * * 1");
+is("what's on my calender tmrw", "agenda | 2026-12-24 | 1");
+assert.equal(spelled("remin me of the appt on wendsday, pls"), "remind me of the appointment on wednesday, please");
+for (const kept of ["the ice is melting", "the remainder of the plan", "rewind it", "I planned it", "call Frida", "open calendly", "reminders", "“claendar”", "a greeting"]) assert.equal(spelled(kept), kept);
+// About the planner, and not clear enough to act on: said so, instead of left to the language model.
+is("change my calendar please", "unclear");
+is("put the thing we said into my planner", "task | The thing we said | ?");
+
 // Other routes' messages, and plain talk.
 for (const text of [
   "remind me what we talked about last month", "make a timer artifact", "build me a todo list artifact", "open the world map", "open youtube", "open the calendar app",
@@ -114,6 +178,9 @@ for (const text of [
   "what do people do every day", "show me what people eat every day", "how many days in a year", "what time is it in tokyo", "when is christmas", "what day is it", "when is the best time to plant rice", "what's the date tomorrow", "will it rain tomorrow",
   "how do I plan a party", "what's the plan", "tell me a joke", "search the web for calendars", "every day I go to the gym", "make a call", "start the music", "what do I have to do to get a visa",
   "how far is Tagum from here", "I finished the book", "run the workspace summary script", "add 10 and 15", "yes", "no", "what is a kanban board", "take notes for me", "what is the meaning of life",
+  "I have an interview tomorrow, any tips?", "I have a meeting tomorrow and I'm nervous", "I have a question", "I have a meeting", "how do I mark my calendar", "what is a calendar", "do I look ready for my meeting at 10pm",
+  "I had a meeting yesterday at 3pm", "my birthday is on june 5", "write a poem and save it", "I have to go", "I have a dog", "I'm going to the gym", "is there a way to add it to my calendar", "write a poem about my calendar",
+  "I have an idea for the party tomorrow night", "we have a great team at the school event", "translate i have a meeting at 10pm into spanish", "tell ana i have a meeting at 10pm", "I have a meeting at 10pm. What should I wear?", "write an email about my meeting tomorrow at 3pm", "i will call you later", "it's a date",
   "in 1969 who landed on the moon", "write a story about a meeting", "set up a date picker in react", "note", "at least tell me why", "find a flight to Cebu", "go to youtube and search asmr",
 ])
   is(text, null);
@@ -125,6 +192,33 @@ is("add them to my planner", "answer | true");
 is("no thanks", "answer");
 plannerMovedOn();
 is("yes", null);
+
+// What Arcanus asked, answered in a few words.
+const when = null;
+awaitAnswer("offer", { kind: "event", title: "Meeting", when });
+for (const yes of ["yes", "yes please", "sure, add it", "put it on my calendar", "mark my calendar and remind me later"]) is(yes, "answer | true");
+is("no", "answer");
+is("what time is it in tokyo", null);
+awaitAnswer("time", { kind: "remind", what: "Call Ana", when });
+is("tomorrow at 3pm", "remind | Call Ana | 2026-12-24T15:00");
+is("10pm", "remind | Call Ana | 2026-12-23T22:00");
+is("at 5", "remind | Call Ana | 2026-12-23T17:00");
+is("never mind", "answer");
+is("remind me to buy milk at 6pm", "remind | Buy milk | 2026-12-23T18:00");
+is("tell me a joke", null);
+awaitAnswer("what", { kind: "remind", what: "", when });
+is("call Ana at 5pm", "remind | Call Ana | 2026-12-23T17:00");
+is("to check the oven", "remind | Check the oven | ?");
+is("how are you?", null);
+is("tell me a joke", null);
+awaitAnswer("what", { kind: "event", title: "", when });
+is("a meeting with Ana at 10pm", "event | Meeting with Ana | 2026-12-23T22:00");
+plannerMovedOn();
+is("10pm", null);
+
+// The language model can't touch the planner: what it says it did there, it didn't.
+for (const said of ["I've added the meeting to your calendar, Sir.", "I'll remind you at 10 PM.", "I have scheduled your appointment.", "Your reminder has been set.", "I will set a reminder for you."]) assert.equal(claimsPlanWork(said), true, said);
+for (const said of ["You have a meeting at 10:00 PM.", "I can remind you, if you give me a time.", "You added a task yesterday.", "A calendar shows the days of a month.", "Shall I remind you?"]) assert.equal(claimsPlanWork(said), false, said);
 
 assert.equal(wrong.length, 0, `${wrong.length} read wrong:\n  ${wrong.join("\n  ")}`);
 console.log("planner command ok");

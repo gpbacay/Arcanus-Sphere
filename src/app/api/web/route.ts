@@ -6,6 +6,11 @@
 //                                   Google in the live browser merged with DuckDuckGo, else DuckDuckGo, else free-search,
 //                                   else DuckDuckGo, Brave or Bing in the live browser, else Wikipedia. Offline, nothing
 //                                   comes here: Arcanus answers from its books and almanac)
+//   GET /api/web?media=…        -> Media  (what the results page shows round the links: YouTube's videos for those words,
+//                                   the song they name (iTunes, Deezer, LRCLIB) and Wikipedia's page about them)
+//   GET /api/web?images=…       -> { results }   (Google's pictures)
+//   GET /api/web?video=<id>     -> { title, channel }   (what YouTube says a video is)
+//   GET /api/web?picture=https://… -> the picture itself: the search engine is a sealed page and can't load one
 // Opening a page in the machine's own browser is not here: that acts on the computer, so it is /api/device's, which
 // only this machine can call. This route also serves a phone on the same network (the AR page), so it can only be
 // kept to Arcanus's own page: a request must carry the x-arcanus header, which another site in someone's browser
@@ -18,6 +23,7 @@ import { lookup } from "node:dns/promises";
 import { existsSync } from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
+import { aboutIn, firstLines, isVideoId, readYouTube, songIn, videoUrl, type Media, type Video } from "@/shared/media";
 import { readBrief, readDuckDuckGo, readGoogleCse, readHtml, readSearxng, readWikipedia, type Page, type Result } from "@/shared/html";
 import { privateAddress } from "@/shared/loopback";
 import { inBrowser } from "@/pages/api/browser";
@@ -54,10 +60,10 @@ async function get(href: string, accept = "text/html,application/xhtml+xml,text/
   throw new Error("Too many redirects.");
 }
 
-/** The body as text, cut off at MAX_BYTES. */
-async function body(res: Response) {
+/** The body, cut off at MAX_BYTES. */
+async function bytes(res: Response) {
   const reader = res.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -70,8 +76,9 @@ async function body(res: Response) {
       break;
     }
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
+const body = async (res: Response) => new TextDecoder().decode(await bytes(res));
 
 /** Bing's results as its page holds them. textContent, not innerText: a tab nobody looks at isn't laid out, and its
  *  innerText was empty. */
@@ -157,7 +164,7 @@ async function searxng(q: string): Promise<{ results: Result[]; engines: string[
 const CSE = "partner-pub-8993703457585266:4862972284";
 let cse: { token: string; version: string; until: number } | null = null;
 
-async function google(q: string): Promise<Result[]> {
+async function google(q: string, pictures = false): Promise<Result[]> {
   if (!cse || Date.now() > cse.until) {
     // cse.js ends with its settings, ({…}); — the token for the search is in them.
     const js = await body((await get(`https://www.google.com/cse/cse.js?cx=${CSE}`, "*/*")).res);
@@ -165,7 +172,7 @@ async function google(q: string): Promise<Result[]> {
     cse = { token: set.cse_token, version: set.cselibVersion, until: Date.now() + 60 * 60_000 };
   }
   // cselibv and rurl must be there, or Google answers 403.
-  const ask = new URLSearchParams({ cx: CSE, q, num: "20", hl: "en", cse_tok: cse.token, cselibv: cse.version, rurl: "", callback: "_" });
+  const ask = new URLSearchParams({ cx: CSE, q, num: "20", hl: "en", cse_tok: cse.token, cselibv: cse.version, rurl: "", callback: "_", ...(pictures && { searchtype: "image" }) });
   try {
     return readGoogleCse(await body((await get(`https://cse.google.com/cse/element/v1?${ask}`, "*/*")).res));
   } catch (err) {
@@ -237,6 +244,52 @@ async function search(q: string): Promise<{ results: Result[]; engine: string; b
   return { results: readWikipedia(JSON.parse(await body(res))), engine: "Wikipedia", check };
 }
 
+/** JSON from one of the open catalogues below, or null: each only adds to a results page, so none may fail it. */
+const catalogue = (url: string): Promise<unknown> =>
+  get(url, "application/json").then(async ({ res }) => (res.ok ? JSON.parse(await body(res)) : null)).catch(() => null);
+
+const oembed = (id: string) => get(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(videoUrl(id))}`, "application/json");
+
+/** YouTube's videos for `q`, from its own results page. One whose owner doesn't let it play on other sites (YouTube
+ *  answers 401 or 403 for it) goes after those that do: the first is the one Arcanus plays. */
+async function youtube(q: string): Promise<Video[]> {
+  const page = await get(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=en`).then(({ res }) => body(res), () => "");
+  const videos = readYouTube(page);
+  const refused = new Set<Video>();
+  await Promise.all(videos.slice(0, 3).map((v) => oembed(v.id).then(({ res }) => void ((res.status === 401 || res.status === 403) && refused.add(v)), () => undefined)));
+  return [...videos.filter((v) => !refused.has(v)), ...refused];
+}
+
+/** What a results page shows round its links. Four open catalogues, none with a key; Deezer and LRCLIB are asked only
+ *  about a song that was recognised. */
+async function media(q: string): Promise<Media> {
+  const e = encodeURIComponent;
+  const [videos, songs, wiki] = await Promise.all([
+    youtube(q),
+    catalogue(`https://itunes.apple.com/search?entity=song&limit=8&term=${e(q.replace(/^(?:play|listen to)\s+/i, ""))}`),
+    catalogue(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=1&prop=extracts|pageimages|description|info&inprop=url&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=480&format=json&gsrsearch=${e(q)}`),
+  ]);
+  const song = songIn(q, songs, videos);
+  if (song) {
+    const [artists, lyrics] = await Promise.all([
+      catalogue(`https://api.deezer.com/search/artist?limit=5&q=${e(song.artist)}`),
+      catalogue(`https://lrclib.net/api/search?track_name=${e(song.title)}&artist_name=${e(song.artist)}`),
+    ]);
+    const them = (artists as { data?: { name?: string; picture_medium?: string }[] } | null)?.data?.find((a) => a.name?.toLowerCase() === song.artist.toLowerCase());
+    song.photo = them?.picture_medium;
+    song.lyrics = firstLines(lyrics, song.artist);
+  }
+  return { videos, song, about: aboutIn(q, wiki) };
+}
+
+/** A picture's own bytes. Never an SVG: it is a document, and could run a script as if it were Arcanus's. */
+async function picture(url: string) {
+  const { res } = await get(url, "image/avif,image/webp,image/*;q=0.8");
+  const type = res.headers.get("content-type")?.split(";")[0].trim() ?? "";
+  if (!res.ok || !/^image\/(?!svg)/.test(type)) return reply({ error: "That isn't a picture." }, 415);
+  return new Response(new Uint8Array(await bytes(res)), { headers: { "content-type": type, "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
+}
+
 function pageFromMarkdown(url: string, markdown: string): Page {
   const title = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim() || new URL(url).hostname;
   return { url, title, text: markdown.slice(0, 60_000) };
@@ -253,6 +306,24 @@ export async function GET(request: Request) {
   const target = params.get("url")?.trim();
   try {
     if (q) return reply(await search(q));
+    const about = params.get("media")?.trim().slice(0, 300);
+    if (about) return reply(await media(about));
+    const images = params.get("images")?.trim().slice(0, 300);
+    if (images) {
+      // The same picture of the same page comes more than once, at other sizes.
+      const seen = new Set<string>();
+      const once = ({ url, cover }: Result) => !seen.has(`${url} ${cover?.split("?")[0]}`) && !!seen.add(`${url} ${cover?.split("?")[0]}`);
+      return reply({ results: (await google(images, true)).filter(once) });
+    }
+    const shown = params.get("picture");
+    if (shown) return await picture(shown);
+    const video = params.get("video");
+    if (isVideoId(video)) {
+      const { res } = await oembed(video);
+      if (!res.ok) return reply({ error: `YouTube answered ${res.status}.` }, 502);
+      const { title, author_name } = JSON.parse(await body(res)) as { title?: string; author_name?: string };
+      return reply({ title: title ?? "", channel: author_name ?? "" });
+    }
     if (!target) return reply({ error: "Pass ?url= or ?q=." }, 400);
     try {
       const markdown = await freeSearch().fetch(target);

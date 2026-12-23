@@ -6,7 +6,7 @@ import { trip } from "@/modules/location";
 import { browser } from "@/modules/web";
 import { ide, scripts } from "@/modules/workspace";
 import { chat } from "./clock";
-import { awaitDraft, plannerMovedOn, type PlannerCommand } from "./command";
+import { awaitAnswer, awaitDraft, plannerAsked, plannerMovedOn, type PlannerCommand, type PlannerEvent } from "./command";
 import { agenda, asBranches, everyTask, findTasks, jobSlots, late, saySlots, steps, type Board, type Branch, type Found, type Task } from "./plan";
 import { addBoard, addJob, addMap, addTask, boardPath, CALENDAR, DIR, finishTask, load, mapPath, moveTask, planner, removeJob, removeTask, saveMap, saveNote, setHeartbeat, setJob, setTask, showPlanner, timing } from "./store";
 import { atHour, dateOf, dayOf, momentOf, nextAt, repeats, sayDay, sayRule, sayTime, type When } from "./when";
@@ -142,7 +142,35 @@ function onThe(from: string, days: number, label: string): Done {
   return { label: "Looked at your planner", reply: said.filter(Boolean).join(" "), results: slots.slice(0, 8).map((s) => `${s.title} · ${sayRule(s.at)}`) };
 }
 
-const ASK_TIME = (what: string, example: string) => ({ label: "Needs a time", reply: `When? Say it with a time, like “${example}”, and I'll ${what}.` });
+/** Ask when `c` is. A bare "10pm" answers it (command.ts). */
+function askTime(c: Parameters<typeof awaitAnswer>[1], what: string): Done {
+  awaitAnswer("time", c);
+  return { label: "Needs a time", reply: `When? Tell me the time, like “10pm” or “tomorrow at 3pm”, and I'll ${what}.` };
+}
+
+const sayMinutes = (n: number) => (n % 1440 === 0 ? plural(n / 1440, "day") : n % 60 === 0 ? plural(n / 60, "hour") : plural(n, "minute"));
+
+/** Remind of an appointment `nudge` minutes before it, and say when that is. */
+async function remindBefore(task: Task, nudge: number): Promise<string> {
+  const now = new Date();
+  const at = dateOf(task.due!)!;
+  if (task.due!.length <= 10) {
+    // A whole day has no hour to count from: a reminder of its own, at nine, that many days before.
+    const morning = [Math.floor(nudge / 1440), 0].map((days) => new Date(at.getFullYear(), at.getMonth(), at.getDate() - days, 9)).find((d) => d > now);
+    if (!morning) return "";
+    await addJob({ title: task.title, kind: "remind", what: `${task.title} is ${dayOf(morning) === dayOf(at) ? "today" : `on ${sayRule(dayOf(at))}`}`.replace(/on (today|tomorrow)/, "$1"), rule: momentOf(morning) });
+    return ` I'll remind you ${sayRule(momentOf(morning))}. Keep me open in a tab so I can.`;
+  }
+  const lead = task.every || at.getTime() - nudge * 60_000 > now.getTime() ? nudge : 0; // it starts sooner than that: as it starts
+  await setTask(task.id, { remind: lead });
+  return ` I'll remind you ${lead ? `at ${sayTime(new Date(at.getTime() - lead * 60_000))}, ${sayMinutes(lead)} before` : "when it starts"}. Keep me open in a tab so I can.`;
+}
+
+/** The appointment already on the planner under that name, at that time. */
+const onIt = (c: { title: string; when: When | null }) => {
+  const { due } = c.when ? timing(c.when) : {};
+  return due ? everyTask(planner.state.boards).find((f) => !f.task.done && f.task.due === due && f.task.title.toLowerCase() === c.title.toLowerCase()) : undefined;
+};
 
 /**
  * Carry out a planner command. Null: nothing to say, so the message goes to the language model as plain chat.
@@ -153,12 +181,42 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
   if (!planner.state.ready) throw new Error(planner.state.error || "my files aren't open yet");
   guard();
   const { state } = planner;
+  // What was asked is answered by this, or left for it. A draft stays until its own yes or no.
+  const asked = plannerAsked();
+  if (asked && asked.for !== "draft") plannerMovedOn();
   switch (c.kind) {
     case "remind": {
-      if (!c.what) return { label: "Needs a subject", reply: "What should I remind you of? Say it like “remind me to call Ana tomorrow at 3pm”." };
-      if (!c.when) return ASK_TIME("remind you", `remind me to ${c.what[0].toLowerCase()}${c.what.slice(1)} tomorrow at 9am`);
+      if (!c.what) {
+        awaitAnswer("what", c);
+        return { label: "Needs a subject", reply: `What should I remind you of${c.when ? ` ${sayRule(c.when.rule)}` : ""}?` };
+      }
+      if (!c.when) {
+        // "remind me about my meeting", when it is on the calendar.
+        const known = findTasks(state.boards, c.what.replace(/^(?:my|the|our)\s+/i, "")).filter((f) => !f.task.done && f.task.length && f.task.due! > momentOf(new Date()));
+        if (known.length === 1) return plannerAction({ kind: "nudge", what: known[0].task.title, when: null, nudge: 10 }, guard);
+        return askTime(c, `remind you: ${quoted(c.what)}`);
+      }
       return addReminder(c.what, c.when);
     }
+    case "nudge": {
+      const due = c.when && timing(c.when).due;
+      const found = findTasks(state.boards, c.what).filter((f) => !f.task.done && f.task.due && (due ? f.task.due === due : f.task.due > momentOf(new Date()))).sort((a, b) => a.task.due!.localeCompare(b.task.due!))[0];
+      const event: PlannerEvent = { kind: "event", title: `${c.what.charAt(0).toUpperCase()}${c.what.slice(1)}`, when: c.when, nudge: c.nudge };
+      if (!found) return c.when ? plannerAction(event, guard) : { ...askTime(event, "put it on your calendar and remind you"), reply: `I have no ${quoted(c.what)} on your planner. When is it? Tell me the time, like “10pm” or “tomorrow at 3pm”.` };
+      const said = await remindBefore(found.task, c.nudge);
+      return { label: "Set a reminder", reply: `${quoted(found.task.title)} is ${sayFor(found.task.due!)}.${said}`, results: [boardPath(found.board.id)] };
+    }
+    case "offer": {
+      const { title } = c.event;
+      const there = onIt(c.event);
+      if (there) return { label: "Already on your calendar", reply: `${quoted(title)} is on your calendar already, ${sayDue(there.task)}.`, results: [boardPath(there.board.id)] };
+      awaitAnswer("offer", { ...c.event, nudge: 10 });
+      return { label: "Offered to keep it", reply: `Shall I put ${quoted(title)} on your calendar, ${sayRule(c.event.when!.rule)}, and remind you before it starts?` };
+    }
+    case "unclear":
+      return c.why === "several"
+        ? { label: "More than one thing", reply: "I read more than one time in that, so I changed nothing. Tell me one at a time, like “I have a meeting at 10pm, mark my calendar”." }
+        : { label: "Not clear", reply: "I can't tell what to change from that, so I changed nothing. Say it like “add a meeting to my calendar tomorrow at 3pm”, “move my meeting to 4pm” or “cancel my meeting”." };
     case "snooze": {
       const given = state.notice;
       if (!given) return { label: "Nothing to snooze", reply: "I haven't given you a reminder to snooze." };
@@ -179,24 +237,34 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       return { label: `Heartbeat ${c.on ? "on" : "off"}`, reply: c.on ? `My heartbeat is on: I look over your plan ${sayRule(job.rule)} and speak up only when something is new.` : "My heartbeat is off. Reminders and scheduled jobs still run." };
     }
     case "event": {
-      if (!c.when) return ASK_TIME("put it on your calendar", `schedule ${c.title[0]?.toLowerCase() ?? ""}${c.title.slice(1)} friday at 3pm`);
-      const { task } = await addTask({ title: c.title || "Appointment", ...timing(c.when), ...pointedAt(c.title), ...(c.place ? { place: c.place } : {}), chat: chat.here() || undefined }, true);
+      if (!c.title) {
+        awaitAnswer("what", c);
+        return { label: "Needs a title", reply: c.when ? `What is it, ${sayRule(c.when.rule)}?` : "What should I put on your calendar, and when? Like “a meeting with Ana at 10pm”." };
+      }
+      if (!c.when) return askTime(c, `put ${quoted(c.title)} on your calendar${c.nudge === undefined ? "" : " and remind you"}`);
+      const there = onIt(c);
+      if (there) return { label: "Already on your calendar", reply: `${quoted(there.task.title)} is on your calendar already, ${sayDue(there.task)}.${c.nudge === undefined ? "" : await remindBefore(there.task, c.nudge)}`, results: [boardPath(there.board.id)] };
+      const { task } = await addTask({ title: c.title, ...timing(c.when), ...pointedAt(c.title), ...(c.place ? { place: c.place } : {}), chat: chat.here() || undefined }, true);
       const at = dateOf(task.due!)!;
+      const reminding = c.nudge === undefined ? "" : await remindBefore(task, c.nudge);
       showPlanner("calendar", { id: task.id, day: dayOf(at) });
       // What it runs into, said now rather than on the day.
       const end = new Date(at.getTime() + (task.length ?? 0) * 60_000);
       const clash = task.due!.length > 10 ? agenda(planner.state.boards, plus(start(dayOf(at)), -1), end).find((s) => s.id !== task.id && s.length && s.at.length > 10 && dateOf(s.at)!.getTime() + s.length * 60_000 > at.getTime()) : undefined;
       return {
         label: "Added an appointment",
-        reply: `${quoted(task.title)} is on your calendar, ${sayDue(task)}${task.length && task.length < 1440 ? ` to ${sayTime(end)}` : ""}${task.place ? `, at ${task.place}` : ""}.${clash ? ` It overlaps ${quoted(clash.title)} at ${sayTime(dateOf(clash.at)!)}.` : ""}`,
+        reply: `${quoted(task.title)} is on your calendar, ${sayDue(task)}${task.length && task.length < 1440 ? ` to ${sayTime(end)}` : ""}${task.place ? `, at ${task.place}` : ""}.${reminding}${clash ? ` It overlaps ${quoted(clash.title)} at ${sayTime(dateOf(clash.at)!)}.` : ""}`,
         results: [boardPath(CALENDAR)],
       };
     }
     case "task": {
-      if (!c.title) return { label: "Needs a title", reply: "What is the task? Say it like “add a task to call the bank tomorrow”." };
+      if (!c.title) {
+        awaitAnswer("what", c);
+        return { label: "Needs a title", reply: "What is the task?" };
+      }
       const on = c.board ? byName(boards(), c.board) : boards()[0];
       if (!on) return { label: "No such board", reply: `I have no board called ${quoted(c.board)}. My boards: ${boards().map((b) => b.title).join(", ")}. Say “create a project called ${c.board}” to make it.` };
-      const { task, board, column } = await addTask({ title: c.title, board: on.id, ...(c.when ? timing(c.when) : {}), ...(c.high ? { priority: "high" as const } : {}), ...pointedAt(c.title), chat: chat.here() || undefined });
+      const { task, board, column } = await addTask({ title: c.title, board: on.id, ...(c.when ? timing(c.when, { hour: c.nudge !== undefined }) : {}), ...(c.high ? { priority: "high" as const } : {}), ...pointedAt(c.title), chat: chat.here() || undefined });
       showPlanner("board", { id: board.id });
       return { label: "Added a task", reply: `Added ${quoted(task.title)} to ${column} on the ${board.title} board${task.due ? `, due ${sayDue(task)}` : ""}${task.priority === "high" ? ", high priority" : ""}.`, results: [boardPath(board.id)] };
     }
@@ -327,6 +395,7 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
     case "answer": {
       const draft = state.draft;
       plannerMovedOn();
+      if (asked && asked.for !== "draft") return c.yes ? plannerAction(asked.command, guard) : { label: "Left it", reply: "All right, I added nothing." };
       if (!draft) return { label: "Nothing waiting", reply: "There is no draft waiting any more." };
       if (!c.yes) {
         planner.set({ draft: null });

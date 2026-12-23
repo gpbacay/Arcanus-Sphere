@@ -6,14 +6,17 @@
   and keys. Where that can't run, a page's text comes through Arcanus's relay and shows in reader view. The chat's web
   skill drives the same browser, in a tab of its own, so what Arcanus reads shows here and never replaces your tabs.
 
-  One row holds Back, Forward, Reload, the box (files, the web and addresses, with its three toggles) and Search. Each
-  tab has its own history. A link opens in its tab; Ctrl+click or a middle click opens it in a new one, and so does a
+  A search is shown as a results page: All (the video it is for, playing; the song or subject it names; the links),
+  Videos, Images and Files. One row holds Back, Forward, Reload, the box (files, the web and addresses) and the file
+  filters. Each tab has its own history. A link opens in its tab; Ctrl+click or a middle click opens it in a new one, and so does a
   page's own target=_blank link. Only the tab shown is streamed, and the tab strip scrolls when there are many.
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
-    arcanus.on("search", (s) => …)    s: { query, options, searching, web, files, browser, reading }
+    arcanus.on("search", (s) => …)    s: { query, options, searching, web, files, browser, reading, playing }
                                       s.browser: { view, loading, error, back, forward, here, tabs, active }
                                       tabs: [{ id, title, url, loading, live, blank }], active: the id shown
+                                      view: { kind: "results", query, results, engine, media?, lead?, images? } or a page
+                                      media: { videos, song?, about? } (src/shared/media.ts), playing: a video's id
     arcanus.call("search.set", { query?, options? }), arcanus.call("search.files"), arcanus.call("search.run")
     arcanus.call("web.go", address), arcanus.call("web.step", -1 | 1), arcanus.call("web.reload")   (the tab shown)
     arcanus.call("tab.new", address?, afterId?), arcanus.call("tab.close", id), arcanus.call("tab.pick", id)
@@ -21,6 +24,9 @@
     arcanus.call("live.watch"), then arcanus.on("live", (l) => …)   l: { frame, url, title, back, forward, loading }
     arcanus.call("live.input", event), arcanus.call("live.nav", "back" | "forward" | "reload"),
     arcanus.call("live.resize", width, height, dpr), arcanus.call("live.read")
+    arcanus.call("video.play", id), arcanus.call("search.more", "media" | "images"), arcanus.call("search.picture", url)
+    arcanus.call("video.stage", { x, y, width, height, top, bottom } | null)   where the player goes: a sealed page can
+    hold no other site's player, so Arcanus draws it over that place (src/modules/web/Player.tsx)
   A web link pressed outside the reader (the ↗ beside a page's address) opens in a tab of your browser. The full list is in src/modules/artifacts/bridge.ts.
 
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
@@ -283,49 +289,95 @@
     display: flex;
     flex: none;
   }
-  /* The search bar: a 40px pill on --surface-container-high, its three toggles inside it at the right. */
+  /* The search bar: a 44px pill on --surface-container-high, with Clear and Search inside it at the right. */
   .box {
-    position: relative;
+    display: flex;
     flex: 1;
+    align-items: center;
+    max-width: 860px;
     min-width: 0;
-  }
-  .box .field {
-    border: 0;
+    height: 44px;
+    padding-right: 6px;
     border-radius: var(--shape-full);
     background: var(--surface-container-high);
-    padding: 0 104px 0 16px;
+    transition: background var(--t-short) var(--ease);
   }
+  .box:hover {
+    background: var(--surface-container-highest);
+  }
+  .box:focus-within {
+    outline: 2px solid var(--primary);
+  }
+  .box .field,
   .box .field:focus {
-    outline-offset: 0;
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    padding: 0 8px 0 20px;
+    font-size: 15px;
   }
-  .toggle {
-    position: absolute;
-    top: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--shape-full);
+  .box .go {
+    color: var(--primary);
+  }
+  .box .bar {
+    width: 1px;
+    height: 20px;
+    margin: 0 4px;
+    background: var(--outline-variant);
+  }
+  .toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .toggles .btn {
+    gap: 6px;
+    padding: 0 12px;
     color: var(--on-surface-variant);
-    transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
   }
-  .toggle:nth-of-type(1) {
-    right: 68px;
+  .toggles .btn[aria-pressed="true"] {
+    color: var(--on-secondary-container);
   }
-  .toggle:nth-of-type(2) {
-    right: 38px;
+  /* What of the search is shown: All, Videos, Images, Files. */
+  .modes {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 clamp(4px, 2.4vw, 32px);
+    border-bottom: 1px solid var(--outline-variant);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
-  .toggle:nth-of-type(3) {
-    right: 8px;
+  .modes button {
+    position: relative;
+    flex: none;
+    height: 40px;
+    padding: 0 12px;
+    font: var(--label-large);
+    color: var(--on-surface-variant);
+    transition: color var(--t-short) var(--ease);
   }
-  .toggle:hover {
-    background: var(--fill-1);
+  .modes button:hover {
     color: var(--on-surface);
   }
-  .toggle[aria-pressed="true"] {
-    background: var(--secondary-container);
-    color: var(--on-secondary-container);
+  .modes button[aria-selected="true"] {
+    color: var(--on-surface);
+  }
+  .modes button[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    right: 12px;
+    bottom: 0;
+    left: 12px;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--on-surface);
+  }
+  .modes .icon-btn {
+    align-self: center;
+    margin-left: auto;
   }
   label {
     display: flex;
@@ -338,20 +390,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-  .go {
-    flex: none;
-    margin-left: 4px;
-  }
-  /* A narrow pane: Search keeps its place on the row as its icon alone. */
-  @media (max-width: 460px) {
-    .go span {
-      display: none;
-    }
-    .go {
-      width: 32px;
-      padding: 0;
-    }
   }
   .why .link {
     padding: 0;
@@ -368,11 +406,11 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 8px 12px 16px;
+    padding: 12px clamp(12px, 3vw, 40px) 40px;
     font: var(--body-medium);
   }
-  section + section {
-    margin-top: 16px;
+  main > * {
+    max-width: 1180px;
   }
   h3.heading {
     display: flex;
@@ -485,36 +523,405 @@
   a:hover {
     text-decoration-color: var(--primary);
   }
-  /* A web result: two lines at least (the title and its address), 48px at the least. */
+  /* —— The results page. What the search is about, then the video it is for with what goes with it, then the links. —— */
+  .subject {
+    margin: 12px 0 20px;
+  }
+  .subject h1 {
+    margin: 0;
+    font: 500 30px/38px var(--font-ui);
+    text-wrap: balance;
+  }
+  .subject p {
+    margin: 2px 0 0;
+    color: var(--on-surface-variant);
+  }
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
+    font: var(--title-large);
+    font-size: 20px;
+  }
+  h2 .icon-btn {
+    background: var(--surface-container-high);
+  }
+  h2 .count {
+    margin-left: auto;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--shape-lg);
+    background: var(--surface-container-high);
+    overflow: hidden;
+    color: inherit;
+    text-align: left;
+    text-decoration: none;
+    transition: background var(--t-short) var(--ease);
+  }
+  :is(button, a).card:hover {
+    background: var(--surface-container-highest);
+  }
+  :is(button, a).card:focus-visible {
+    outline-offset: 2px;
+  }
+  .lead {
+    display: grid;
+    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    margin: 0 0 24px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--outline-variant);
+  }
+  .lead[data-two] {
+    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
+  }
+  .side {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 16px;
+    min-width: 0;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 12px;
+  }
+  .fact {
+    gap: 6px;
+    min-height: 132px;
+    padding: 12px;
+  }
+  .fact b {
+    display: flex;
+    justify-content: space-between;
+    font: var(--label-large);
+    font-weight: 600;
+  }
+  .fact .thumb {
+    width: 44px;
+    height: 44px;
+    margin-top: auto;
+    border-radius: var(--shape-sm);
+  }
+  .clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .words {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px 14px;
+    min-width: 0;
+  }
+  .words strong {
+    font: var(--label-large);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .words small,
+  .from {
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .from {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font: var(--label-medium);
+  }
+  /* A picture: its box is there from the start, so nothing moves when it comes. */
+  .thumb {
+    position: relative;
+    flex: none;
+    display: block;
+    overflow: hidden;
+    background: var(--surface-container-highest);
+  }
+  .thumb img,
+  .ico img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  img[data-src]:not([src]) {
+    visibility: hidden;
+  }
+  .shot {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+  }
+  .shot .time {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    padding: 2px 8px;
+    border-radius: var(--shape-full);
+    background: rgb(0 0 0 / 0.72);
+    font: var(--label-medium);
+    color: #fff;
+  }
+  .shot .start {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  .shot .start svg {
+    width: 48px;
+    height: 48px;
+    padding: 13px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.72);
+    color: #fff;
+    transition: background var(--t-short) var(--ease);
+  }
+  .card:hover .start svg {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .ico {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    overflow: hidden;
+    color: var(--on-surface-variant);
+  }
+  .ico img[src] {
+    background: var(--surface);
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px 28px;
+  }
+  .cols[data-about] {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 372px);
+  }
+  .cols > div > section {
+    margin-bottom: 28px;
+  }
+  .lyrics p {
+    margin: 0;
+    line-height: 22px;
+  }
+  .source {
+    margin: 12px 0 0;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .overview p:first-of-type {
+    margin: 0;
+    max-width: 68ch;
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .overview h2 {
+    font: var(--title-medium);
+  }
+  .overview h2 svg {
+    color: var(--primary);
+  }
+  .about {
+    padding-left: 24px;
+    border-left: 1px solid var(--outline-variant);
+  }
+  .about .thumb {
+    aspect-ratio: 4 / 3;
+    margin-bottom: 12px;
+    border-radius: var(--shape-lg);
+  }
+  .about dl {
+    margin: 0;
+    border-radius: var(--shape-md);
+    overflow: hidden;
+  }
+  .about dl > div {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr);
+    padding: 13px 12px;
+    background: var(--surface-container-high);
+  }
+  .about dl > div + div {
+    margin-top: 2px;
+  }
+  .about dt {
+    color: var(--on-surface-variant);
+  }
+  .about dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .textlink {
+    color: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+  .textlink:hover {
+    color: var(--primary);
+  }
+  /* A link: whose page it is, its title, what it says, and its picture. */
   ol.results {
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .results li {
-    display: flex;
-    flex-direction: column;
-    min-height: 48px;
-    padding: 12px 8px;
-    border-bottom: 1px solid var(--outline-variant);
+  .results > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 20px;
+    max-width: 720px;
+    padding: 0 0 26px;
   }
-  .results li a {
+  .results > li.row {
+    display: block;
+    max-width: none;
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin-bottom: 4px;
+  }
+  .who .ico {
+    width: 28px;
+    height: 28px;
+    border: 5px solid var(--surface-container-high);
+    background: var(--surface-container-high);
+  }
+  .who div {
+    min-width: 0;
+  }
+  .who b {
+    display: block;
     font: var(--label-large);
   }
   .url {
-    font: 12px/16px var(--font-mono);
-    color: var(--on-surface-variant);
-  }
-  .results p {
-    margin: 4px 0 0;
+    display: block;
     font: var(--body-small);
     color: var(--on-surface-variant);
+  }
+  .results .title {
+    font: 500 18px/26px var(--font-ui);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .results .title:hover {
+    text-decoration: underline;
+  }
+  .results li p {
+    margin: 2px 0 0;
+    line-height: 21px;
+    color: var(--on-surface-variant);
+  }
+  .results li > .thumb {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    width: 92px;
+    height: 92px;
+    border-radius: var(--shape-md);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+    gap: 16px;
+    margin-top: 12px;
+  }
+  .grid[data-images] {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .grid[data-images] .thumb {
+    width: 100%;
+    aspect-ratio: 1;
+  }
+  .mine {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 12px;
+    padding: 8px 14px;
+    border-radius: var(--shape-full);
+    background: var(--surface-container);
+    font: var(--label-large);
+    color: var(--on-surface-variant);
+  }
+  .mine:hover {
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+  }
+  /* Until it is here: the shape of what comes. */
+  .bones > i {
+    display: block;
+    height: 14px;
+    margin: 0 0 12px;
+    border-radius: var(--shape-sm);
+    background: var(--surface-container-high);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @media (max-width: 900px) {
+    .lead,
+    .lead[data-two] {
+      grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    }
+    .side {
+      grid-column: 1 / -1;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: auto;
+    }
+    .cols[data-about] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .about {
+      order: -1;
+      padding: 0;
+      border: 0;
+    }
+    .about .thumb {
+      aspect-ratio: 16 / 9;
+      max-width: 420px;
+    }
+  }
+  @media (max-width: 560px) {
+    .lead,
+    .lead[data-two] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .results li > .thumb {
+      width: 72px;
+      height: 72px;
+    }
+  }
+  article {
+    max-width: 760px !important;
+  }
+  article > .who {
+    margin: 8px 0 16px;
+  }
+  article > .who .icon-btn {
+    margin-left: auto;
   }
   article h1 {
     margin: 0 0 12px;
     font: var(--title-large);
   }
   article h2 {
+    display: block;
     margin: 24px 0 8px;
     padding-bottom: 4px;
     border-bottom: 1px solid var(--outline-variant);
@@ -676,25 +1083,9 @@
   /* A finger: the standard density. Fields are 48px, buttons 40px, icon buttons 40px (a 48px hit area), tabs 48px. */
   @media (pointer: coarse) {
     .field,
-    .box .field {
+    .box,
+    .modes button {
       height: 48px;
-    }
-    .box .field {
-      padding-right: 112px;
-    }
-    .toggle {
-      top: 8px;
-      width: 32px;
-      height: 32px;
-    }
-    .toggle:nth-of-type(1) {
-      right: 76px;
-    }
-    .toggle:nth-of-type(2) {
-      right: 42px;
-    }
-    .toggle:nth-of-type(3) {
-      right: 8px;
     }
     .icon-btn {
       width: 40px;
@@ -713,12 +1104,6 @@
     .file,
     .line {
       min-height: 48px;
-    }
-  }
-  @media (pointer: coarse) and (max-width: 460px) {
-    .go {
-      width: 40px;
-      padding: 0;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -754,18 +1139,23 @@
     </div>
     <div class="box">
       <input class="field" id="query" placeholder="Search my files and the web, or type an address" aria-label="Search" spellcheck="false" autocomplete="off" autofocus />
-      <button type="button" class="toggle" data-option="matchCase" aria-pressed="false" aria-label="Match case" title="Match case" data-icon="case-sensitive"></button>
-      <button type="button" class="toggle" data-option="wholeWord" aria-pressed="false" aria-label="Match whole word" title="Match whole word" data-icon="whole-word"></button>
-      <button type="button" class="toggle" data-option="regex" aria-pressed="false" aria-label="Use regular expression" title="Use regular expression" data-icon="regex"></button>
+      <button type="button" class="icon-btn" id="clear" aria-label="Clear" title="Clear" data-icon="x" hidden></button>
+      <span class="bar" aria-hidden="true"></span>
+      <button type="button" class="icon-btn go" id="go" disabled aria-label="Search" title="Search" data-icon="search"></button>
     </div>
-    <button type="button" class="icon-btn" id="filter" aria-pressed="false" aria-label="Files to include or exclude" title="Files to include or exclude" data-icon="list-filter"></button>
-    <button type="button" class="btn btn-primary go" id="go" disabled title="Search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><span>Search</span></button>
+    <button type="button" class="icon-btn" id="filter" aria-pressed="false" aria-label="How my files are searched" title="How my files are searched" data-icon="list-filter"></button>
   </div>
   <div id="filters" hidden>
+    <div class="toggles">
+      <button type="button" class="btn" data-option="matchCase" aria-pressed="false"><span data-icon="case-sensitive"></span>Match case</button>
+      <button type="button" class="btn" data-option="wholeWord" aria-pressed="false"><span data-icon="whole-word"></span>Whole word</button>
+      <button type="button" class="btn" data-option="regex" aria-pressed="false"><span data-icon="regex"></span>Regular expression</button>
+    </div>
     <label>files to include <input class="field" data-glob="include" placeholder="e.g. *.md, memory" spellcheck="false" /></label>
     <label>files to exclude <input class="field" data-glob="exclude" placeholder="e.g. *.ts, src/**/exclude" spellcheck="false" /></label>
   </div>
 </form>
+<div class="modes" id="modes" role="tablist" aria-label="What to show" hidden></div>
 
 <main id="body" aria-live="polite"></main>
 
@@ -802,14 +1192,17 @@
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    play: '<path fill="currentColor" d="M7 4.5v15l12-7.5z"/>',
+    sparkle: '<path fill="currentColor" stroke="none" d="M12 2c.6 5.6 4.4 9.4 10 10-5.6.6-9.4 4.4-10 10-.6-5.6-4.4-9.4-10-10 5.6-.6 9.4-4.4 10-10z"/>',
   };
+  const YOUTUBE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4.5" width="22" height="15" rx="4.5" fill="#f03"/><path d="M10 8.5v7l6-3.5z" fill="#fff"/></svg>';
   const icon = (name, size = 15, cls = "") =>
     `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
   const $ = (id) => document.getElementById(id);
   const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const plain = (text) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, "$1");
   const shown = (target = "") => (target.startsWith("search:") ? target.slice(7) : target);
-  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, el.classList.contains("toggle") ? 16 : 15);
+  for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, 16);
 
   const WHY = {
     arc1: "ARC 1 read this as a web search",
@@ -831,13 +1224,27 @@
     s.options = { ...s.options, ...change };
     arcanus.call("search.set", { options: s.options }).then(findSoon);
   };
+  let typing = false; // what is in the box is yours until it is searched: a state that comes meanwhile doesn't replace it
   $("query").addEventListener("input", (e) => {
+    typing = true;
     s.query = e.target.value;
-    $("go").disabled = !s.query.trim();
+    $("go").disabled = $("clear").hidden = !s.query.trim();
     arcanus.call("search.set", { query: s.query }).then(findSoon);
   });
   // Not a form submit: a sealed frame may not submit forms, so Enter and the button run it themselves.
-  const run = () => s.query.trim() && arcanus.call("search.run").catch(() => {});
+  const run = () => {
+    if (!s.query.trim()) return;
+    typing = false;
+    mode = "all";
+    arcanus.call("search.run").catch(() => {});
+  };
+  $("clear").addEventListener("click", () => {
+    s.query = $("query").value = "";
+    typing = false;
+    arcanus.call("search.set", { query: "" }).then(findSoon);
+    $("query").focus();
+    draw();
+  });
   $("query").addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && run());
   $("go").addEventListener("click", run);
   for (const el of document.querySelectorAll("[data-option]")) el.addEventListener("click", () => setOptions({ [el.dataset.option]: !s.options[el.dataset.option] }));
@@ -922,25 +1329,195 @@
     return html;
   }
 
-  function webView() {
-    const { view, loading, error } = s.browser;
-    let html = loading ? `<p class="why">Loading ${esc(shown(loading))}…</p>` : "";
-    if (error && !loading) html += `<p class="note" role="alert">${esc(error)}</p>`;
-    if (view?.kind === "results" && !loading) {
-      html += `<ol class="results">${view.results
-        .map(
-          (r) =>
-            `<li><a href="${esc(r.url)}" data-go>${esc(r.title)}</a><span class="url truncate">${esc(r.url.replace(/^https?:\/\/(www\.)?/, ""))}</span>${r.snippet ? `<p>${esc(r.snippet)}</p>` : ""}</li>`,
-        )
-        .join("")}</ol>`;
-      if (!view.results.length) html += `<p class="note">Nothing found on the web for “${esc(view.query)}”.</p>`;
+  // —— The results page ——
+  let mode = "all";
+  const host = (url) => new URL(url).hostname.replace(/^www\./, "");
+  /** A site by its name, "open.spotify.com" as Spotify. Its full address is always shown under it. */
+  const siteName = (url) => {
+    const parts = host(url).split(".");
+    const name = parts.length > 2 && parts.at(-2).length <= 3 ? parts.at(-3) : (parts.at(-2) ?? parts[0]);
+    return { youtube: "YouTube", soundcloud: "SoundCloud", tiktok: "TikTok", github: "GitHub", linkedin: "LinkedIn" }[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
+  };
+  const crumbs = (url) => {
+    const { origin, pathname } = new URL(url);
+    let path = pathname;
+    try {
+      path = decodeURIComponent(pathname);
+    } catch {
+      /* a stray %: as it is written */
     }
-    if (view?.kind === "page" && !loading) {
-      const page = view.page;
-      html += `<article><h1>${esc(page.title)}</h1>${blocks(page.text)}${page.text ? "" : `<p class="note">This page has no readable text. It may build itself with scripts: open it in a tab.</p>`}</article>`;
-    }
-    return html;
+    return [origin, ...path.split("/").filter(Boolean)].join(" › ");
+  };
+  const day = (date) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(date));
+  const pic = (url) => (url ? `<img data-src="${esc(url)}" alt="" draggable="false" />` : "");
+  const thumb = (url, cls = "") => `<span class="thumb ${cls}">${pic(url)}</span>`;
+  const favicon = (url) => `<span class="ico">${icon("globe", 14)}${pic(`https://${new URL(url).host}/favicon.ico`)}</span>`;
+  const who = (url, end = "") => `<div class="who">${favicon(url)}<div><b>${esc(siteName(url))}</b><span class="url truncate">${esc(crumbs(url))}</span></div>${end}</div>`;
+  const again = (words, label) => `<button type="button" class="textlink" data-search="${esc(words)}">${esc(label)}</button>`;
+  const outLink = (url, label) => `<a class="icon-btn" href="${esc(url)}" aria-label="${label}" title="${label}">${icon("external-link", 15)}</a>`;
+
+  /** A video: pressed, it plays at the head of the page. The one that plays keeps a place there for the player. */
+  function videoCard(v, hero = false) {
+    const on = hero && v.id === s.playing;
+    const shot = `<span class="thumb shot"${on ? " data-stage" : ""}>${pic(v.image)}${v.length && !on ? `<span class="time">${esc(v.length)}</span>` : ""}${hero && !on ? `<span class="start">${icon("play", 22)}</span>` : ""}</span>`;
+    const about = [v.views && `${v.views} views`, v.age].filter(Boolean).join(" · ");
+    const words = `<span class="words"><span class="from">${YOUTUBE}<span class="truncate">YouTube${v.channel ? ` • ${esc(v.channel)}` : ""}</span></span><strong class="clamp">${esc(v.title)}</strong>${about ? `<small>${esc(about)}</small>` : ""}</span>`;
+    return on ? `<div class="card">${shot}${words}</div>` : `<button type="button" class="card" data-play="${v.id}" title="Play ${esc(v.title)}">${shot}${words}</button>`;
   }
+
+  const MUSIC_SITE = /(^|\.)(spotify|music\.apple|deezer|soundcloud|tidal|bandcamp)\.com$/;
+  const serviceCard = (r) =>
+    `<a class="card" href="${esc(r.url)}" data-go><span class="words"><span class="from">${favicon(r.url)}${esc(siteName(r.url))}</span><strong class="clamp">${esc(r.title)}</strong>${r.snippet ? `<small class="clamp">${esc(r.snippet)}</small>` : ""}</span></a>`;
+  const factCard = (label, name, picture, words) =>
+    `<button type="button" class="card fact" data-search="${esc(words)}" title="Search for ${esc(name)}"><b>${label}${icon("chevron-right", 16)}</b><span class="clamp">${esc(name)}</span>${picture ? thumb(picture) : ""}</button>`;
+
+  const result = (r) =>
+    `<li><div>${who(r.url)}<a class="title" href="${esc(r.url)}" data-go>${esc(r.title)}</a>${r.snippet || r.date ? `<p>${r.date ? `${esc(day(r.date))} — ` : ""}${esc(r.snippet)}</p>` : ""}</div>${r.image ? thumb(r.image) : ""}</li>`;
+  const bones = (n) => `<div class="bones" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="width:${[38, 72, 64][i % 3]}%"></i>`).join("")}</div>`;
+
+  /** The search as one page: what it is about, the video it is for, and the links. */
+  function allView(found) {
+    const { videos = [], song, about } = found.media ?? {};
+    const playing = videos.find((v) => v.id === s.playing);
+    const lead = videos.length > 0 && !!(found.lead || playing);
+    const hero = playing ?? videos[0];
+    const rest = videos.filter((v) => v !== hero);
+    const service = song && found.results.find((r) => MUSIC_SITE.test(host(r.url)));
+    const lyricsAt = found.results.find((r) => /genius|lyrics|musixmatch/.test(host(r.url)));
+    const used = new Set([service?.url, ...(lead ? [hero, rest[0]].filter(Boolean).map((v) => `https://www.youtube.com/watch?v=${v.id}`) : [])]);
+    const links = found.results.filter((r) => !used.has(r.url));
+    let html = "";
+    if (song) html += `<header class="subject"><h1>${esc(song.title)}</h1><p>Song by ${esc(song.artist)}${song.year ? ` · ${song.year}` : ""}</p></header>`;
+    else if (about) html += `<header class="subject"><h1>${esc(about.title)}</h1>${about.note ? `<p>${esc(about.note)}</p>` : ""}</header>`;
+    if (lead) {
+      const side = song
+        ? `<div class="pair">${factCard("Artist", song.artist, song.photo, song.artist)}${song.album ? factCard("Album", song.album, song.cover, `${song.album} album ${song.artist}`) : ""}</div>${service ? serviceCard(service) : ""}`
+        : rest.slice(1, 3).map((v) => videoCard(v)).join("");
+      html += `<div class="lead"${side ? "" : " data-two"}>${videoCard(hero, true)}${rest[0] ? videoCard(rest[0]) : ""}${side ? `<div class="side">${side}</div>` : ""}</div>`;
+    }
+
+    // What it is, in a few sentences: the encyclopedia's own, or, for a song it has no page on, from the catalogue.
+    const page = about && (!song || /\b(song|single)\b/i.test(about.note)) ? about : null;
+    const told = page ? page.text : song ? `“${song.title}” is ${song.year ? `a ${song.year}` : "a"} ${song.genre ? `${song.genre} ` : ""}song by ${song.artist}${song.album && song.album !== song.title ? `, from the album ${song.album}` : ""}.` : "";
+    const overview = told
+      ? `<section class="overview"><h2>${icon("sparkle", 20)} Overview</h2><p>${esc(told)}</p><p class="source">Source: ${page ? `<a href="${esc(page.url)}" data-go>Wikipedia</a>` : "Apple Music’s catalogue"}</p></section>`
+      : "";
+    const full = song && (lyricsAt?.url ?? `https://www.musixmatch.com/search?query=${encodeURIComponent(`${song.title} ${song.artist}`)}`);
+    const lyrics = song?.lyrics
+      ? `<section class="lyrics"><h2>Lyrics <a class="icon-btn" href="${esc(full)}" data-go aria-label="Full lyrics" title="Full lyrics">${icon("chevron-right", 16)}</a></h2>${song.lyrics.map((l) => `<p>${esc(l)}</p>`).join("")}<p><a href="${esc(full)}" data-go>Full lyrics</a></p><p class="source">Source: LRCLIB</p></section>`
+      : "";
+    const rows = song ? [["Artist", again(song.artist, song.artist)], ["Album", song.album && again(`${song.album} album ${song.artist}`, song.album)], ["Released", esc(song.year)], ["Genre", esc(song.genre)]].filter(([, v]) => v) : [];
+    const panel = song
+      ? `<aside class="about" aria-label="About"><h2>About</h2><dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></aside>`
+      : about?.image
+        ? `<aside class="about" aria-label="About"><h2>About</h2>${thumb(about.image)}${about.note ? `<div>${esc(about.note)}</div>` : ""}<p class="source"><a href="${esc(about.url)}" data-go>${esc(about.title)} on Wikipedia</a></p></aside>`
+        : "";
+
+    // A search that isn't for a video, whose first links are partly videos: a row of them, among the links.
+    const among = !lead && videos.length && found.results.slice(0, 6).some((r) => /(^|\.)youtube\.com$/.test(host(r.url)));
+    const list = links.map(result);
+    if (among) list.splice(Math.min(3, list.length), 0, `<li class="row"><h2>Videos</h2><div class="grid">${videos.slice(0, 3).map((v) => videoCard(v)).join("")}</div></li>`);
+    const web = !found.engine
+      ? bones(9)
+      : list.length
+        ? `<section aria-label="Web"><h2>Web <span class="count">from ${esc(found.engine)}</span></h2><ol class="results">${list.join("")}</ol></section>`
+        : lead
+          ? ""
+          : `<p class="note">Nothing found on the web for “${esc(found.query)}”.</p>`;
+    return `${html}<div class="cols"${panel ? " data-about" : ""}><div>${lyrics}${overview}${web}</div>${panel}</div>`;
+  }
+
+  function videosView(found) {
+    if (!found.media) return bones(9);
+    const { videos } = found.media;
+    if (!videos.length) return `<p class="note">No videos found for “${esc(found.query)}”.</p>`;
+    const playing = videos.find((v) => v.id === s.playing);
+    return `${playing ? `<div class="lead" data-two>${videoCard(playing, true)}</div>` : ""}<div class="grid">${videos.filter((v) => v !== playing).map((v) => videoCard(v)).join("")}</div>`;
+  }
+
+  function imagesView(found) {
+    if (!found.images) return bones(9);
+    if (!found.images.length) return `<p class="note">No pictures found for “${esc(found.query)}”.</p>`;
+    return `<div class="grid" data-images>${found.images
+      .map((r) => `<a class="card" href="${esc(r.url)}" data-go title="${esc(r.title)}">${thumb(r.image ?? r.cover)}<span class="words"><small class="truncate">${esc(host(r.url))}</small><span class="clamp">${esc(r.title)}</span></span></a>`)
+      .join("")}</div>`;
+  }
+
+  const readerView = (page) =>
+    `<article>${/^https?:/i.test(page.url) ? who(page.url, outLink(page.url, "Open in your browser")) : ""}<h1>${esc(page.title)}</h1>${blocks(page.text)}${page.text ? "" : `<p class="note">This page has no readable text. It may build itself with scripts: open it in a tab.</p>`}</article>`;
+
+  function drawModes(found) {
+    const n = s.files?.matches || s.files?.files.length || 0;
+    const outside = found && `https://www.google.com/search?q=${encodeURIComponent(found.query)}`;
+    $("modes").hidden = !found;
+    if (!found) return;
+    const html = [["all", "All"], ["videos", "Videos"], ["images", "Images"], ["files", `Files${n ? ` <span class="count">${n}</span>` : ""}`]]
+      .map(([id, label]) => `<button type="button" role="tab" data-mode="${id}" aria-selected="${mode === id}" tabindex="${mode === id ? 0 : -1}">${label}</button>`)
+      .join("") + outLink(outside, "The same search on Google, in your browser");
+    if ($("modes").innerHTML !== html && $("modes").dataset.html !== html) $("modes").innerHTML = $("modes").dataset.html = html;
+  }
+  const pickMode = (to) => {
+    mode = to;
+    $("body").scrollTop = 0;
+    draw();
+  };
+  $("modes").addEventListener("click", (e) => {
+    const to = e.target.closest("[data-mode]");
+    if (to) pickMode(to.dataset.mode);
+  });
+  $("modes").addEventListener("keydown", (e) => {
+    const all = [...$("modes").querySelectorAll("[data-mode]")];
+    const to = all[all.findIndex((b) => b.dataset.mode === mode) + ({ ArrowRight: 1, ArrowLeft: -1 }[e.key] ?? NaN)];
+    if (!to) return;
+    e.preventDefault();
+    pickMode(to.dataset.mode);
+    $("modes").querySelector(`[data-mode="${mode}"]`).focus();
+  });
+
+  // What a results page still lacks is asked for when it is looked at, once: a search Arcanus made for itself brings
+  // only links, and pictures are never brought before Images is pressed.
+  const wantedMore = new Set();
+  function needs(found) {
+    if (!found?.engine) return;
+    const what = mode === "images" ? !found.images && "images" : mode !== "files" && !found.media && "media";
+    const key = `${what} ${found.query}`;
+    if (!what || wantedMore.has(key)) return;
+    wantedMore.add(key);
+    arcanus.call("search.more", what).catch(() => {}).finally(() => wantedMore.delete(key));
+  }
+
+  // Pictures come through Arcanus, which fetches only those of what was found; each once.
+  // ponytail: the last 300 are kept.
+  const pictures = new Map();
+  function fillPictures() {
+    for (const img of $("body").querySelectorAll("img[data-src]")) {
+      const url = img.dataset.src;
+      if (!pictures.has(url)) {
+        pictures.set(url, arcanus.call("search.picture", url).then((blob) => URL.createObjectURL(blob), () => ""));
+        if (pictures.size > 300) {
+          const [first, old] = pictures.entries().next().value;
+          pictures.delete(first);
+          void old.then((at) => at && URL.revokeObjectURL(at));
+        }
+      }
+      pictures.get(url).then((at) => at && (img.onerror = () => img.removeAttribute("src"), (img.src = at)));
+    }
+  }
+
+  // Where the player goes: over the picture of the video that plays. Told again whenever that moves.
+  let staged = "";
+  function stage() {
+    const at = $("body").hidden ? null : $("body").querySelector("[data-stage]");
+    const r = at?.getBoundingClientRect();
+    const view = $("body").getBoundingClientRect();
+    const place = r?.width ? { x: r.left, y: r.top, width: r.width, height: r.height, top: Math.max(0, view.top - r.top), bottom: Math.max(0, r.bottom - view.bottom) } : null;
+    const sig = JSON.stringify(place);
+    if (sig === staged) return;
+    staged = sig;
+    arcanus.call("video.stage", place).catch(() => {});
+  }
+  $("body").addEventListener("scroll", stage, { passive: true });
+  new ResizeObserver(stage).observe($("body"));
 
   // —— The tab strip ——
   // A new tab is chosen with the box ready to type in, as in a browser.
@@ -1013,6 +1590,7 @@
   $("forward").addEventListener("click", () => (isLive && L.forward ? arcanus.call("live.nav", "forward") : arcanus.call("web.step", 1)));
   $("reload").addEventListener("click", () => (isLive ? arcanus.call("live.nav", "reload") : arcanus.call("web.reload")));
 
+  let drawn = "";
   function draw() {
     const { view, loading, error } = s.browser;
     const page = view?.kind === "page" ? view.page : null;
@@ -1022,23 +1600,37 @@
     drawLive();
     drawTabs();
     drawNav();
-    if (document.activeElement !== $("query")) $("query").value = s.query;
-    $("go").disabled = !s.query.trim();
+    const found = view?.kind === "results" ? view : null;
+    if (!typing) $("query").value = s.query;
+    $("go").disabled = $("clear").hidden = !s.query.trim();
     for (const el of document.querySelectorAll("[data-option]")) el.setAttribute("aria-pressed", String(!!s.options[el.dataset.option]));
     for (const el of document.querySelectorAll("[data-glob]")) if (document.activeElement !== el) el.value = s.options[el.dataset.glob] ?? "";
 
-    // What you see here, in your own browser: the page, or the same search on DuckDuckGo (where the results come from).
-    const outside = page ? page.url : view?.kind === "results" ? `https://duckduckgo.com/?q=${encodeURIComponent(view.query)}` : "";
-    let html = s.query.trim() ? filesView() : "";
-    if (WHY[s.web]) html += `<p class="why">${WHY[s.web]}</p>`;
-    if (view || loading || error) {
-      html += `<section aria-label="Web"><h3 class="heading">${icon("globe", 13)} Web<span class="nav">
-        ${outside ? `<a class="icon-btn" href="${esc(outside)}" aria-label="Open in your browser" title="Open in your browser">${icon("external-link", 13)}</a>` : ""}
-      </span></h3>${webView()}</section>`;
+    drawModes(loading ? null : found);
+    const q = s.query.trim();
+    const same = !!found && q === found.query.trim();
+    let html = "";
+    if (loading) html = `<p class="why" role="status">Loading ${esc(shown(loading))}…</p>${bones(12)}`;
+    else {
+      // Files first, as you type; once the search is this page's, they are a line that opens them.
+      const n = s.files?.files.length ?? 0;
+      if (found && mode === "files") html = filesView();
+      else if (q && !same) html = filesView();
+      else if (same && n && mode === "all") html = `<button type="button" class="mine" data-files>${icon("file-text", 15)} ${s.files.matches || n} ${(s.files.matches || n) === 1 ? "result" : "results"} in my files${icon("chevron-right", 15)}</button>`;
+      if (WHY[s.web] && !found) html += `<p class="why">${WHY[s.web]}</p>`;
+      if (error) html += `<p class="note" role="alert">${esc(error)}</p>`;
+      if (page) html += readerView(page);
+      else if (found && mode !== "files") html += { videos: videosView, images: imagesView }[mode]?.(found) ?? allView(found);
     }
     // A tab with nothing in it, and nothing typed: say what the box is for.
     if (!html) html = `<div class="empty"><p>Type to search my files and the web, or an address to open it.</p><p class="tip">Ctrl+click a link to open it in a new tab.</p></div>`;
-    $("body").innerHTML = html;
+    // Only what changed is drawn: a state comes with every tick of a loading tab, and drawing again would lose the place.
+    if (html !== drawn) {
+      $("body").innerHTML = drawn = html;
+      fillPictures();
+    }
+    needs(loading ? null : found);
+    stage();
     if (focusBox && !view && !loading) {
       focusBox = false;
       $("query").focus();
@@ -1055,12 +1647,17 @@
   }
 
   $("body").addEventListener("click", (e) => {
-    const at = e.target.closest("[data-go], [data-web], [data-open], [data-fold]");
+    const at = e.target.closest("[data-go], [data-web], [data-open], [data-fold], [data-play], [data-search], [data-files]");
     // ↗ falls through to the seal, which opens it in a tab of your browser.
     if (!at) return;
     e.preventDefault(); // a link here opens in the reader, not a tab of your own browser
     // Ctrl or Cmd with a link opens it in a new tab, next to this one, as in a browser.
     if (at.dataset.go !== undefined) (e.ctrlKey || e.metaKey ? arcanus.call("tab.new", at.href, s.browser.active || undefined) : arcanus.call("web.go", at.href)).catch(() => {});
+    else if (at.dataset.play) {
+      arcanus.call("video.play", at.dataset.play).catch(() => {});
+      $("body").scrollTop = 0; // where it plays
+    } else if (at.dataset.search) arcanus.call("web.go", `search:${at.dataset.search}`).catch(() => {});
+    else if (at.dataset.files !== undefined) pickMode("files");
     else if (at.dataset.web !== undefined) arcanus.call("web.go", `search:${s.query.trim()}`).catch(() => {});
     else if (at.dataset.open) arcanus.call("file.open", at.dataset.open).catch(() => {});
     else if (at.dataset.fold) {
@@ -1162,10 +1759,26 @@
     if (text) arcanus.call("live.input", { action: "text", text }).catch(() => {});
   });
 
+  let shownView = "";
   arcanus.on("search", (state) => {
+    const typed = s.query;
     s = state;
+    if (typing) s.query = typed;
     if (page()?.url !== shownPage) $("status").textContent = ""; // a note about the last page isn't about this one
     shownPage = page()?.url;
+    // Another page: from its top, and the box says what it is a search for (the chat searches here too).
+    const view = s.browser.view;
+    const now = view && `${s.browser.active} ${view.kind === "results" ? view.query : view.page.url}`;
+    if (now && now !== shownView) {
+      shownView = now;
+      mode = "all";
+      $("body").scrollTop = 0;
+      if (view.kind === "results" && view.query !== s.query) {
+        typing = false;
+        s.query = view.query;
+        arcanus.call("search.set", { query: s.query }).then(findSoon);
+      }
+    }
     draw();
   });
   draw();

@@ -1,6 +1,6 @@
 // Run: node src/modules/planner/when.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { atHour, between, dateOf, momentOf, nextAt, parseWhen, sayRule, validRule } from "./when.ts";
+import { atHour, between, dateOf, minutesIn, momentOf, nextAt, parseWhen, sayRule, validRule } from "./when.ts";
 
 const now = new Date(2026, 11, 23, 10, 30); // Wednesday, December 23, 2026, 10:30 AM
 const read = (text: string, opts?: { lengths?: boolean }) => {
@@ -42,6 +42,9 @@ for (const [text, rule, rest] of [
   ["finish by the end of the month", "2026-12-31", "finish"],
   ["watch “The Day After Tomorrow” on friday", "2026-12-25", "watch “The Day After Tomorrow”"],
   ["submit the report by 5pm", "2026-12-23T17:00", "submit the report"],
+  ["meeting later in 10pm", "2026-12-23T22:00", "meeting"],
+  ["meeting later today at 5", "2026-12-23T17:00", "meeting"],
+  ["call mom later tonight", "2026-12-23T20:00", "call mom"],
 ] as const)
   assert.deepEqual(read(text), [rule, rest], text);
 
@@ -107,4 +110,5 @@ for (const [rule, words] of [
 
 assert.deepEqual([parseWhen("1pm", now)?.dated, parseWhen("friday at 1pm", now)?.dated], [false, true]);
 assert.deepEqual([atHour("0 9 * * 1-5", new Date(2026, 0, 1, 10, 30)), atHour("*/5 * * * *", now)], ["30 10 * * 1-5", null]);
+assert.deepEqual(["30 minutes", "half an hour", "an hour and a half", "the day", "2 days", "a while"].map(minutesIn), [30, 30, 90, 1440, 2880, null]);
 console.log("when ok");

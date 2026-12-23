@@ -1,7 +1,8 @@
 // The pure part of Arcanus's planner in the chat: which messages ask it to remind, schedule, add, move, finish, find or
 // plan something, and what they name. No browser, so command.check.ts runs it in Node and the router (brain/routes.ts)
 // imports it. Strict on purpose, like workspace/command.ts: a message it can't carry out exactly is left to the others.
-import { dayOf, parseWhen, repeats, type When } from "./when.ts"; // with its extension, for Node
+import { spelled } from "./spell.ts"; // with its extension, for Node
+import { dayOf, minutesIn, parseWhen, repeats, type When } from "./when.ts";
 
 export type View = "board" | "calendar" | "schedule" | "notes" | "map";
 export type PlannerCommand =
@@ -10,9 +11,16 @@ export type PlannerCommand =
   /** Something Arcanus does by itself: a message to itself, or a script by name. */
   | { kind: "job"; what: string; when: When; script?: string }
   | { kind: "heartbeat"; on: boolean; when: When | null }
-  | { kind: "event"; title: string; when: When | null; place?: string }
+  /** `nudge`: a reminder was asked for too, this many minutes before. `title` "": not said, so it is asked for. */
+  | { kind: "event"; title: string; when: When | null; place?: string; nudge?: number }
   /** `board` "": none said. */
-  | { kind: "task"; title: string; when: When | null; board: string; high: boolean }
+  | { kind: "task"; title: string; when: When | null; board: string; high: boolean; nudge?: number }
+  /** To be reminded of something so many minutes before it. `when`: the time it is at, when that was said. */
+  | { kind: "nudge"; what: string; when: When | null; nudge: number }
+  /** Something coming up that was told, not asked to be kept: whether to keep it is asked. */
+  | { kind: "offer"; event: PlannerEvent }
+  /** About the planner, but not what to do there. Said so: the language model would make up that it did it. */
+  | { kind: "unclear"; why: "several" | "" }
   | { kind: "move"; task: string; column: string }
   | { kind: "reschedule"; what: string; when: When }
   | { kind: "remove"; what: string; of: string }
@@ -31,17 +39,25 @@ export type PlannerCommand =
   | { kind: "answer"; yes: boolean }
   | { kind: "snooze"; when: When };
 
-let waiting = 0, askedAt = 0;
+export type PlannerEvent = Extract<PlannerCommand, { kind: "event" }>;
+/** A command short of something: a yes ("offer"), its time, or what it is. */
+type Unfinished = Extract<PlannerCommand, { kind: "event" | "remind" | "task" }>;
+type Asked = { for: "draft" } | { for: "offer" | "time" | "what"; command: Unfinished };
+
+let asked: Asked | null = null, askedAt = 0;
 const ASK_MS = 120_000;
 /** Arcanus showed a draft and asked whether to add it: for two minutes, a yes or a no is about that. */
-export const awaitDraft = () => void (waiting = askedAt = Date.now());
-export const plannerMovedOn = () => void (waiting = 0);
+export const awaitDraft = () => void ([asked, askedAt] = [{ for: "draft" }, Date.now()]);
+/** Arcanus asked whether to keep `command`, when it is or what it is: for two minutes, a few words can answer that. */
+export const awaitAnswer = (want: "offer" | "time" | "what", command: Unfinished) => void ([asked, askedAt] = [{ for: want, command }, Date.now()]);
+export const plannerAsked = () => asked;
+export const plannerMovedOn = () => void (asked = null);
 /** Whether a message sent at `sentAt` came before the question now waiting, so it can't be its answer. */
-export const draftSentTooSoon = (sentAt: number) => waiting > 0 && sentAt < askedAt;
-const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|(?:yes )?(?:please )?(?:add|keep|use|save|approve) (?:it|them|those|these|all(?: of them)?|the (?:plan|tasks|steps|draft)))(?: (?:please|do it|go ahead|to my (?:planner|board|tasks|to-?do list)))?$/i;
+export const draftSentTooSoon = (sentAt: number) => !!asked && sentAt < askedAt;
+const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|(?:yes )?(?:please )?(?:(?:yes|yeah|sure|ok|okay) )?(?:add|keep|use|save|approve|put) (?:it|them|those|these|all(?: of them)?|the (?:plan|tasks|steps|draft)))(?: (?:please|do it|go ahead|(?:to|on|in) my (?:planner|board|tasks|to-?do list|calendar)))?$/i;
 const NO = /^(?:no|nope|don'?t|cancel|never ?mind|(?:no )?(?:discard|drop|forget) (?:it|them|the (?:plan|draft)))(?: (?:please|thanks|thank you|don'?t))?$/i;
 
-const ASKED = /^(?:(?:please|arcanus|hey arcanus|can you|could you|would you|will you|i want you to|i need you to|now|also)[,\s]+)+/i;
+const ASKED = /^(?:(?:please|kindly|arcanus|hey|hi|hey arcanus|can you|could you|would you|will you|i want you to|i need you to|now|also|and|then)[,\s]+)+/i;
 const DO =
   /^(?:please\s+)?(?:search|look|check|find|tell|give|show|read|open|run|start|execute|launch|summari[sz]e|say|list|play|write|browse|go to|review|update|get|make|create|send|ask|report|calculate|count|google|pull|commit|save|draw)\b/i;
 const EVENT = "meeting|appointment|event|call|interview|class|lesson|session|visit|lunch|dinner|breakfast|brunch|date|standup|stand-up|sync|party|reservation|check-?up|webinar|demo|flight|rehearsal|practice|game|birthday|anniversary";
@@ -52,7 +68,7 @@ const tidy = (text: string) => text.replace(/\s+/g, " ").replace(/^[\s,;:.-]+|[\
 const unquoted = (text: string) => tidy(text).replace(/^["“'‘]+|["”'’]+$/g, "").trim();
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** What is left of a title once its time is out: no "to", "called" or "for" hanging at either end. */
-const titled = (text: string) => unquoted(tidy(text).replace(/^(?:to|that|about|of|called|named|titled|saying|that says|for me to|for)\s+/i, "").replace(/\s+(?:on|at|by|for|to|due|in|from|starting)$/i, ""));
+const titled = (text: string): string => unquoted(tidy(text).replace(/^(?:to|that|about|of|called|named|titled|saying|that says|for me to|for)\s+/i, "").replace(/\s+(?:on|at|by|for|to|due|in|from|starting)$/i, ""));
 
 /** The stretch of days a question is about, and the question without it. Today when none is said. */
 function range(text: string, now: Date): { from: string; days: number; label: string; rest: string; said: boolean } {
@@ -85,14 +101,15 @@ const AGENDA = [
   new RegExp(`^(?:what|how) (?:does|do|is) my (?:day|week|weekend|month|${THINGS}) (?:look(?: like)?|looking)$`, "i"),
   new RegExp(`^(?:show|tell|give|read|list)(?: me)? (?:what(?:'s|’s| is) on )?my (?:${THINGS})(?: for)?$`, "i"),
   /^what (?:do i have|have i got|am i doing)(?: (?:to do|on|planned|scheduled|coming up|going on))?(?: for)?$/i,
-  /^(?:do i have|have i got) (?:anything|something|any (?:meetings?|appointments?|events?|plans|tasks|reminders))(?: (?:planned|scheduled|on|to do|coming up))?(?: for)?$/i,
+  /^(?:do i have|have i got) (?:anything|something|(?:any|an?|my) (?:meetings?|appointments?|events?|plans|tasks|reminders))(?: (?:planned|scheduled|on|to do|coming up))?(?: for)?$/i,
   /^am i (?:free|busy|available)$/i,
   /^(?:please )?plan my (?:day|week)$/i,
 ];
 /** Without "my", only with a day said: "what's on this week". */
 const ON = /^what(?:'s|’s|s| is) (?:on|planned|scheduled|coming up|due)\b/i;
 
-function agendaAsk(text: string, now: Date): PlannerCommand | null {
+function agendaAsk(asking: string, now: Date): PlannerCommand | null {
+  const text = asking.replace(/\s+later(?: today)?$/i, " today");
   const { from, days, label, rest, said } = range(text, now);
   const asked = AGENDA.some((re) => re.test(rest)) || (said && ON.test(text) && /^what\S*(?: is)?(?: (?:on|planned|scheduled|coming up|due))?$/i.test(rest)) ? rest : AGENDA.some((re) => re.test(text)) ? text : null;
   if (!asked) return null;
@@ -107,16 +124,152 @@ const VIEWS: [RegExp, View][] = [
   [/^(?:mind ?maps?)$/i, "map"],
 ];
 
+// ------------------------------------------------------------------ told, rather than asked for
+// "I have a meeting at 10pm, mark my calendar and remind me later": what is coming up is told, and what to do with it is
+// said beside it. The rules below read one request that starts with its verb, so such a message matched none of them and
+// went to the language model, which can't touch the planner and made something up.
+
+const UPCOMING = `${EVENT}|exam|quiz|wedding|concert|workshop|conference|seminar|training|trip|surgery|consultation|presentation|deadline|graduation|reunion`;
+const CALENDARS = "calendar|schedule|agenda|planner|diary";
+const LISTS = "to-?dos?(?:\\s+list)?|tasks?(?:\\s+list)?|list|backlog";
+const DAY_WORD = "later|today|tonight|tomorrow|this|next|every|noon|midnight|(?:mon|tues|wednes|thurs|fri|satur|sun)day";
+/** What such a message can open with before it says anything. */
+const OPENING = String.raw`^(?:(?:so|well|ok|okay|btw|by the way|and|that|because|since|remember|about)\b[,\s]+)*`;
+const TODO = new RegExp(`${OPENING}(?:i|we)(?:(?:'?ve got| have got| got| have| need| want| plan| ought|'?m supposed| am supposed|'?m going| am going|'?re going) to|'?m gonna| gotta| must| should|'?ll| will)\\s+(?!have\\b)`, "i");
+const DOING = new RegExp(`${OPENING}(?:i|we)(?:'?m| am|'?re| are)\\s+(?!having\\b)(?=[a-z]+ing\\b)`, "i");
+const HAVE = new RegExp(`${OPENING}(?:(?:i|we)(?:'?ve got| have got| got|'?ll have| will have|'?m having| am having|'?re having|'?ve| have)|there(?:'?s| is|'?ll be| will be)|it'?s)\\s+(?!to\\b)`, "i");
+const IS_AT = new RegExp(`${OPENING}(?:my|our|the)\\s+(.+?)\\s+(?:is|starts|begins|will be)\\s+(?:set\\s+|scheduled\\s+)?(?=(?:(?:for|at|on|in|by|from)\\s|\\d|(?:${DAY_WORD})\\b))`, "i");
+
+const AND = String.raw`(?:^|[\s,;.!-]+)(?:(?:and|then|so|also|but|please|just|can you|could you|would you|will you|i want you to|i need you to)\s+)*`;
+const ENDS = String.raw`(?:\s+(?:please|for me|too|as well|then|now))*(?=\s*(?:$|[,;.!]|(?:and|then|also|please)\b))`;
+const BEFORE = String.raw`((?:half an|an?|the|\w+)\s+(?:minute|min|hour|hr|day|night|week)s?(?:\s+and\s+a\s+half)?)\s+(?:before(?:hand)?|earlier|early|ahead|prior|in advance)`;
+const REMIND = "(?:remind|notify|alert|ping)\\s+me";
+/** "mark my calendar", "put it on my schedule": keep what I just told you. 1: a calendar, 2: a calendar or a list. */
+const KEEP_IT = new RegExp(`${AND}(?:(?:mark|block)\\s+(?:(?:it|this|that)\\s+(?:on|in)\\s+)?${MINE}\\s+(${CALENDARS})|(?:put|add|save|mark|note|log|write|set|include|place)\\s+(?:it|this|that|them)(?:\\s+down)?\\s+(?:to|on|in|into)\\s+${MINE}\\s+(${CALENDARS}|${LISTS})|save the date)${ENDS}`, "i");
+/** "remind me later", "remind me an hour before": of what I just told you. 1: how long before. */
+const REMIND_IT = new RegExp(`${AND}(?:${REMIND}|don'?t let me forget)(?:\\s+(?:about|of)\\s+(?:it|that|this)|\\s+it)?(?:\\s+(?:later|then|on time|when it(?:'s| is) (?:near|close|time)|(?:at\\s+least\\s+)?${BEFORE}|before)(?:\\s+(?:it|that|then)(?:\\s+(?:starts|begins))?)?)*${ENDS}`, "i");
+const REMIND_AT = new RegExp(`${AND}${REMIND}\\s+(?:(?:about|of)\\s+(?:it|that|this)\\s+)?((?:at|by|on|in|around|tomorrow|tonight|this)\\b[^,;]*)$`, "i");
+/** "mark my calendar for …", "add to my calendar: …": the same, with what to keep after it. */
+const KEEP_THIS = new RegExp(`^(?:(?:(mark|block(?:\\s+(?:off|out))?)\\s+${MINE}\\s+(?:${CALENDARS})|save the date)\\s*(?:[:,-]|(?:for|that|with|as)\\b)?|(?:add|put|save|note|log|write)\\s+(?:(?:it|this|down)\\s+)*(?:to|on|in|into)\\s+${MINE}\\s+(?:(${CALENDARS})|${LISTS})\\s*(?:[:,-]|that\\b)?)\\s*(.+)$`, "i");
+const BEFORE_AN_EVENT = 10;
+
+/** `text` without the "mark my calendar" and "remind me" said beside it, and what those asked. */
+function asides(text: string, now: Date): { rest: string; keep: "" | "calendar" | "list"; blocked: boolean; nudge?: number; at?: When } {
+  let rest = text, keep: "" | "calendar" | "list" = "", blocked = false, nudge: number | undefined, at: When | undefined;
+  const without = (m: RegExpMatchArray) => tidy(`${rest.slice(0, m.index)} , ${rest.slice(m.index! + m[0].length)}`).replace(/\s+,/g, ",");
+  let m = rest.match(REMIND_AT);
+  const when = m?.index ? parseWhen(m[1], now) : null;
+  if (when && !when.rest && !repeats(when.rule)) [rest, at] = [without(m!), when];
+  for (let i = 0; i < 2 && (m = rest.match(KEEP_IT)); i++) [rest, keep] = [without(m), m[2] && new RegExp(`^(?:${LISTS})$`, "i").test(m[2]) ? "list" : "calendar"];
+  if ((m = rest.match(REMIND_IT)) && !(m[1] && minutesIn(m[1]) === null)) [rest, nudge] = [without(m), m[1] ? minutesIn(m[1])! : BEFORE_AN_EVENT];
+  if ((m = rest.match(KEEP_THIS))) [keep, blocked, rest] = [m[1] || m[2] || /^save/i.test(m[0]) ? "calendar" : "list", /^block/i.test(m[1] ?? ""), m[3]];
+  return { rest: tidy(rest), keep, blocked, nudge, at };
+}
+
+const QUESTION = /^(?:what|when|where|which|who|whose|how|why|do|does|did|is|are|am|was|were|can|could|will|would|should|any)\b/i;
+
+/** An appointment as it was said: "a meeting with Ana friday from 3 to 4 at the Marco Polo Hotel". */
+function appointment(said: string, now: Date): PlannerEvent {
+  const when = parseWhen(said, now, { lengths: true });
+  let title = titled((when?.rest ?? said).replace(/^(?:me\s+)?(?:an?|another|my|the)\s+(?:new\s+)?/i, "").replace(/^event\s+(?=called|named|for|titled|about)/i, ""));
+  title = title.replace(/^(?:called|named|titled)\s+/i, "");
+  if (/^(?:it|this|that|them|these|something)$/i.test(title)) title = "";
+  // "in Davao City", "at the Marco Polo Hotel": a place is said with a capital.
+  const where = title.match(/^(.+?)\s+(?:at|in)\s+((?:the\s+)?[A-Z][\w'.-]*(?:\s+(?:[A-Z][\w'.-]*|of|de|the|and))*)$/);
+  return { kind: "event", title: upper(unquoted(where?.[1] ?? title)), when, ...(where ? { place: where[2] } : {}) };
+}
+
+/** What a statement says is coming up. `how` "": it isn't put as one ("dentist friday 3pm"). */
+function told(said: string, now: Date): { how: "todo" | "doing" | "have" | ""; event: PlannerEvent } {
+  const how = TODO.test(said) ? "todo" : DOING.test(said) ? "doing" : HAVE.test(said) || IS_AT.test(said) ? "have" : "";
+  // The sentence that tells it: what comes after is about something else.
+  const first = said.replace(/(?<=\p{L}{3}|[ap]m|\d)[.;!?]\s[^]*$/iu, "");
+  return { how, event: appointment(first.replace(how === "todo" ? TODO : how === "doing" ? DOING : HAVE, "").replace(IS_AT, "$1 "), now) };
+}
+
+const several = (title: string, now: Date) => !!parseWhen(title, now)?.timed;
+
+/** What was told, with what to do with it said beside it. Null: no such thing beside it, or nothing told. */
+function toldAndAsked(text: string, now: Date): PlannerCommand | null {
+  const { rest, keep, blocked, nudge, at } = asides(text, now);
+  if (!keep && nudge === undefined && !at) return null;
+  if (!rest) return keep === "calendar" ? { kind: "event", title: "", when: null, ...(nudge === undefined ? {} : { nudge }) } : null;
+  if (QUESTION.test(rest)) return null;
+  const before = (when: When | null) => {
+    const lead = at && when && !when.allDay && !repeats(when.rule) ? Math.round((Date.parse(when.rule) - Date.parse(at.allDay ? `${at.rule}T09:00` : at.rule)) / 60_000) : undefined;
+    const minutes = lead !== undefined && lead >= 0 ? lead : at ? BEFORE_AN_EVENT : nudge;
+    return minutes === undefined ? {} : { nudge: minutes };
+  };
+  const own = read(rest, now);
+  if (own?.kind === "event" || own?.kind === "task") return own.kind === "event" && several(own.title, now) ? { kind: "unclear", why: "several" } : { ...own, ...before(own.when) };
+  if (own) return own.kind === "remind" ? own : null;
+  const { how, event } = told(rest, now);
+  if (keep === "list") return { kind: "task", title: event.title, when: event.when, board: "", high: false, ...before(event.when) };
+  const named = new RegExp(`\\b(?:${UPCOMING})\\b`, "i").test(event.title);
+  if (!event.when && !keep && !named && how !== "todo") return null;
+  if (several(event.title, now)) return { kind: "unclear", why: "several" };
+  if (!keep && (how === "todo" || !named)) return { kind: "remind", what: event.title, when: at ?? event.when };
+  return { ...event, title: event.title || (blocked ? "Blocked" : ""), ...before(event.when) };
+}
+
+/** Something coming up, told and no more: "I have a meeting at 10pm". Only that, with a day or an hour, is offered to be kept. */
+function toldOnly(text: string, now: Date): PlannerCommand | null {
+  if (QUESTION.test(text) || DO.test(text)) return null;
+  const soon = /\s+(?:later|soon)$/i;
+  const { how, event } = told(text.replace(soon, ""), now);
+  const { title, when } = event;
+  // "I have a meeting later": when it is, is asked.
+  if (when ? repeats(when.rule) || (how !== "have" && (how || !when.timed)) : how !== "have" || !soon.test(text)) return null;
+  // Of a kind that goes on a calendar, and nothing said after it ("… and I'm nervous"). A birthday is remembered instead.
+  const plain = new RegExp(`^(?:(?!(?:for|about|of|with|to|at|in|on|from|the|an?|my)\\b)[\\w'-]+\\s+){0,${how ? 3 : 1}}(?:${UPCOMING})(?:\\s+(?:with|for|about|at|in|on)\\s.+)?$`, "i").test(title);
+  if (!plain || /[,;.!?]|\b(?:and|but|because|so|any|if|that|which|i|you|me|i'm|birthday|anniversary)\b/i.test(title) || title.split(" ").length > 9) return null;
+  return when ? { kind: "offer", event } : event;
+}
+
+/** What a few words answer, when Arcanus asked for a time or for what something is. */
+function answered({ for: want, command }: Extract<Asked, { command: unknown }>, text: string, now: Date): PlannerCommand | null {
+  const said = asides(text, now).rest.replace(/^(?:it's|it is|make it|let's say|say|maybe)\s+/i, "");
+  if (want === "time") {
+    const when = parseWhen(/^\d{1,2}$/.test(said) ? `at ${said}` : said, now, { lengths: command.kind === "event" });
+    return when && !when.rest ? { ...command, when } : null;
+  }
+  // Not a question, nor a request of its own.
+  if (want !== "what" || !said || QUESTION.test(said) || /^(?:tell|show|give|play|open|search|google)\b/i.test(said) || said.split(/\s+/).length > 14) return null;
+  const { event } = told(said, now);
+  if (!event.title) return null;
+  const when = command.when ?? event.when;
+  return command.kind === "event" ? { ...event, when, ...(command.nudge === undefined ? {} : { nudge: command.nudge }) } : command.kind === "task" ? { ...command, title: event.title, when } : { ...command, what: event.title, when };
+}
+
+/** Asks for something on the planner, whatever that is. */
+const UNREAD = new RegExp(`^(?:mark|put|add|set|block|book|schedule|cancel|remove|delete|move|update|change|edit|clear|arrange|organi[sz]e)\\b.*\\b${MINE}\\s+(?:calendar|planner|agenda|to-?do list|reminders?)$`, "i");
+
 /** The planner command in `input`, or null when it asks nothing of the kind. */
 export function plannerCommand(input: string, now = new Date()): PlannerCommand | null {
-  const bare = input.trim().replace(/[.!?]+$/, "").replace(/’/g, "'");
-  if (waiting && Date.now() - waiting < ASK_MS) {
+  const bare = spelled(input.trim().replace(/[.!?]+$/, "").replace(/’/g, "'").replace(/@\s?(?=\d)/g, "at "));
+  const waiting = asked && Date.now() - askedAt < ASK_MS ? asked : null;
+  if (waiting) {
     const said = bare.replace(/,/g, "");
-    if (YES.test(said)) return { kind: "answer", yes: true };
     if (NO.test(said)) return { kind: "answer", yes: false };
+    if ((waiting.for === "draft" || waiting.for === "offer") && YES.test(said)) return { kind: "answer", yes: true };
+    if (waiting.for === "offer" && !asides(bare, now).rest) return { kind: "answer", yes: true }; // "mark my calendar and remind me"
   }
   if (/\bartifact\b/i.test(bare)) return null; // the artifact route's
   const text = bare.replace(ASKED, "").replace(/\s+please$/i, "").trim();
+  const command = toldAndAsked(text, now) ?? read(text, now);
+  if (command) return command;
+  const answer = waiting && waiting.for !== "draft" && waiting.for !== "offer" ? answered(waiting, text, now) : null;
+  if (answer) return answer;
+  if (/\?\s*$/.test(input)) return null;
+  return toldOnly(text, now) ?? (UNREAD.test(text) ? { kind: "unclear", why: "" } : null);
+}
+
+const CLAIMS = /\bI(?:(?:'ve|’ve| have)?\s+(?:(?:now|just|already|also|successfully)\s+)*(?:added|scheduled|set(?: up)?|booked|marked|created|put|made)\b|(?:'ll|’ll| will)\s+(?:(?:now|also)\s+)?(?:add|schedule|set(?: up)?|book|mark|create|put|make)\b)[^.!?\n]{0,60}\b(?:calendar|planner|reminders?|appointment|meeting|alarm|to-?do list|schedule)\b|\bI(?:'ll|’ll| will)\s+(?:be sure to\s+)?(?:remind|notify|alert) you\b|\b(?:reminder|appointment|meeting|alarm|event)\b[^.!?\n]{0,40}\bhas been (?:added|set|scheduled|created|booked)\b/i;
+/** Whether a reply says something was put on the planner. The language model can't do that, so from it, it is made up. */
+export const claimsPlanWork = (reply: string) => CLAIMS.test(reply);
+
+/** One request, that starts with what to do. */
+function read(text: string, now: Date): PlannerCommand | null {
   let m: RegExpMatchArray | null;
 
   // ---- again in a while
@@ -127,9 +280,19 @@ export function plannerCommand(input: string, now = new Date()): PlannerCommand 
   }
 
   // ---- remind me. Not "remind me what we talked about": that asks for what was said (brain/context.ts).
-  if ((m = text.match(/^(?:remind me|(?:set|create|add|make|give)(?: me)? (?:a|an|another) (?:reminder|alarm)|wake me(?: up)?)\b(.*)$/i)) && !/^\s*(?:of |about )?(?:what|who|whom|how|where|why|which|when|whether|if)\b/i.test(m[1])) {
+  if ((m = text.match(/^(?:(?:remind|notify|alert|ping) me|don'?t let me forget|(?:set|create|add|make|give)(?: me)?(?: (?:a|an|another))? (?:reminder|alarm)|reminder(?=\s*:)|wake me(?: up)?)\b(.*)$/i)) && !/^\s*(?:of |about )?(?:what|who|whom|how|where|why|which|when|whether|if)\b/i.test(m[1])) {
+    // "an hour before my meeting at 10pm": the time is the meeting's.
+    const early = m[1].match(new RegExp(`^\\s*(?:(?:later|at least)\\s+)?(?:${BEFORE}|before)\\s+(?:my|our|the)\\s+(?!end\\b)(.+)$`, "i"));
+    const minutes = early?.[1] ? minutesIn(early[1]) : BEFORE_AN_EVENT;
+    if (early && minutes !== null) {
+      const { title, when } = appointment(early[2], now);
+      return { kind: "nudge", what: title.charAt(0).toLowerCase() + title.slice(1), when, nudge: minutes };
+    }
+    // "remind me I have a meeting at 10pm": before it, not as it starts.
+    const coming = HAVE.test(m[1].trim()) ? told(m[1].trim(), now).event : null;
+    if (coming?.when && new RegExp(`\\b(?:${UPCOMING})\\b`, "i").test(coming.title)) return { ...coming, nudge: BEFORE_AN_EVENT };
     const when = parseWhen(/^wake/i.test(text) ? `wake ${m[1]}` : m[1], now);
-    const what = titled((when?.rest ?? m[1]).replace(/^\s*wake\b/i, ""));
+    const what = titled((when?.rest ?? m[1]).replace(/^\s*(?:wake|later)\b/i, ""));
     return { kind: "remind", what: what ? upper(what) : /alarm/i.test(text) ? "Alarm" : /^wake/i.test(text) ? "Time to wake up" : "", when };
   }
   if ((m = text.match(/^stop reminding me(?: (?:to|about|of|that))?\s+(.+)$/i))) return { kind: "remove", what: unquoted(m[1]), of: "reminder" };
@@ -163,7 +326,7 @@ export function plannerCommand(input: string, now = new Date()): PlannerCommand 
   if (/^what (?:should|do) i (?:do|work on|have to do) (?:next|now|first)$|^what's (?:next )?on my (?:to-?do list|task list|board)$|^what(?:'s| is) my next task$/i.test(text)) return { kind: "tasks", which: "next" };
   if (/^(?:what are|what|which|show(?: me)?|list)(?: all)?(?: of)? (?:my|your|the) (?:reminders|scheduled (?:jobs|tasks|messages)|cron jobs|automations|jobs)(?: (?:do (?:i|you) have|are there|are set))?$|^what (?:reminders|scheduled jobs|automations) do (?:i|you) have$|^what are you scheduled to do$/i.test(text)) return { kind: "jobs" };
 
-  if ((m = text.match(new RegExp(`^(?:when|what time|what day)(?:'s| is| are) (?:(?:my|our) (?:next )?(.+)|(?:the|next) (.*\\b(?:${EVENT})\\b.*))$`, "i")))) return { kind: "when", what: unquoted(m[1] ?? m[2]) };
+  if ((m = text.match(new RegExp(`^(?:when|what time|what day)(?:'s| is| are) (?:(?:my|our) (?:next )?(.+)|(?:the|next) (.*\\b(?:${EVENT})\\b.*))$`, "i")))) return { kind: "when", what: unquoted((m[1] ?? m[2]).replace(/\s+(?:later|today|tonight|tomorrow)$/i, "")) };
 
   // ---- open it. "open my calendar", not "open the calendar app"
   if ((m = text.match(/^(?:open|show(?: me)?|go to|pull up|switch to|launch)(?: up)?\s+(?:(?:my|the|your)\s+)?(.+)$/i))) {
@@ -206,7 +369,7 @@ export function plannerCommand(input: string, now = new Date()): PlannerCommand 
     const [said, board] = intoBoard(` ${m[2]}`);
     return task(said, board, !!m[1]);
   }
-  if ((m = text.match(new RegExp(`^(?:add|put)\\s+(.+?)\\s+(?:to|on|in)\\s+${MINE}\\s+(?:to-?dos?(?:\\s+list)?|tasks?(?:\\s+(?:list|board))?|kanban(?:\\s+board)?|planner|backlog|board|(.+?)\\s+(?:board|project))((?:\\s+(?:on|at|by|due|for|every|tomorrow|today|tonight|next|this|in)\\b.*)?)$`, "i")))) return task(`${m[1]}${m[3] ?? ""}`, unquoted(m[2] ?? ""), false);
+  if ((m = text.match(new RegExp(`^(?:add|put)\\s+(.+?)\\s+(?:to|on|in|into)\\s+${MINE}\\s+(?:to-?dos?(?:\\s+list)?|tasks?(?:\\s+(?:list|board))?|kanban(?:\\s+board)?|planner|backlog|board|(.+?)\\s+(?:board|project))((?:\\s+(?:on|at|by|due|for|every|tomorrow|today|tonight|next|this|in)\\b.*)?)$`, "i")))) return task(`${m[1]}${m[3] ?? ""}`, unquoted(m[2] ?? ""), false);
 
   // ---- moving and finishing
   if ((m = text.match(new RegExp(`^mark\\s+(?:${MINE}\\s+)?(?:task\\s+)?(.+?)(?:\\s+task)?\\s+(?:as\\s+)?(${COLUMN})$`, "i"))) ?? (m = text.match(new RegExp(`^(?:move|put|drag|shift)\\s+(?:${MINE}\\s+)?(?:task\\s+)?(.+?)(?:\\s+task)?\\s+(?:to|into|in|under)\\s+(?:(?:the\\s+)?(${COLUMN})(?:\\s+column)?|the\\s+(.+?)\\s+column)$`, "i"))))
@@ -219,6 +382,8 @@ export function plannerCommand(input: string, now = new Date()): PlannerCommand 
     if (when && !when.rest) return { kind: "reschedule", what: unquoted(m[1]), when };
   }
   const OF = "task|to-?do|reminder|appointment|meeting|event|(?:scheduled )?job|alarm";
+  // "cancel my meeting", "cancel my meeting at 10pm": the kind of thing is its name.
+  if ((m = text.match(new RegExp(`^(?:delete|remove|cancel|drop|unschedule)\\s+${MINE}\\s+(appointment|meeting|event)(?:\\s+(.+))?$`, "i"))) && (!m[2] || /^later$/i.test(m[2]) || parseWhen(m[2], now)?.rest === "")) return { kind: "remove", what: m[1], of: m[1].toLowerCase() };
   if ((m = text.match(new RegExp(`^(?:cancel|delete|remove|turn off|stop)\\s+(?:${MINE}\\s+)(alarm|reminder)$`, "i")))) return { kind: "remove", what: m[1], of: m[1].toLowerCase() };
   if ((m = text.match(new RegExp(`^(?:delete|remove|cancel|drop|unschedule)\\s+(?:${MINE}\\s+)?(?:(${OF})\\s+(?:to\\s+|for\\s+|about\\s+|called\\s+|named\\s+)?(.+)|(.+?)\\s+(${OF}))$`, "i")))) return { kind: "remove", what: unquoted(m[2] ?? m[3]), of: (m[1] ?? m[4]).toLowerCase().replace(/^scheduled /, "") };
 
@@ -227,15 +392,10 @@ export function plannerCommand(input: string, now = new Date()): PlannerCommand 
   const calendar = text.match(new RegExp(`^(?:add|put|place|save|schedule)\\s+(.+?)\\s+(?:to|on|in|into)\\s+${MINE}\\s+(?:calendar|agenda|schedule)\\b(.*)$`, "i"));
   if (calendar) event = `${calendar[1]}${calendar[2]}`;
   else if ((m = text.match(/^schedule\s+(.+)$/i))) event = m[1];
-  else if ((m = text.match(new RegExp(`^(?:book|set up|arrange|add|create|make|new|plan)\\s+(?:me\\s+)?((?:an?|another|my|the)\\s+(?:new\\s+)?(?:[\\w'-]+\\s+){0,2}?(?:${EVENT})\\b.*)$`, "i")))) event = m[1];
-  if (event) {
-    const when = parseWhen(event, now, { lengths: true });
-    if (!when && !calendar && !/^schedule\b/i.test(text) && !/\b(?:appointment|meeting|event)\b/i.test(event)) return null; // "make a call", "set up a date picker"
-    let title = titled((when?.rest ?? event).replace(/^(?:an?|another|my|the)\s+(?:new\s+)?/i, "").replace(/^event\s+(?=called|named|for|titled|about)/i, ""));
-    title = title.replace(/^(?:called|named|titled)\s+/i, "");
-    // "in Davao City", "at the Marco Polo Hotel": a place is said with a capital.
-    const where = title.match(/^(.+?)\s+(?:at|in)\s+((?:the\s+)?[A-Z][\w'.-]*(?:\s+(?:[A-Z][\w'.-]*|of|de|the|and))*)$/);
-    return { kind: "event", title: upper(unquoted(where?.[1] ?? title)), when, ...(where ? { place: where[2] } : {}) };
-  }
-  return null;
+  else if ((m = text.match(new RegExp(`^(?:book|set(?: up)?|arrange|add|create|make|new|plan)\\s+(?:me\\s+)?((?:(an?|another|my|the)\\s+(?:new\\s+)?(?:[\\w'-]+\\s+){0,2}?)?(?:${EVENT})\\b.*)$`, "i")))) event = m[1];
+  if (!event) return null;
+  const made = appointment(event, now);
+  // "make a call", "set up a date picker", "add event listeners": no time, so only what is surely an appointment.
+  if (!made.when && !calendar && !/^schedule\b/i.test(text) && !(m?.[2] && /\b(?:appointment|meeting|event)\b/i.test(event))) return null;
+  return made;
 }

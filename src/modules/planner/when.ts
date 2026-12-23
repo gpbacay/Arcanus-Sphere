@@ -187,6 +187,14 @@ const monthNumber = (said: string) => MONTHS.findIndex((m) => m.toLowerCase().st
 const CLOCK = String.raw`(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)?`;
 const PARTS: Record<string, number> = { morning: 9, noon: 12, midday: 12, afternoon: 15, evening: 19, night: 20, tonight: 20, midnight: 0 };
 
+/** "30 minutes", "an hour and a half", "the day" (before): how many minutes that is, or null. */
+export function minutesIn(said: string): number | null {
+  const m = said.trim().match(new RegExp(String.raw`^(half an|the|${NUM})\s*-?(minute|min|hour|hr|day|night|week)s?(\s+and\s+a\s+half)?$`, "i"));
+  if (!m) return null;
+  const n = (/^half/i.test(m[1]) ? 0.5 : /^the$/i.test(m[1]) ? 1 : count(m[1])) + (m[3] ? 0.5 : 0);
+  return Math.round(n * (/^m/i.test(m[2]) ? 1 : /^h/i.test(m[2]) ? 60 : /^w/i.test(m[2]) ? 10_080 : 1440));
+}
+
 type Clock = { h: number; m: number; /** AM or PM wasn't said, and the hour could be either. */ loose: boolean };
 
 function clockOf(hour: string, minute: string | undefined, half: string | undefined): Clock | null {
@@ -295,11 +303,11 @@ export function parseWhen(input: string, now = new Date(), { lengths = false } =
     day = dateOf(m[1]);
     if (!day) return null;
     if (m[2]) clock = { h: Number(m[2]), m: Number(m[3]), loose: false };
-  } else if ((m = take(String.raw`${LEAD}(?:the\s+)?(day after tomorrow|today|tonight|tomorrow)(?:\s+(morning|afternoon|evening|night))?(?=[\s,.!?])`))) {
+  } else if ((m = take(String.raw`${LEAD}(?:the\s+|later\s+)?(day after tomorrow|today|tonight|tomorrow)(?:\s+(morning|afternoon|evening|night))?(?=[\s,.!?])`))) {
     const said = m[1].toLowerCase();
     day = plus(said.startsWith("day") ? 2 : said === "tomorrow" ? 1 : 0);
     part = m[2]?.toLowerCase() ?? (said === "tonight" ? "tonight" : part);
-  } else if ((m = take(String.raw`${LEAD}this\s+(morning|afternoon|evening)(?=[\s,.!?])`))) [day, part] = [today, m[1].toLowerCase()];
+  } else if ((m = take(String.raw`${LEAD}(?:later\s+)?this\s+(morning|afternoon|evening)(?=[\s,.!?])`))) [day, part] = [today, m[1].toLowerCase()];
   else if ((m = take(String.raw`(?:${LEAD}(?:(this|next|coming)\s+)?(${FULL_DAY})|\s(?:on|by|due|this|next|coming)\s+(?:(next)\s+)?(${ANY_DAY}))(?:\s+(morning|afternoon|evening|night))?(?=[\s,.!?])`))) {
     const want = dayNumber(m[2] ?? m[4]);
     const next = /next/i.test(`${m[1] ?? ""}${m[3] ?? ""}`) || /^\s*next\b/i.test(m[0]);
@@ -340,7 +348,7 @@ export function parseWhen(input: string, now = new Date(), { lengths = false } =
 
   // What time.
   if (!clock) {
-    m = take(String.raw`\s(?:(?:at|by|around|from|for)\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)(?=[\s,!?.])`) ?? take(String.raw`\s(?:(?:at|by|around|from)\s+)?(\d{1,2}):(\d{2})(?=[\s,!?.])`) ?? take(String.raw`\s(?:at|by|around)\s+(\d{1,2})(?:\s*o'?clock)?(?=[\s,!?.])(?!\s*(?:%|percent|km|kg|people|items|places))`);
+    m = take(String.raw`\s(?:(?:at|by|around|from|for|in|on)\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)(?=[\s,!?.])`) ?? take(String.raw`\s(?:(?:at|by|around|from)\s+)?(\d{1,2}):(\d{2})(?=[\s,!?.])`) ?? take(String.raw`\s(?:at|by|around)\s+(\d{1,2})(?:\s*o'?clock)?(?=[\s,!?.])(?!\s*(?:%|percent|km|kg|people|items|places))`);
     if (m) {
       clock = clockOf(m[1], m[2], m[3]);
       if (!clock) return null;
@@ -351,6 +359,7 @@ export function parseWhen(input: string, now = new Date(), { lengths = false } =
   if ((m = take(String.raw`\s(?:in\s+the\s+(morning|afternoon|evening)|at\s+(night))(?=[\s,!?.])`))) part ||= (m[1] ?? m[2]).toLowerCase();
 
   if (!again && !day && !exact && !clock && !part) return null;
+  take(String.raw`\slater(?=[\s,.!?])`); // "later at 10pm": the hour says when
   dated = !!day || !!exact;
   if (exact && !again) return finish(momentOf(new Date(Math.ceil(exact.getTime() / 60_000) * 60_000)), false, length);
 

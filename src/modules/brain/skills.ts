@@ -6,7 +6,8 @@ import { Hippocampus } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { connectionNote, KNOWLEDGE, selfNotes } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, natureReply, personalityReply, smallTalk, type Tool } from "@/modules/harness";
-import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS } from "@/modules/web";
+import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS, findVideo, go, openLink, videoFor } from "@/modules/web";
+import { videoId, videoUrl, youtubeSearch, type Video } from "@/shared/media";
 import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
@@ -27,7 +28,7 @@ import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } f
  * where the facts came from (a web page, a search); without it they are facts about Arcanus. `map`: what the reply used
  * the world map for, shown under it as a small map that opens the real one.
  */
-export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[] };
+export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
 
 export type Skill = Route & {
   /** Handle the message, or return null to hand it to the language model as plain chat. `guard` throws once the turn
@@ -209,6 +210,20 @@ function wantsPerson(page: Page, again: string | null): Outcome {
 
 /** A page as a link to it. What isn't on the web (a file, a page of ours) has none: conversation.ts leaves it out. */
 const linkTo = (page: Page): Result => ({ title: page.title, url: page.url, snippet: page.about ?? "", cover: page.image });
+
+/** A video found for you: said, given as a card, and played. */
+function played(video: Video, by: string, words: string): Outcome {
+  const link = { title: video.title, url: videoUrl(video.id), snippet: [video.channel, video.length, video.views && `${video.views} views`].filter(Boolean).join(" · "), cover: video.image };
+  return {
+    step: { label: "Found the video", description: `${by} · YouTube · ${words}`, results: [video.title] },
+    reply: `Playing "${video.title}"${video.channel ? ` from ${video.channel}` : ""}.`,
+    link,
+    open: () => openLink(link.url),
+  };
+}
+
+/** Opens the page a search's reply gives, in the tab that searched: Back is the results. */
+const openFirst = (first?: Result) => first && (() => void go(first.url, { tab: "agent" }).then((view) => void (view.kind === "page" && view.live && usedBrowser()), () => undefined));
 
 /** "a", "a and b", "a, b and c". */
 const listed = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
@@ -514,15 +529,21 @@ export const SKILLS: Skill[] = [
           // browser with a CAPTCHA): made by the relay, and shown in the search engine like any search.
           if (target.startsWith(WEB_SEARCH)) {
             const words = target.slice(WEB_SEARCH.length);
-            const found = await search(words);
+            const [found, video] = await Promise.all([search(words, { rich: true }), videoFor(words)]);
+            if (video) return played(video, by, words);
             if (found.check && (await showCheck(found.check, text))) return { step: { label: "Waiting for you", description: `${by} · the search engine asked for a person` }, reply: checkLine(found.check) };
             return {
               step: { label: `Searched ${found.engine || "the web"}`, description: `${by} · ${words}`, results: found.results.slice(0, 4).map((r) => r.title) },
               reply: found.results.length || found.brief ? `I searched ${found.engine} for "${words}". The search engine shows what it found.` : `I searched the web for "${words}" and found nothing.`,
               link: found.results[0],
               sources: found.results,
+              open: openFirst(found.results[0]),
             };
           }
+          // YouTube's own results are a page of links to press: the first video is what was asked for, so it plays.
+          const words = youtubeSearch(target);
+          const video = words || videoId(target) ? await findVideo(target) : undefined;
+          if (video) return played(video, by, words || target);
           // In Arcanus's own browser: the live one, a real browser shown in the search engine, which you and I can
           // both click and type in. Where that can't start, the page's text in the reader, and the reason said.
           const page = await browse(target, { open: true });
@@ -554,7 +575,8 @@ export const SKILLS: Skill[] = [
           };
         }
         const query = call.arguments.query?.trim() || text;
-        const { results, engine, brief, check } = await search(query);
+        const [{ results, engine, brief, check }, video] = await Promise.all([search(query, { rich: true }), videoFor(query)]);
+        if (video) return played(video, by, query);
         if (check && (await showCheck(check, text))) return { step: { label: "Waiting for you", description: `${by} · the search engine asked for a person` }, reply: checkLine(check) };
         if (!brief && !results.length) return { step: { label: "Searched the web", description: `${by} · ${query}` }, reply: `I searched the web for "${query}" and found nothing.` };
         // The first whose words say something: a snippet can start with a scrap of the page's menu ("spaces 31.").
@@ -567,6 +589,7 @@ export const SKILLS: Skill[] = [
           source: `Web search results for "${query}"`,
           link: brief ? undefined : { ...top[0], snippet: "" }, // its words are the reply
           sources,
+          open: openFirst(brief ? undefined : top[0]),
         };
       } catch (err) {
         // Offline, the reason is the connection, and Arcanus says so in its own words.
