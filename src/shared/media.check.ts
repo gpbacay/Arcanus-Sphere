@@ -49,6 +49,7 @@ assert.equal(aboutIn("who is jose rizal", wiki("José Rizal"))?.title, "José Ri
 assert.equal(aboutIn("what is mercury (planet)", wiki("Mercury (planet)"))?.title, "Mercury (planet)");
 assert.equal(aboutIn("best ramen in manila", wiki("Ajisen Ramen")), undefined);
 assert.equal(aboutIn("best ramen in manila", wiki("Manila")), undefined);
+assert.equal(aboutIn("adobo recipe", wiki("Adobo")), undefined);
 assert.equal(aboutIn("mercury", wiki("Mercury", "Topics referred to by the same term")), undefined);
 assert.equal(aboutIn("x", { batchcomplete: "" }), undefined);
 

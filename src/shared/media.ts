@@ -125,8 +125,10 @@ export function firstLines(lrclib: unknown, artist: string, lines = 4): string[]
 const ASKING = /^(?:who|what|whats|whos|when|where|which|how|why|is|are|was|were|the|a|an|of|in|on|for|to|and|about|tell|me)$/;
 
 /** The encyclopedia's page `query` is about, out of the first Wikipedia found (action=query, generator=search): one whose
- *  title is in the query and is at least half of it. "Best ramen in Manila" is not about a ramen chain. */
+ *  title is in the query and is at least half of it. "Best ramen in Manila" is not about a ramen chain, and a search
+ *  to make, get or judge a thing ("adobo recipe") wants those links first, not what the thing is. */
 export function aboutIn(query: string, wikipedia: unknown): About | undefined {
+  if (/\b(?:recipes?|how to|near me|prices?|buy|download|tutorial|reviews?)\b/i.test(query)) return;
   const pages = (wikipedia as { query?: { pages?: Record<string, { title?: string; extract?: string; description?: string; fullurl?: string; thumbnail?: { source?: string } }> } } | null)?.query?.pages ?? {};
   const page = Object.values(pages)[0];
   if (!page?.title || !page.extract || !page.fullurl || /refer(?:red)? to by the same term/i.test(page.description ?? "")) return;

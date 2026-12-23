@@ -476,6 +476,10 @@ async function go(t: Tab, target: string, local: boolean) {
   })) as { errorText?: string; loaderId?: string };
   if (errorText) throw new Error(/BLOCKED_BY_CLIENT/.test(errorText) && !local ? `${url} is on this computer: it opens in my browser only in Arcanus opened at localhost on it.` : `${url} didn't open (${errorText}).`);
   if (loaderId) await loaded; // no loader: the same page, moved to an anchor
+  // The search engine keeps each tab's history. What was open here before (another result, the blank start page) is
+  // not behind this page: its Back goes to where it was opened from. Links followed on the page add to this again.
+  await t.page.send("Page.resetNavigationHistory").catch(() => undefined);
+  tell(t);
   return read(t);
 }
 
