@@ -30,6 +30,8 @@ const ITS = new RegExp(`^(?:(?:my|this|the)\\s+)?${MACHINE}(?:['’]s|s)\\s+`, "
 const ON_IT = new RegExp(`\\s+(?:on|in|from|of)\\s+(?:my|this|the)\\s+${MACHINE}$`, "i");
 const TAIL = /\s+(?:for me|please|right now|now)$/i;
 const APP_WORD = /\s+(?:app|application|program|window)$/i;
+/** "Brave browser" is an app. "Youtube in my browser", "the web browser" and "a new browser" are not one's name. */
+const A_BROWSER = /^(?:the\s+|my\s+)?(?!(?:a|the|my|your|own|new|web|internet|default|other)\b)[\w.+-]+(?:\s+(?!(?:in|on|to|with|using|via|by|a|the|my|your|own|new|web|and)\b)[\w.+-]+)?\s+browser$/i;
 const SPEC = /\b(?:specs?|specifications|hardware|ram|cpu|processor|cores|gpu|graphics card|graphics|battery|storage|disk space|disks?|free space|operating system|os version|uptime|hostname|screen resolution)\b/i;
 const MINE = /\b(?:my|this|i|i'm|am i)\b|\bthe (?:device|computer|pc|laptop|machine|system)\b/i;
 const MODIFIER = "ctrl|control|alt|shift|win|windows|super|cmd|command|meta";
@@ -95,7 +97,7 @@ function openCommand(rest: string, explicit: boolean, here: boolean): Command {
   const said = rest.trim().replace(TAIL, "");
   const name = said.replace(ON_IT, "").replace(TAIL, "").replace(ITS, "");
   here ||= name !== said;
-  return { kind: "open", app: clean(name), explicit: explicit || here || APP_WORD.test(name), ...(here ? { here } : {}) };
+  return { kind: "open", app: clean(name), explicit: explicit || here || APP_WORD.test(name) || A_BROWSER.test(name), ...(here ? { here } : {}) };
 }
 
 // The apps you said yes to, until Arcanus is reloaded.
@@ -235,13 +237,22 @@ export function deviceSteps(input: string): Command[] | null {
 export type App = { name: string; id: string };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const ALIASES: Record<string, string> = { explorer: "file explorer", files: "file explorer", "file manager": "file explorer", calc: "calculator", cmd: "command prompt", terminal: "terminal", "control panel": "control panel", "task manager": "task manager" };
+const ALIASES: Record<string, string> = { "vs code": "visual studio code", vscode: "visual studio code", explorer: "file explorer", files: "file explorer", "file manager": "file explorer", calc: "calculator", cmd: "command prompt", terminal: "terminal", "control panel": "control panel", "task manager": "task manager" };
 
 /**
  * The installed app `query` names. `exact` (an "open X" that may be a website) takes only the app's own name;
- * otherwise a name that starts with the words, then one holding them all, the shortest first.
+ * otherwise a name that starts with the words, then one holding them all, the shortest first. When none does, what
+ * kind of app it was called is left out: "brave browser" is Brave, which no name search for "browser" would find.
  */
 export function matchApp(apps: App[], query: string, exact = false): App | null {
+  const named = appNamed(apps, query, exact);
+  if (named) return named;
+  const said = norm(query);
+  const bare = said.split(" ").filter((w) => !KIND_OF_APP.test(w)).join(" ");
+  return bare && bare !== said ? appNamed(apps, bare, exact) : null;
+}
+const KIND_OF_APP = /^(?:web|internet|browser|app|application|program|software|client|desktop|player|editor|launcher|ide)$/;
+function appNamed(apps: App[], query: string, exact: boolean): App | null {
   const q = norm(ALIASES[norm(query)] ?? query);
   if (!q) return null;
   const named = apps.filter((a) => norm(a.name) === q);

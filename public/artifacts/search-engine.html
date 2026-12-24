@@ -1,8 +1,8 @@
 <!--
   Search engine: an Arcanus artifact.
 
-  Arcanus's files by name and by line, like a code editor's search, and the web when it is needed, in tabs like a
-  browser's. Web pages arrive live: a real browser on this computer, shown frame by frame here and driven by your mouse
+  Arcanus's files and this computer's, by name (glob) and by line (grep), like a code editor's search, and the web when
+  it is needed, in tabs like a browser's. Web pages arrive live: a real browser on this computer, shown frame by frame here and driven by your mouse
   and keys. Where that can't run, a page's text comes through Arcanus's relay and shows in reader view. The chat's web
   skill drives the same browser, in a tab of its own, so what Arcanus reads shows here and never replaces your tabs.
 
@@ -18,6 +18,10 @@
                                       view: { kind: "results", query, results, engine, media?, lead?, images? } or a page
                                       media: { videos, song?, about? } (src/shared/media.ts), playing: a video's id
     arcanus.call("search.set", { query?, options? }), arcanus.call("search.files"), arcanus.call("search.run")
+    arcanus.on("pc", (p) => …)        what was found on this computer, told to this page alone. p.view: null, or
+                                      { ask: { query, by, place }, apps: [name], hits, total, end, error? }; end is null while it looks
+                                      hits: [{ path, shown, kind: "file" | "folder", named, lines, size, at }]
+    arcanus.call("pc.open", path), arcanus.call("pc.folder", path), arcanus.call("pc.app", name)   only what was found
     arcanus.call("web.go", address), arcanus.call("web.step", -1 | 1), arcanus.call("web.reload")   (the tab shown)
     arcanus.call("tab.new", address?, afterId?), arcanus.call("tab.close", id), arcanus.call("tab.pick", id)
     arcanus.call("file.open", path), arcanus.call("file.save", title, text), arcanus.call("chat.pin", page | null)
@@ -32,7 +36,7 @@
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
 <title>Search engine</title>
-<meta name="description" content="My files first, by name and by line, and the web when it is needed." />
+<meta name="description" content="My files and this computer's, by name and by line, and the web when it is needed." />
 <style>
   /* Material 3 tokens, handed in by Arcanus (src/modules/artifacts/seal.ts). Flat: tone and a 1px line, no glow. */
   * {
@@ -465,6 +469,34 @@
   .file:hover,
   .line:hover {
     background: var(--fill-1);
+  }
+  /* This computer: a row opens the file, the button at its end shows the folder it is in. */
+  .pc-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .pc-row .file {
+    flex: 1;
+    min-width: 0;
+  }
+  .pc-row .file > svg {
+    color: var(--on-surface-variant);
+  }
+  .pc-row .name {
+    flex: 0 1 auto;
+    max-width: 60%;
+  }
+  .when {
+    flex: none;
+    font: var(--body-small);
+    font-variant-numeric: tabular-nums;
+    color: var(--on-surface-variant);
+  }
+  @media (max-width: 560px) {
+    .when {
+      display: none;
+    }
   }
   .chevron {
     color: var(--on-surface-variant);
@@ -1127,6 +1159,10 @@
     if it needs the internet, and the device is online, I search the web too. An address (example.com, localhost:3001) opens in my browser, here. Your chats never go there.
   </p>
   <p style="margin-top: 8px">
+    Opened at localhost, I search this computer as well: its apps, files and folders by name when you pause, and the words in its text files when you press Enter. <b>*.pdf</b> finds a kind of
+    file. Nothing found there leaves this computer. I skip system folders, packages and hidden folders, never show lines from keys and passwords, and can't read inside PDFs or Word documents.
+  </p>
+  <p style="margin-top: 8px">
     Each tab has its own Back and Forward. Ctrl+click a link, or middle-click it, to open it in a new tab. I open my own pages in a tab of mine, so they never replace yours.
   </p>
 </div>
@@ -1139,7 +1175,7 @@
       <button type="button" class="icon-btn" id="reload" aria-label="Reload" title="Reload" data-icon="rotate-cw" disabled></button>
     </div>
     <div class="box">
-      <input class="field" id="query" placeholder="Search my files and the web, or type an address" aria-label="Search" spellcheck="false" autocomplete="off" autofocus />
+      <input class="field" id="query" placeholder="Search my files, this computer and the web, or type an address" aria-label="Search" spellcheck="false" autocomplete="off" autofocus />
       <button type="button" class="icon-btn" id="clear" aria-label="Clear" title="Clear" data-icon="x" hidden></button>
       <span class="bar" aria-hidden="true"></span>
       <button type="button" class="icon-btn go" id="go" disabled aria-label="Search" title="Search" data-icon="search"></button>
@@ -1182,6 +1218,9 @@
     regex: '<path d="M17 3v10"/><path d="m12.67 5.5 8.66 5"/><path d="m12.67 10.5 8.66-5"/><path d="M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2z"/>',
     "list-filter": '<path d="M2 5h20"/><path d="M6 12h12"/><path d="M9 19h6"/>',
     "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    "app-window": '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/>',
     globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
     "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
     "arrow-right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
@@ -1207,7 +1246,7 @@
 
   const WHY = {
     arc1: "ARC 1 read this as a web search",
-    "no files": "Nothing in my files, so I searched the web",
+    "no files": "Nothing in my files or on this computer, so I searched the web",
     offline: "Offline · the web needs a connection, so only my files were searched",
     "not needed": 'ARC 1 read this as a search of my files · <button type="button" class="link" data-web>Search the web too</button>',
   };
@@ -1256,8 +1295,45 @@
     $("filter").setAttribute("aria-pressed", String(open));
   });
 
+  // —— This computer: its apps, and its files by name and by line ——
+  let P = null; // the last search of it Arcanus sent
+  let pcSaid = ""; // what came of the last thing opened there
+  const SHOWN = 100;
+  const LINES = 5;
+  const onPc = () => (P && P.ask.query.trim() === s.query.trim() ? P : null); // not one for words since typed over
+  const pcCount = () => (onPc() ? P.apps.length + P.total : 0);
+  const size = (n) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
+  const dated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  function pcView() {
+    const p = onPc();
+    if (!p) return "";
+    const n = pcCount();
+    const count = !p.end ? `${n ? `${n} so far` : "looking"}…` : p.error ? "" : `${n || "no"} ${n === 1 ? "result" : "results"}${p.end.cut ? ", and there may be more" : ""}`;
+    const apps = p.apps.map(
+      (name) => `<li class="pc-row"><button type="button" class="file" data-pc-app="${esc(name)}" title="Open ${esc(name)}">${icon("app-window", 14)}<span class="name truncate" data-named>${esc(name)}</span><span class="dir truncate">an installed app</span></button></li>`,
+    );
+    const rows = p.hits.slice(0, SHOWN).map((h) => {
+      const name = h.path.split("/").pop();
+      const dir = h.shown.slice(0, -name.length - 1);
+      const lines = h.lines
+        .slice(0, LINES)
+        .map((l) => `<li><button type="button" class="line" data-pc="${esc(h.path)}" title="Open ${esc(h.shown)}"><span class="ln">${l.line}</span><span class="text truncate">${esc(l.text.slice(0, l.from))}<mark>${esc(l.text.slice(l.from, l.to))}</mark>${esc(l.text.slice(l.to))}</span></button></li>`);
+      const when = [h.kind === "file" && size(h.size), h.at && dated.format(h.at)].filter(Boolean).join(" · ");
+      return `<li><div class="pc-row"><button type="button" class="file" data-pc="${esc(h.path)}" title="Open ${esc(h.shown)}">${icon(h.kind === "folder" ? "folder" : "file-text", 14)}<span class="name truncate"${h.named ? " data-named" : ""}>${esc(name)}</span><span class="dir truncate">${esc(dir)}</span><span class="when">${esc(when)}</span></button><button type="button" class="icon-btn" data-pc-folder="${esc(h.path)}" aria-label="Show ${esc(name)} in its folder" title="Show in its folder">${icon("folder", 14)}</button></div>${lines.length ? `<ul class="lines">${lines.join("")}</ul>` : ""}</li>`;
+    });
+    const more = p.total > SHOWN ? `<p class="note">The closest ${SHOWN} of ${p.total}. More words, or a folder in the file filters, narrow it.</p>` : "";
+    // Typing looks at names only: the words inside files are read on Enter.
+    const said = p.error || pcSaid || (p.end && !n && p.ask.by === "name" && !/^\S+\.\S+$/.test(p.ask.query) ? "No name here fits. Press Enter to look for the words inside text files." : "");
+    return `<section aria-label="This computer"><h3 class="heading">${icon("monitor", 13)} This computer <span class="count">${count}</span></h3>${said ? `<p class="note" role="status">${esc(said)}</p>` : ""}<ul class="files">${apps.join("")}${rows.join("")}</ul>${more}</section>`;
+  }
+
   // —— The results, drawn again whenever Arcanus sends the state ——
+  /** My files and this computer's: mine first, unless only this computer has something. */
   function filesView() {
+    const parts = [mineView(), pcView()];
+    return (s.files?.files.length || !pcCount() ? parts : parts.reverse()).join("");
+  }
+  function mineView() {
     const files = s.files;
     if (!files) return s.searching ? `<p class="why">Searching my files…</p>` : "";
     if (files.error) return `<p class="note" role="alert">${esc(files.error)}</p>`;
@@ -1278,7 +1354,7 @@
       const act = f.lines.length ? `data-fold="${esc(f.path)}" aria-expanded="${!!open}"` : `data-open="${esc(f.path)}"`;
       return `<li><button type="button" class="file" ${act} title="${esc(f.path)}">${icon("chevron-right", 13, "chevron")}<span class="name"${f.named ? " data-named" : ""}>${esc(name)}</span><span class="dir truncate">${esc(dir)}</span><span class="badge">${f.lines.length || "name"}</span></button>${lines}</li>`;
     });
-    return `<section aria-label="Files"><h3 class="heading">${icon("file-text", 13)} Files <span class="count">${count}</span></h3><ul class="files">${groups.join("")}</ul></section>`;
+    return `<section aria-label="Files"><h3 class="heading">${icon("file-text", 13)} My files <span class="count">${count}</span></h3><ul class="files">${groups.join("")}</ul></section>`;
   }
 
   // A page's text is markdown (the relay's reader, or a page fetched as markdown): shown as a page, not as its marks.
@@ -1448,7 +1524,7 @@
     `<article>${/^https?:/i.test(page.url) ? who(page.url, outLink(page.url, "Open in your browser")) : ""}<h1>${esc(page.title)}</h1>${blocks(page.text)}${page.text ? "" : `<p class="note">This page has no readable text. It may build itself with scripts: open it in a tab.</p>`}</article>`;
 
   function drawModes(found) {
-    const n = s.files?.matches || s.files?.files.length || 0;
+    const n = (s.files?.matches || s.files?.files.length || 0) + pcCount();
     const outside = found && `https://www.google.com/search?q=${encodeURIComponent(found.query)}`;
     $("modes").hidden = !found;
     if (!found) return;
@@ -1614,17 +1690,17 @@
     if (loading) html = `<p class="why" role="status">Loading ${esc(shown(loading))}…</p>${bones(12)}`;
     else {
       // Files first, as you type; once the search is this page's, they are a line that opens them.
-      const n = s.files?.files.length ?? 0;
+      const n = (s.files?.matches || s.files?.files.length || 0) + pcCount();
       if (found && mode === "files") html = filesView();
       else if (q && !same) html = filesView();
-      else if (same && n && mode === "all") html = `<button type="button" class="mine" data-files>${icon("file-text", 15)} ${s.files.matches || n} ${(s.files.matches || n) === 1 ? "result" : "results"} in my files${icon("chevron-right", 15)}</button>`;
+      else if (same && n && mode === "all") html = `<button type="button" class="mine" data-files>${icon("file-text", 15)} ${n} ${n === 1 ? "result" : "results"} in my files${pcCount() ? " and on this computer" : ""}${icon("chevron-right", 15)}</button>`;
       if (WHY[s.web] && !found) html += `<p class="why">${WHY[s.web]}</p>`;
       if (error) html += `<p class="note" role="alert">${esc(error)}</p>`;
       if (page) html += readerView(page);
       else if (found && mode !== "files") html += { videos: videosView, images: imagesView }[mode]?.(found) ?? allView(found);
     }
     // A tab with nothing in it, and nothing typed: say what the box is for.
-    if (!html) html = `<div class="empty"><p>Type to search my files and the web, or an address to open it.</p><p class="tip">Ctrl+click a link to open it in a new tab.</p></div>`;
+    if (!html) html = `<div class="empty"><p>Type to search my files, this computer and the web, or an address to open it.</p><p class="tip">Ctrl+click a link to open it in a new tab.</p></div>`;
     // Only what changed is drawn: a state comes with every tick of a loading tab, and drawing again would lose the place.
     if (html !== drawn) {
       $("body").innerHTML = drawn = html;
@@ -1648,7 +1724,7 @@
   }
 
   $("body").addEventListener("click", (e) => {
-    const at = e.target.closest("[data-go], [data-web], [data-open], [data-fold], [data-play], [data-search], [data-files]");
+    const at = e.target.closest("[data-go], [data-web], [data-open], [data-fold], [data-play], [data-search], [data-files], [data-pc], [data-pc-folder], [data-pc-app]");
     // ↗ falls through to the seal, which opens it in a tab of your browser.
     if (!at) return;
     e.preventDefault(); // a link here opens in the reader, not a tab of your own browser
@@ -1661,6 +1737,9 @@
     else if (at.dataset.files !== undefined) pickMode("files");
     else if (at.dataset.web !== undefined) arcanus.call("web.go", `search:${s.query.trim()}`).catch(() => {});
     else if (at.dataset.open) arcanus.call("file.open", at.dataset.open).catch(() => {});
+    else if (at.dataset.pc) sayPc(arcanus.call("pc.open", at.dataset.pc));
+    else if (at.dataset.pcFolder) sayPc(arcanus.call("pc.folder", at.dataset.pcFolder));
+    else if (at.dataset.pcApp) sayPc(arcanus.call("pc.app", at.dataset.pcApp));
     else if (at.dataset.fold) {
       closed[at.dataset.fold] = !closed[at.dataset.fold];
       draw();
@@ -1671,6 +1750,17 @@
   $("body").addEventListener("auxclick", (e) => {
     const link = e.button === 1 && e.target.closest("[data-go]");
     if (link) arcanus.call("tab.new", link.href, s.browser.active || undefined).catch(() => {});
+  });
+
+  const sayPc = (done) =>
+    done.then(String, (err) => err.message).then((said) => {
+      pcSaid = said;
+      draw();
+    });
+  arcanus.on("pc", ({ view }) => {
+    if (view?.ask.query !== P?.ask.query) pcSaid = "";
+    P = view;
+    draw();
   });
 
   let shownPage = null;

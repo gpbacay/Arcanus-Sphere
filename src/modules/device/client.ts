@@ -62,6 +62,12 @@ export async function findApp(name: string, exact = false): Promise<string | nul
   }
 }
 
+/** Open a document on This PC ("C:/Users/me/plan.docx") in the app this computer has for its kind. */
+export async function openDocument(at: string): Promise<void> {
+  await device({ file: at });
+  deviceUsed();
+}
+
 /** One open computer use tool call. */
 async function act(tool: string, args: Record<string, unknown>) {
   const { text, error } = await device<{ text: string; error?: string }>({ tool, args });
@@ -179,13 +185,14 @@ async function appeared(app: string, guard: () => void) {
 
 /**
  * Open an installed app: your permission first, then computer use looks for its window, so "Opened" is only said of one
- * that is there. `exact`: for an "open X" that may be a website. Null when no app has that name.
+ * that is there. `exact`: for an "open X" that may be a website. `pressed`: you pressed the app itself, which is the
+ * yes. Null when no app has that name.
  */
-export async function openInstalled(name: string, exact: boolean, message: string, guard: () => void = () => undefined): Promise<Step | null> {
+export async function openInstalled(name: string, exact: boolean, message: string, guard: () => void = () => undefined, pressed = false): Promise<Step | null> {
   // Away from localhost there is no device service, and an "open X" that may be a website is then one.
   const found = exact ? await findApp(name, true).catch(() => null) : await findApp(name);
   if (!found) return null;
-  const asked = askToUse([found], message, "open");
+  const asked = pressed ? null : askToUse([found], message, "open");
   if (asked) return asked;
   guard();
   if (!(await openApp(found, true))) return null;
@@ -302,9 +309,7 @@ export async function operate(command: Command, question: string, guard: () => v
     return { step: { label: "Read this device", description: "From the operating system and the browser", results: lines.map((l) => l.replace(/\*\*/g, "")) }, reply: lines.map((l) => `- ${l}`).join("\n") };
   }
   if (command.kind === "open") {
-    const opened = await openInstalled(command.app, false, question, guard);
-    if (opened || !command.here) return opened;
-    return { step: { label: "No such app", description: `Looked for "${command.app}" in the installed apps` }, reply: `I don't find an app called ${command.app} on this computer.`, halted: true };
+    return openInstalled(command.app, false, question, guard); // null when there is none: brain/skills.ts then looks for it
   }
   if (command.kind === "apps") {
     const lines = appLines(await act("list_apps", {}));

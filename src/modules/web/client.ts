@@ -311,6 +311,13 @@ export const reload = () => {
 /** Show what the shown tab holds no longer: its results or page (a search with nothing to open on the web). */
 export const clearView = () => patch(here(), { view: null, error: "", loading: "" });
 
+/** Arcanus's own tab, shown with nothing in it: what it finds on this computer is drawn there, over no page of yours. */
+export function emptyTab() {
+  const t = agentTab();
+  t.seq++; // what was still loading there isn't wanted any more
+  patch(t, { view: null, error: "", loading: "", live: false });
+}
+
 // —— Tabs ——
 
 /** A new tab, shown, with `address` open in it when there is one. `after`: the tab it came from, which it goes next to

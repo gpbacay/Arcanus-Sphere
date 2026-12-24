@@ -5,6 +5,8 @@
 //   POST /api/device { open, exact? }     -> { opened }       (an installed app, by name)
 //   POST /api/device { find, exact? }     -> { found }        (its full name, without opening it: to ask you first)
 //   POST /api/device { url }              -> { opened }       (an http(s) address, in this machine's browser)
+//   POST /api/device { file }             -> { opened }       (a document on This PC, in the app that opens its kind;
+//                                                              never a program or a script)
 //   POST /api/device { tool, args }       -> { text, error? } (one open computer use tool call)
 //
 // A pages/ API route, not app/: it is the router that hands over the real socket, and only a request from this
@@ -18,6 +20,8 @@ import { createInterface } from "node:readline";
 import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { matchApp, pickWindow, type App, type Specs } from "@/modules/device/command";
+// eslint-disable-next-line no-restricted-imports -- as above
+import { diskParts, OWN_APP } from "@/modules/workspace/command";
 import { fromThisMachine } from "@/shared/loopback";
 
 const TOOLS = new Set(["list_apps", "get_app_state", "click", "perform_secondary_action", "scroll", "drag", "type_text", "press_key", "set_value"]);
@@ -206,7 +210,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === "GET") return res.json(specs());
     if (req.method !== "POST") return res.status(405).json({ error: "GET or POST." });
-    const body = (req.body ?? {}) as { open?: unknown; find?: unknown; exact?: unknown; url?: unknown; tool?: unknown; args?: unknown };
+    const body = (req.body ?? {}) as { open?: unknown; find?: unknown; exact?: unknown; url?: unknown; file?: unknown; tool?: unknown; args?: unknown };
+    if (typeof body.file === "string") {
+      const file = path.join(...diskParts(body.file));
+      if (!OWN_APP.test(file)) return res.status(400).json({ error: `${path.basename(file)} isn't a document I open in another app.` });
+      if (!existsSync(file)) return res.status(404).json({ error: "That isn't there." });
+      // The path is one argument, never a shell string.
+      spawn(process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open", [file], { detached: true, stdio: "ignore" }).on("error", () => undefined).unref();
+      return res.json({ opened: path.basename(file) });
+    }
     if (typeof body.url === "string") {
       const url = new URL(body.url);
       if (url.protocol !== "http:" && url.protocol !== "https:") return res.status(400).json({ error: "Only http and https addresses open." });

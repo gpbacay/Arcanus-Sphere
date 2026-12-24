@@ -265,6 +265,9 @@ const KNOWN_FOLDER = /^(?:(my|your|this|the)\s+)?(desktop|documents?|downloads?|
 const PATH = /^(?:(?:drive\s+)?[a-z]:(?:[\\/].*)?|\/[\w .\\/()-]+|\.arcanus(?:[\\/].*)?|source[\\/].+)$/i;
 /** File names by their extension. Not .sh, .rs or .zip, which are websites' too: those need the word "file". */
 const A_FILE = /^[\w()[\] .-]*[\w)\]]\.(?:pdf|docx?|xlsx?|pptx?|csv|tsv|txt|md|json|ya?ml|toml|ini|log|xml|py|ps1|bat|java|cs?|cpp|h|rb|php|sql|png|jpe?g|gif|webp|svg|mp[34]|wav|webm|[jt]sx?|mjs|css|html?)$/i;
+/** Documents neither my editor nor my browser can show: they open in the app this computer has for them. Never a
+ *  program, a script or a file that may hold macros by its kind (.docm, .xlsm). */
+export const OWN_APP = /\.(?:docx?|xlsx?|pptx?|od[tsp]|rtf|epub)$/i;
 /** A folder whose name was said, so what is asked for in it needs no "file". Not the desktop: "open Photoshop on my desktop". */
 const SURE_PLACE = /\s(?:folder|directory)$|^(?:my|the)\s+(?:documents?|downloads?|pictures|music|videos)$/i;
 /** "show me how to open a file", "open file explorer", "open the file and type hello", "open the photos app". */

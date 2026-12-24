@@ -7,6 +7,9 @@
 //   POST /api/source { op: "files" }          -> { files }         (every file git tracks or would track)
 //   POST /api/source { op: "places" }         -> { folders }       (your home, Desktop, Documents, Downloads …)
 //   POST /api/source { op: "search", query, matchCase?, wholeWord?, regex?, limit? } -> { hits, more } (git grep)
+//   POST /api/source { op: "find", query, path?, options?, kind?, by?, programs? } -> this computer's files by name and by
+//                                                line (workspace/disk.ts), one JSON line for each as it is found: { hit },
+//                                                then { end }. Closing the request stops it. path "" is the whole computer
 //   POST /api/source { op: "git", args }      -> { out, code }     (one git command, see gitArgs)
 //   POST /api/source { op: "run", path, line } -> the output, streamed as it comes (one shell line in that folder:
 //                                                npm i, npm run dev, python x.py …); closing the request kills it
@@ -28,6 +31,8 @@ import path from "node:path";
 import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { diskParts, gitArgs, hidden, sourceParts } from "@/modules/workspace/command";
+// eslint-disable-next-line no-restricted-imports -- as above, and Node's own: the browser never loads it
+import { findOnDisk, type DiskAsk, type Root } from "@/modules/workspace/disk";
 import { fromThisMachine } from "@/shared/loopback";
 import { disks } from "./device";
 
@@ -65,6 +70,43 @@ async function places() {
     ["desktop", "documents", "pictures", "music", "videos"].forEach((key, i) => found[i] && (folders[key] = found[i]));
   }
   return Object.fromEntries(Object.entries(folders).map(([key, at]) => [key, at.startsWith("/") ? `root${at}` : at.replace(/\\/g, "/")]));
+}
+
+/**
+ * Where a search of the whole computer looks, in order: your own folders, the rest of your home, each drive, then where
+ * programs are, by name only. For a program (`programs`) those come first. Windows is asked where your folders are once:
+ * it takes half a second, and they don't move while Arcanus runs.
+ */
+let yours: ReturnType<typeof places> | null = null;
+async function everywhere(programs: boolean): Promise<Root[]> {
+  const home = os.homedir();
+  yours ??= places();
+  const known = Object.values(await yours).map((at) => path.join(...diskParts(at))).filter((dir) => dir !== home);
+  const own: Root[] = [...known, home, ...disks().map((d) => (d.path === "/" ? "/" : `${d.path}\\`))].map((dir) => ({ dir, contents: true }));
+  const installed: (string | undefined)[] =
+    process.platform === "win32" ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], path.join(home, "AppData", "Local", "Programs")] : process.platform === "darwin" ? ["/Applications", path.join(home, "Applications")] : ["/opt"];
+  const apps: Root[] = installed.flatMap((dir) => (dir ? [{ dir }] : []));
+  return programs ? [...apps, ...own] : [...own, ...apps];
+}
+
+/** A search of this computer, or of the folder `body.path`, its finds streamed as they come. */
+async function find(body: Record<string, unknown>, res: NextApiResponse) {
+  if (typeof body.query !== "string" || !body.query.trim()) throw new Error("Words or a pattern to find are needed.");
+  const given = (body.options ?? {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 1000) : undefined);
+  const ask: DiskAsk = {
+    query: body.query.trim().slice(0, 300),
+    options: { matchCase: given.matchCase === true, wholeWord: given.wholeWord === true, regex: given.regex === true, include: text(given.include), exclude: text(given.exclude) },
+    roots: body.path ? [{ dir: at(body.path, false, true), contents: true }] : await everywhere(body.programs === true),
+    kind: body.kind === "file" || body.kind === "folder" ? body.kind : undefined,
+    by: body.by === "name" || body.by === "lines" ? body.by : "both",
+  };
+  if (body.path && !(await fs.stat(ask.roots[0].dir)).isDirectory()) throw new Error(`${body.path} is a file, not a folder.`);
+  const stop = new AbortController();
+  res.on("close", () => stop.abort());
+  res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-cache, no-transform", "content-encoding": "none" });
+  const end = await findOnDisk(ask, (hit) => void res.write(`${JSON.stringify({ hit })}\n`), stop.signal);
+  res.end(`${JSON.stringify({ end })}\n`);
 }
 
 /** One git command in the project. It never waits for a password or an editor: there is no one at this terminal. */
@@ -269,6 +311,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         });
         return res.json({ hits: hits.slice(0, limit), more: hits.length > limit });
       }
+      case "find":
+        return await find(body, res);
       case "git":
         return res.json(await git(gitArgs(body.args)));
       case "run": {
@@ -280,7 +324,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       default: {
         const answer = await githubOp(body);
         if (answer) return res.json(answer);
-        return res.status(400).json({ error: "Send { op } as list, read, write, mkdir, remove, rename, files, search, git, run, or github, github-connect, github-disconnect, github-repos, github-create." });
+        return res.status(400).json({ error: "Send { op } as list, read, write, mkdir, remove, rename, files, search, find, git, run, or github, github-connect, github-disconnect, github-repos, github-create." });
       }
     }
   } catch (err) {

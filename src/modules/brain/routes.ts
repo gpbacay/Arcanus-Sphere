@@ -28,6 +28,8 @@ import { isSite, playAsk } from "../web/navigate.ts";
 import { makeCommand, sourceCommand } from "../workspace/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: artifacts/command.ts is pure
 import { artifactCommand, matchArtifact, type ArtifactCommand } from "../artifacts/command.ts";
+// eslint-disable-next-line no-restricted-imports -- as above: search/command.ts is pure
+import { foundCommand, pcSearch } from "../search/command.ts";
 
 // eslint-disable-next-line no-restricted-imports -- as above: planner/command.ts is pure
 import { plannerCommand, type PlannerCommand } from "../planner/command.ts";
@@ -236,6 +238,7 @@ export const ROUTES: Route[] = [
     // questions about other things ("where are my notes kept") off their routes.
     seeds: [],
     claim(text) {
+      if (pcSearch(text) || foundCommand(text)) return undefined; // "where is the Projects folder", "where is the first one": the files route's
       return tripIn(text) ? "asked the way" : WHERE.test(text) ? "asked where we are" : placeAsk(text) ? "asked where a place is" : undefined;
     },
   },
@@ -297,13 +300,15 @@ export const ROUTES: Route[] = [
     },
   },
   {
-    // The search engine, on Arcanus's own file system: "search your files for lore", "find the file named self.md".
+    // The search engine, on Arcanus's own file system ("search your files for lore", "find the file named self.md") and
+    // on this computer ("find my resume", "find it" after an app that wasn't there, then "open the second one").
     // Before device and web, so "find X in my files" is never an app or a web search.
     route: "files",
-    description: "Asks Arcanus to find words or a file in its own files, notes and source",
+    description: "Asks Arcanus to find words, a file or an app in its own files or on this computer, or to open one it found",
+    // No seeds, and no vote, like device: fileSearch(), pcSearch() and foundCommand() read every request it can carry out.
     seeds: [],
     claim(text) {
-      return fileSearch(text) ? "asked to search my files" : undefined;
+      return fileSearch(text) ? "asked to search my files" : pcSearch(text) ? "asked to search this computer" : foundCommand(text) ? "about what I just found" : undefined;
     },
   },
   {

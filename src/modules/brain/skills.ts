@@ -6,12 +6,12 @@ import { Hippocampus } from "gpbacay-arcane/hippocampus";
 import { Occipital } from "gpbacay-arcane/occipital";
 import { connectionNote, KNOWLEDGE, selfNotes } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, natureReply, personalityReply, smallTalk, type Tool } from "@/modules/harness";
-import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS, findVideo, go, openLink, videoFor } from "@/modules/web";
+import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, emptyTab, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS, findVideo, go, openLink, videoFor } from "@/modules/web";
 import { videoId, videoUrl, youtubeSearch, type Video } from "@/shared/media";
-import { askToUse, deviceCommand, deviceUsed, findApp, lastDeviceUse, openInstalled, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
-import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
+import { askToUse, deviceCommand, deviceUsed, findApp, lastDeviceUse, openDocument, openInstalled, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, located, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Made, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
-import { engine, findFiles } from "@/modules/search";
+import { allFound, engine, findFiles, findPc, foundCommand, openFound, noteSought, pcSearch, showQuery, type FoundCommand, type Found, type PcAsk } from "@/modules/search";
 import { plannerAction, plannerCommand } from "@/modules/planner";
 import { openArtifact, openPane, showWork } from "@/shared/pane";
 import { challenge, plainText, type Page, type Result } from "@/shared/html";
@@ -56,6 +56,75 @@ async function findInFiles(query: string, label: string): Promise<Outcome & { fo
   } catch (err) {
     return { found: 0, step: { label, description: errorText(err) }, reply: `I couldn't search my files: ${errorText(err)}` };
   }
+}
+
+/** A document only its own app shows (Word, Excel): opened there, once you say yes. */
+async function openInItsApp(done: Made & { launch: string }, text: string, guard: () => void): Promise<Outcome> {
+  const name = done.launch.split("/").pop()!;
+  const asked = askToUse([name], text, "open");
+  if (asked) return asked;
+  guard();
+  await openDocument(done.launch);
+  return { step: { label: "Opened in its own app", description: "This computer's app for that kind of file", results: done.results }, reply: `Opened ${name} in its own app.` };
+}
+
+const pathOf = (f: Found) => ("app" in f ? "" : located(f.hit.path));
+const nameOf = (f: Found) => ("app" in f ? f.app : f.hit.path.split("/").pop()!);
+const folderOf = (f: Found) => pathOf(f).slice(0, -nameOf(f).length).replace(/(?<=[^:\\/])[\\/]$/, "");
+
+/**
+ * The search engine on this computer: its installed apps, then its files by name (glob) and by line (grep), shown on
+ * its page as they are found and said as a reply. `otherwise`: what to say first when nothing is there. `open`: what
+ * was asked for is to be opened, so the one thing of exactly that name is.
+ */
+async function lookOnPc(ask: PcAsk, text: string, guard: () => void, { otherwise = "", open = false } = {}): Promise<Outcome> {
+  emptyTab();
+  showQuery(ask.query);
+  void findFiles(ask.query);
+  showWork(SEARCH);
+  let view = await findPc(ask);
+  // No name fits: it may be words in a file.
+  if (view && !view.error && !allFound(view).length && ask.by === "name" && !ask.types && (!ask.what || ask.what === "file") && !/\*|\.\w+$/.test(ask.query)) view = await findPc({ ...ask, by: "lines" });
+  guard();
+  if (!view) return { step: { label: "Stopped looking", description: "Another search took its place" }, reply: "I stopped looking: another search started." };
+  if (view.error || !view.end) return { step: { label: "This computer", description: view.error }, reply: [otherwise, `I couldn't search this computer: ${view.error}`].filter(Boolean).join(" ") };
+  const { end } = view;
+  const all = allFound(view);
+  const by = view.ask.by === "lines" ? "grep in files" : view.ask.by === "both" ? "glob on names, grep in files" : "glob on names";
+  const where = ask.place ? `in ${ask.place.replace(/^my /i, "your ")}` : "on this computer";
+  const what = /\*/.test(ask.query) ? ask.query : `"${ask.query}"`;
+  const step = { label: "Searched this computer", description: `the search engine · ${by} · ${what} · ${end.looked.toLocaleString("en-US")} files and folders in ${(end.ms / 1000).toFixed(1)} s`, results: all.slice(0, 6).map((f) => ("app" in f ? `${f.app} · app` : `${pathOf(f)}${f.hit.lines.length ? ` · line ${f.hit.lines[0].line}` : ""}`)) };
+  const early = end.cut === "time" ? ` I stopped after ${Math.round(end.ms / 1000)} seconds, so there may be more: name a folder and I'll look through all of it.` : "";
+  if (!all.length) {
+    const unread = view.ask.by === "name" ? "" : " I read text files, not the words inside PDFs or Word documents.";
+    return { step: { ...step, results: ["nothing found"] }, reply: `${otherwise ? `${otherwise} ` : ""}I looked through ${end.looked.toLocaleString("en-US")} files and folders ${where} and found nothing for ${what}.${early}${unread}` };
+  }
+  const exact = all.filter((f) => "app" in f || f.hit.named === 5);
+  if (open && exact.length === 1 && !end.cut) return openOne(exact[0], text, guard);
+  const first = all[0];
+  if ("app" in first && (ask.what === "app" || all.length === 1)) return { step, reply: `Found it: ${first.app} is installed on this computer. Say open it and I will.` };
+  if (all.length === 1) return { step, reply: `${otherwise ? `${otherwise} ` : ""}Found it ${where}: ${pathOf(first)}. Say open it and I will.${early}` };
+  const listed = all.slice(0, 5).map((f, i) => `${i + 1}. ${nameOf(f)}, ${"app" in f ? "an app" : `in ${folderOf(f)}${f.hit.named || !f.hit.lines.length ? "" : ` (line ${f.hit.lines[0].line})`}`}`);
+  return { step, reply: `${otherwise ? `${otherwise} ` : ""}I found ${all.length}${end.cut === "limit" ? " or more" : ""} for ${what} ${where}${all.length > 5 ? ". The closest" : ""}:\n${listed.join("\n")}\n\nSay open the first one, or pick one in the search engine.${early}` };
+}
+
+/** Open one thing that was found, or show the folder it is in. An app is asked about first, as any app is. */
+async function openOne(one: Found, text: string, guard: () => void, folder = false): Promise<Outcome> {
+  if ("app" in one) {
+    if (folder) return { step: { label: "An installed app", results: [one.app] }, reply: `${one.app} is an installed app: it's in your apps, not in a folder of yours. Say open it and I will.` };
+    return (await openInstalled(one.app, true, text, guard)) ?? { step: { label: "No such app" }, reply: `I don't find ${one.app} any more.` };
+  }
+  guard();
+  const done = await openFound(one.hit.path, folder);
+  if (done.launch) return openInItsApp({ ...done, launch: done.launch }, text, guard);
+  return { step: { label: done.label, description: "On this computer", results: done.results?.map((p) => located(p)) }, reply: done.reply };
+}
+
+function openFoundAt({ kind, nth }: FoundCommand, text: string, guard: () => void): Promise<Outcome> | Outcome {
+  const all = allFound();
+  const one = nth < 0 ? all.at(-1) : all[nth - 1];
+  if (!one) return { step: { label: "Not that many", results: [`${all.length} found`] }, reply: all.length ? `I found only ${all.length}. Say which: open the first one, for example.` : "I have nothing found to open now. Tell me what to find." };
+  return openOne(one, text, guard, kind === "where");
 }
 
 // "What can you do", "what are your features", "what can Arcanus do": answered from the harness's own list.
@@ -326,6 +395,12 @@ export const SKILLS: Skill[] = [
       if (!command) return null;
       try {
         const done = await makeAction(command, guard); // null for code: the language model writes it, then it is saved
+        if (done?.launch) return await openInItsApp({ ...done, launch: done.launch }, text, guard);
+        // Not among my files, nor right in your Desktop or Documents: the search engine looks through the whole computer.
+        if (done?.missing) {
+          const { name, what, place } = done.missing;
+          return await lookOnPc({ query: name, ...(what ? { what } : {}), place, by: "name" }, text, guard, { open: true });
+        }
         return done && { step: { label: done.label, description: "My files, not the language model", results: done.results }, reply: done.reply };
       } catch (err) {
         return { step: { label: "My files", description: errorText(err) }, reply: `I couldn't do that: ${errorText(err)}` };
@@ -475,9 +550,22 @@ export const SKILLS: Skill[] = [
   },
   {
     ...route("files"),
-    async run(text) {
+    async run(text, guard) {
       const query = fileSearch(text);
-      return query ? findInFiles(query, "Searched my files") : null;
+      try {
+        if (query) {
+          const mine = await findInFiles(query, "Searched my files");
+          // "Find the file named plan.md", "search my files for rent": yours may be this computer's. "Your files" are mine.
+          if (mine.found || !/\b(?:my files|files? (?:named|called))\b/i.test(text)) return mine;
+          return await lookOnPc({ query, place: "", by: /\bnamed|called\b/i.test(text) ? "name" : "both" }, text, guard, { otherwise: "It isn't in my own files." });
+        }
+        const one = foundCommand(text); // before pcSearch: "where is it", once found, is its folder, not another search
+        if (one) return await openFoundAt(one, text, guard);
+        const ask = pcSearch(text);
+        return ask && (await lookOnPc(ask, text, guard));
+      } catch (err) {
+        return { step: { label: "This computer", description: errorText(err) }, reply: `I couldn't do that: ${errorText(err)}` };
+      }
     },
   },
   {
@@ -500,7 +588,13 @@ export const SKILLS: Skill[] = [
           const acted = await actOnPage(command, risky, guard);
           if (acted) return (usedBrowser(), acted);
         }
-        return await operate(command, text, guard);
+        const done = await operate(command, text, guard);
+        if (done || command.kind !== "open") return done;
+        // No app of that name. Surely one of this computer's: the search engine looks for its program. Otherwise it may
+        // be talk ("start explaining"), so it is only kept for "find it".
+        if (command.here || / browser$/i.test(command.app)) return await lookOnPc({ query: command.app, what: "app", place: "", by: "name" }, text, guard, { otherwise: `No app called ${command.app} is in your installed apps.` });
+        noteSought({ query: command.app, what: "app" });
+        return null;
       } catch (err) {
         return { step: { label: "This device", description: errorText(err) }, reply: `I couldn't do that on this computer: ${errorText(err)}` };
       }

@@ -1,6 +1,7 @@
 // Searching Arcanus's files, the way a code editor's search does: words or a pattern, matched by case and whole word if
 // asked, in the files a glob lets in. Pure (no browser), so find.check.ts runs it in Node. fs.ts walks the files and
-// feeds them through here; the source is searched by git grep on the server with the same options.
+// feeds them through here; the source is searched by git grep on the server with the same options, and this computer's
+// drives by disk.ts there, which matches with these same functions.
 
 export type FindOptions = {
   /** "Aa": upper and lower case must match. */
@@ -85,3 +86,51 @@ export function fileHit(path: string, text: string | null, re: RegExp): FileHit 
 
 /** Most useful first: files whose name matches, then by how many lines match. */
 export const ranked = (hits: FileHit[]) => [...hits].sort((a, b) => Number(b.named) - Number(a.named) || b.lines.length - a.lines.length || a.path.localeCompare(b.path));
+
+// ------------------------------------------------------------------ this computer's files: glob on names, grep in contents
+
+/** A file or folder found on this computer. `named`: how well its name fits (nameScore; 0 when only its lines do). */
+export type PcHit = { path: string; kind: "file" | "folder"; named: number; lines: LineHit[]; /** bytes */ size: number; /** last changed, ms */ at: number };
+
+/** Whether a query is a glob ("*.pdf", "report-??.docx"), not words with a question mark after them. */
+export const isGlob = (query: string, o: FindOptions = {}) => !o.regex && /\*\S|\S\*|^\*$|\w\?+[\w.]/.test(query.trim());
+
+const plainName = (s: string) => s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * A test of how well a file's name fits the query, 0 for not at all: 5 its whole name (with or without its extension),
+ * 4 how it starts, 3 the words together, 2 the words run together ("bravebrowser"), 1 every word somewhere in it. So
+ * "tax return 2025" finds "2025_Tax-Return.pdf". A glob, a pattern, "match case" and "whole word" are taken as written.
+ */
+export function nameScore(query: string, o: FindOptions = {}): (name: string) => number {
+  if (isGlob(query, o)) {
+    const fits = globs(query);
+    return (name) => (fits.some((t) => t(name)) ? 3 : 0);
+  }
+  if (o.regex || o.matchCase || o.wholeWord) {
+    const re = matcher(query, o);
+    return (name) => {
+      if (typeof re === "string") return 0;
+      re.lastIndex = 0;
+      return re.test(name) ? 3 : 0;
+    };
+  }
+  const want = plainName(query);
+  const words = want.split(" ");
+  const tight = words.join("");
+  if (!want) return () => 0;
+  return (name) => {
+    const full = plainName(name);
+    const stem = plainName(name.replace(/(?<=.)\.[^.]+$/, ""));
+    if (full === want || stem === want) return 5;
+    if (full.startsWith(`${want} `)) return 4;
+    if (` ${full}`.includes(` ${want}`)) return 3;
+    if (tight.length > 3 && full.replace(/ /g, "").includes(tight)) return 2;
+    const parts = full.split(" ");
+    return words.length > 1 && words.every((w) => (w.length > 2 ? full.includes(w) : parts.includes(w))) ? 1 : 0;
+  };
+}
+
+/** Best first: the closest name, then the most lines, then the one changed last. `newest` goes by that alone. */
+export const rankedPc = (hits: PcHit[], newest = false) =>
+  [...hits].sort((a, b) => (newest ? 0 : b.named - a.named || b.lines.length - a.lines.length) || b.at - a.at || a.path.localeCompare(b.path));

@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { decide, fileSearch, loreSection, routerMemory, scriptAsk, toMe } from "./routes.ts";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
 import { parseScript, toolPhrasings } from "../harness/index.ts";
+// eslint-disable-next-line no-restricted-imports -- as above: search/command.ts is pure
+import { noteSought, soughtMovedOn } from "../search/command.ts";
 
 // Set 1 was written to judge routing; sets 2 and 3 separately, to check a change isn't just fitted to set 1.
 // "tool" messages need a registered tool to be claimed (skills.ts), so they aren't measured here.
@@ -171,6 +173,19 @@ for (const [text, query] of [["search your files for lore", "lore"], ["find gree
 }
 assert.equal((await decide(routerMemory(), "find the greeting in your code")).route, "source");
 assert.equal(fileSearch("find me a good pizza place"), null);
+// So is searching this computer, and what follows it: "find it" after an app that wasn't there is never a web search.
+for (const text of ["find my resume", "find all PDFs in my downloads", "where is blender installed", "where is the Projects folder", "which files mention the budget", "find brave browser on my computer", "search my computer for budget"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "files", text);
+}
+noteSought({ query: "brave browser", what: "app" });
+assert.equal((await decide(routerMemory(), "find it")).route, "files");
+noteSought({ query: "resume" }, 3);
+for (const text of ["open the second one", "open it", "where is the first one"]) assert.equal((await decide(routerMemory(), text)).route, "files", text);
+assert.notEqual((await decide(routerMemory(), "open youtube")).route, "files");
+soughtMovedOn();
+for (const text of ["find it", "open the second one", "find me a good pizza place", "find a hotel in tokyo", "where is paris"]) assert.notEqual((await decide(routerMemory(), text)).route, "files", text);
+for (const text of Object.values(SETS).flatMap((set) => Object.values(set).flat())) assert.notEqual((await decide(routerMemory(), text)).route, "files", text);
+assert.equal((await decide(routerMemory(), "open my computer's brave browser")).route, "device");
 // A connected MCP tool is found by what it does, not only by its name (brain.ts teachTools). Measured: 4 of 6 plain
 // requests reached the tool, against 1 of 6 by the seeds alone; "will it rain" and "github issue" still went to web.
 const tooled = routerMemory();

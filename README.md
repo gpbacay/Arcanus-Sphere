@@ -143,6 +143,16 @@ Opened the same way, Arcanus has its own web browser: a Chromium-based browser a
 
 Arcanus carries out one such request at a time, and only when you make it. SmolLM2 is too small to write working code, so the words of an edit are yours: Arcanus has the hands for its own code, not yet the authorship.
 
+## Finding files on this computer
+
+The search engine artifact also searches the computer Arcanus runs on, when it is opened at `localhost`. Results come under **This computer**, below Arcanus's own files, as they are found.
+
+- **By name (glob).** Installed apps, files and folders. `*.pdf` and `report*.docx` are patterns; plain words match the name in any order. Typing looks once you pause, from three characters.
+- **By line (grep).** Press Enter and text files are read too, with match case, whole word and regular expressions. The words inside PDFs and Word documents are not read.
+- **From the chat.** "Find my resume", "find all PDFs in my downloads", "which files mention the budget", "where is Blender installed", "grep TODO in my D drive". Then "open the second one", "open it" or "where is it". When an app you ask for isn't installed under that name, the search engine looks for it, and "find it" is about that app.
+- **Opening.** Text, pictures and PDFs open in the File System. Word, Excel, PowerPoint and similar files open in their own app, once you say yes. Anything else is shown in its folder: a program is never run from its file.
+- **What it leaves alone.** `node_modules`, folders that are hidden or belong to the system, and links to other folders. It never shows lines from files that look like keys or passwords, and doesn't download files kept only in the cloud. There is no index: each search walks the disk (`src/modules/workspace/disk.ts`), for up to 12 seconds or 400 results, and says when it stopped early. It goes through `/api/source`, which answers only this machine.
+
 ## Browser
 
 The search engine artifact is Arcanus's browser: type an address or a search. Paste a link in the chat or say "search for …" and Arcanus browses the same way, then answers from the page or the results. **Ask Arcanus** on a page keeps it in the model's context until you remove it.

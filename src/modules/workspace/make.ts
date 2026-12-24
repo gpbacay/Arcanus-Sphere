@@ -4,14 +4,17 @@
 // folder named Hello World", "rename it to Projects", "write a python script that …"): in its root folder, .arcanus (the Graph Engine maps it),
 // unless a place is named; asking before it deletes, or first writes to a folder elsewhere on this computer; and always
 // saying where it is. Done here, not by the language model, which only writes the code.
-import { awaitReply, codeBlock, codeName, forgetMade, lastMade, noteMade, PC, type MakeCommand } from "./command";
+import { awaitReply, codeBlock, codeName, forgetMade, lastMade, noteMade, OWN_APP, PC, type MakeCommand } from "./command";
 import { go } from "@/modules/web";
 import { expand, GUARDRAILS, HOME, list, makeFolder, onDisk, ready, remove, rename, SOURCE, workspace, write } from "./fs";
-import { closeTab, openDir, openFile } from "./ide";
+import { closeTab, ide, openDir, openFile } from "./ide";
 import { fileSystem } from "./notes";
+import { findOnPc } from "./pcfind";
 import { connectSource, knownFolders, source, sourceFiles } from "./source";
 
-export type Made = { label: string; reply: string; results?: string[] };
+/** `launch`: a document on This PC ("C:/…") that only its own app shows, still to be opened there (brain/skills.ts asks
+ *  you first). `missing`: what wasn't among my files, for the search engine to look for on the whole computer. */
+export type Made = { label: string; reply: string; results?: string[]; launch?: string; missing?: { name: string; what: "file" | "folder" | ""; place: string } };
 type What = "folder" | "file" | "";
 type Want = { folder: boolean; name: string; content: string };
 
@@ -33,7 +36,7 @@ const mine = () => (workspace.state.kind === "home" ? HOME : "");
 
 /** A path as you would read it: the computer's own on This PC, else where it is in my files. `brief`: without saying
  *  whose files, for a question that goes on after it. */
-function located(path: string, brief = false) {
+export function located(path: string, brief = false) {
   if (path.startsWith(`${PC}/`)) {
     const at = path.slice(PC.length + 1);
     return at.startsWith("root/") ? at.slice(4) : at.replace(/\//g, "\\");
@@ -62,6 +65,18 @@ async function folderFor(place: string): Promise<{ base: string } | "which" | "u
   if (!source.state.available) return "unreachable";
   if (drive) return { base: join(PC, drive[0].toUpperCase() + drive.slice(1).replace(/\\/g, "/")) };
   return { base: known ? join(PC, (await knownFolders())[known]) : join(PC, "root", word) };
+}
+
+/** The folder on this computer a place means, to search in: "my downloads", "C:\work", or "the Clients folder" by its
+ *  name, wherever it is. Throws when there is none. */
+export async function pcPlace(place: string, signal?: AbortSignal): Promise<string> {
+  const to = await folderFor(place);
+  if (to === "unreachable") throw new Error("I can search this computer only when I'm opened at localhost on it.");
+  if (typeof to !== "string" && to.base.startsWith(`${PC}/`)) return to.base;
+  const name = place.replace(/^(?:(?:my|the|this)\s+)+/i, "").replace(/\s+(?:folder|directory)$/i, "");
+  const { hits } = await findOnPc({ query: name, kind: "folder", by: "name" }, undefined, signal);
+  if (!hits.length) throw new Error(`I don't see a folder called ${name} on this computer.`);
+  return hits[0].path;
 }
 
 /** Make it in `base`. Nothing is ever replaced: a file takes the next free name. */
@@ -209,10 +224,23 @@ export async function openNamed({ name, what, place }: { name: string; what: Wha
   } else {
     const found = await seek(name, what, place);
     if (found === "unreachable") return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the File System.` };
-    if (!found.length) return { label: "Didn't find it", reply: name ? `I don't see a ${thing} called ${name}${place ? ` in ${place}` : ""}. Say which folder it is in, or its whole path.` : `Which ${thing}? Say open, then its name.` };
+    if (!found.length) return { label: "Didn't find it", ...(name ? { missing: { name, what, place } } : {}), reply: name ? `I don't see a ${thing} called ${name}${place ? ` in ${place}` : ""}. Say which folder it is in, or its whole path.` : `Which ${thing}? Say open, then its name.` };
     if (found.length > 1) return { label: "Asked which", results: found.slice(0, 6), reply: `There are ${found.length} called ${name}: ${found.slice(0, 4).map((p) => located(p, true)).join("; ")}${found.length > 4 ? ", and more" : ""}. Say which folder it is in.` };
     path = found[0];
   }
+  return openAt(path);
+}
+
+/** Show the folder a file or folder is in. */
+export async function showInFolder(path: string): Promise<Made> {
+  if (!(await entryAt(path))) return { label: "Not there", reply: `There is nothing at ${located(path)}.` };
+  openDir(dirOf(path));
+  ide.set({ selected: path });
+  return { label: "Showed where it is", results: [path], reply: `It's at ${located(path)}. Its folder is open in the File System.` };
+}
+
+/** Open the file or folder at `path`: text in my editor, what a browser shows in mine, a folder in the File System. */
+export async function openAt(path: string): Promise<Made> {
   const entry = path && path !== PC ? await entryAt(path) : undefined;
   if (path && path !== PC && !entry) return { label: "Not there", reply: `There is nothing at ${located(path)}.` };
   if (entry?.kind !== "file") {
@@ -220,8 +248,19 @@ export async function openNamed({ name, what, place }: { name: string; what: Wha
     return { label: "Opened a folder", results: [path || "/"], reply: `Opened ${path === PC ? "This PC" : path ? located(path) : `${workspace.state.name}, the folder you opened`}.` };
   }
   const disk = SEEN.test(path) ? onDisk(path) : null;
+  const pc = onDisk(path)?.pc ? path.slice(PC.length + 1) : "";
+  if (pc && OWN_APP.test(path)) return { label: "Opens in its own app", results: [path], launch: pc, reply: `${located(path)} opens in its own app.` };
   if (disk) await go(`${disk.pc ? "disk" : "file"}:${disk.at}`, { tab: "agent" });
-  else await openFile(path);
+  else {
+    try {
+      await openFile(path);
+    } catch (err) {
+      if (!pc) throw err;
+      // A program, an archive, a film too big to read: never run from its file, so you get its folder.
+      await showInFolder(path);
+      return { label: "Showed where it is", results: [path], reply: `I can't show ${nameOf(path)} here, so I opened its folder: ${located(dirOf(path))}.` };
+    }
+  }
   return { label: "Opened a file", results: [path], reply: `Opened ${located(path)}.` };
 }
 

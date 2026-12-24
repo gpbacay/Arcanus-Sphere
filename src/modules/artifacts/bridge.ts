@@ -7,12 +7,12 @@
 //
 // In the artifact (seal.ts gives every page these):
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", "live" (after arcanus.call("live.watch")),
-//                                           and "plan", which only the Planner is told
+//                                           and "plan", which only the Planner is told, and "pc", only the search engine
 //   await arcanus.modules(name, [paths])    a library's ES modules, linked inside the page: "three" and its addons (MODULES)
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
 //     "planner.task.set" | …                 what is on the Planner (./planner.ts), for the Planner alone
-//     "video.play" | "search.picture" | …    what was found on the web, for the search engine alone (SEARCH_CALLS)
+//     "video.play" | "search.picture" | …    what was found on the web or this computer, for the search engine alone (SEARCH_CALLS)
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
 //     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
 //                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
@@ -30,9 +30,10 @@ import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, pr
 import { clearMind, mind, pickThought, processes } from "@/modules/mind";
 import { PLANNER } from "@/modules/planner";
 import { body } from "@/modules/sphere";
-import { engine, findFiles, runSearch } from "@/modules/search";
+import { openDocument, openInstalled } from "@/modules/device";
+import { engine, findTyped, openFound, pc, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, picture, pickTab, player, playVideo, readLive, reload, SEARCH, searchMore, setStage, step, watchLive, type Stage } from "@/modules/web";
-import { openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
+import { located, openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { choosing, cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
@@ -72,6 +73,8 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
       };
     },
   },
+  // What was found on this computer: its apps, and files by name and by line. Your own files, so no other artifact is told.
+  pc: { stores: [pc], read: () => ({ view: pc.state.view && { ...pc.state.view, hits: pc.state.view.hits.slice(0, 200).map((h) => ({ ...h, shown: located(h.path) })), total: pc.state.view.hits.length } }), only: SEARCH },
   // Arcanus's body, for the sphere: its state (idle, thinking, speaking), whether it is on, how busy it is (boost 0..1),
   // the frames a second the models leave it (cap, 0 for no limit: sphere/pace.ts) and its voice's loudness (level 0..1).
   orb: { stores: [body], read: () => body.state },
@@ -155,7 +158,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
       ...(typeof query === "string" ? { query } : {}),
       ...(options ? { options } : {}),
     }),
-  "search.files": () => void findFiles(), // on this device: as you type
+  "search.files": () => findTyped(), // on this device: as you type
   "search.run": onGesture(() => runSearch()), // the web too, when ARC 1 says so
   "web.go": onGesture((target: string) => go(String(target)).then(() => undefined)),
   "web.step": (delta: number) => step(delta < 0 ? -1 : 1), // an address already visited
@@ -228,6 +231,18 @@ const SEARCH_CALLS: typeof CALLS = {
     const [x, y, width, height, top, bottom] = [at?.x, at?.y, at?.width, at?.height, at?.top, at?.bottom].map(Number);
     setStage(at && [x, y, width, height, top, bottom].every(Number.isFinite) && width > 0 && height > 0 ? { x, y, width, height, top, bottom } : null);
   },
+  // What was found on this computer. Pressing it is your permission; a program is started only from the installed apps.
+  "pc.open": onGesture(async (path: string) => {
+    const done = await openFound(String(path));
+    if (done.launch) await openDocument(done.launch);
+    return done.launch ? `Opened ${done.launch.split("/").pop()} in its own app.` : done.reply;
+  }),
+  "pc.folder": onGesture(async (path: string) => (await openFound(String(path), true)).reply),
+  "pc.app": onGesture(async (name: string) => {
+    const app = pc.state.view?.apps.find((a) => a === name);
+    if (!app) throw new Error("That isn't among what I found.");
+    return (await openInstalled(app, true, "", undefined, true))?.reply ?? `I don't find ${app} any more.`;
+  }),
   "search.more": (what: string) => searchMore(what === "images" ? "images" : "media"),
   "search.picture": (url: string) => picture(String(url)),
 };

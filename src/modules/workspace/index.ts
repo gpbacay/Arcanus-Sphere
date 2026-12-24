@@ -5,12 +5,13 @@ export { EDITOR_PAGE } from "./Center";
 export { centerAway } from "./ide";
 export { FILE_COMMANDS, fileCommand, sourceAction } from "./terminal";
 export { fileCatalog, fileNames, searchFiles, shortPath, type FileResults } from "./search";
-export type { FileHit, FindOptions, LineHit } from "./find";
+export type { FileHit, FindOptions, LineHit, PcHit } from "./find";
 export { closeFile, ide, openFile, show as showTab, showFile } from "./ide";
 export { graphNames, hideGraphNames, linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
 export { claimsFileWork, lastMade, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
-export { makeAction, saveCode } from "./make";
+export { located, makeAction, openAt, pcPlace, saveCode, showInFolder, type Made } from "./make";
+export { findOnPc, pcReachable, type PcEnd } from "./pcfind";
 export { TEMPLATE_KINDS } from "./templates";
 export {
   ARTIFACTS,

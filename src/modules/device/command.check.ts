@@ -81,6 +81,14 @@ assert.equal(matchApp(apps, "youtube")?.id, "yt");
 assert.equal(matchApp(apps, "explorer")?.id, "fe");
 assert.equal(matchApp(apps, "chrome")?.id, "chrome");
 assert.equal(matchApp(apps, "photoshop"), null);
+// The screenshot that started this: Brave is listed as "Brave", so "brave browser" found nothing.
+const browsers = [{ name: "Brave", id: "brave" }, { name: "Google Chrome", id: "chrome" }, { name: "Visual Studio Code", id: "code" }, { name: "Spotify", id: "spotify" }];
+for (const [said, id] of [["brave browser", "brave"], ["Brave web browser", "brave"], ["chrome browser", "chrome"], ["vs code", "code"], ["code editor", "code"], ["spotify music player", undefined], ["spotify player", "spotify"], ["browser", undefined], ["web browser", undefined]] as const) assert.equal(matchApp(browsers, said)?.id, id, said);
+assert.equal(matchApp(browsers, "brave browser", true)?.id, "brave");
+assert.equal(matchApp(browsers, "chrome browser", true), null);
+assert.deepEqual(deviceCommand("open my computer's brave browser"), { kind: "open", app: "brave browser", explicit: true, here: true });
+assert.deepEqual(deviceCommand("open brave browser"), { kind: "open", app: "brave browser", explicit: true });
+for (const text of ["open youtube in browser", "open youtube to your browser", "open the web browser", "open a browser", "open youtube in the browser"]) assert.equal((deviceCommand(text) as { explicit?: boolean } | null)?.explicit ?? false, false, text);
 
 const tree = parseTree(
   [
