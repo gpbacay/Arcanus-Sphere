@@ -26,6 +26,8 @@ declare module "gpbacay-arcane/web" {
   export interface Arc1Agent {
     classify(text: string, labels: string[], opts?: { task?: string; descriptions?: Record<string, string> }): Promise<Classification>;
     run(prompt: string, tools: ToolSpec[], opts?: { toolPrior?: Record<string, number> }): Promise<ToolRun>;
+    /** What the text is about, as 128 numbers of length 1: the nearer two of them, the more alike. */
+    embed(text: string): Promise<number[]>;
     close(): Promise<void> | void;
   }
 
@@ -75,4 +77,10 @@ declare module "gpbacay-arcane/occipital" {
   export class Occipital {
     constructor(options?: { weight?: number; sharpness?: number; minCoverage?: number; maxDf?: number });
   }
+}
+
+// The runtime ARC 1 imports, for suggest.worker.ts to set its threads. It has types, but its package.json hides them for
+// this one entry; those of its WASM build are the same.
+declare module "onnxruntime-web" {
+  export * from "onnxruntime-web/wasm";
 }

@@ -2,4 +2,4 @@
 // The Graph Engine draws it twice: as a web round the files (workspace/NoteGraph.tsx), and as a list beside them, which is
 // a page of its own, .arcanus/artifacts/graph-of-thought.html, fed by modules/artifacts.
 export { processes, type Process, type Step } from "./layout";
-export { clearMind, interrupted, mind, pickThought, revise, settle, thought, type Operation, type Thought } from "./mind";
+export { clearMind, interrupted, mind, pickThought, pointThought, revise, settle, thought, type Operation, type Thought } from "./mind";

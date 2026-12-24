@@ -511,8 +511,8 @@ export function arc(a: Point, b: Point, step = 0.08): Point[] {
 
 /** A thought of the Graph of Thought, as much of one as the web reads (modules/mind's Thought). */
 export type ThoughtLike = { id: string; operation: string; content: string; parents: string[]; status: "active" | "complete" | "failed"; at: number; ms?: number; results?: string[] };
-/** A thought in the web: `group` is its reasoning, 0 the newest. */
-export type Placed = { id: string; group: number; operation: string; content: string; status: ThoughtLike["status"] };
+/** A thought in the web: `group` is its reasoning, 0 the newest; `root`: the one that reasoning grew from. */
+export type Placed = { id: string; group: number; root: boolean; operation: string; content: string; status: ThoughtLike["status"] };
 /** A thought reaching for a file. `ends`: when it lets go (ms since epoch); null while the thought is still running. */
 export type Tie = { thought: string; node: string; ends: number | null };
 /** `edges`: parent to child within a reasoning. `after`: an earlier reasoning's last thought to the next one's first. */
@@ -559,7 +559,7 @@ export function thoughtWeb(thoughts: ThoughtLike[], ids: string[], now: number, 
     .sort((a, b) => last(b) - last(a))
     .filter((list, i) => i < REASONINGS || list === kept)
     .map((list) => (list === kept ? list : list.slice(-PER_REASONING)));
-  const placed: Placed[] = recent.flatMap((list, group) => list.map((t) => ({ id: t.id, group, operation: t.operation, content: t.content, status: t.status })));
+  const placed: Placed[] = recent.flatMap((list, group) => list.map((t) => ({ id: t.id, group, root: root.get(t.id) === t.id, operation: t.operation, content: t.content, status: t.status })));
   const group = new Map(placed.map((p) => [p.id, p.group]));
   const by = new Map(thoughts.map((t) => [t.id, t]));
   const edges = placed.flatMap((p) => by.get(p.id)!.parents.filter((q) => group.get(q) === p.group).map((q): [string, string] => [q, p.id]));

@@ -23,6 +23,8 @@ for (const [site, query] of [["the sky at night", ""], ["google", "cats"], ["htt
 // "open youtube to your browser" is youtube, not a site called "youtube to your browser".
 for (const [text, site] of [
   ["open youtube to your browser", "youtube"],
+  ["can you open youtube on my computer?", "youtube"],
+  ["could you please open github", "github"],
   ["Open YouTube in the browser please", "youtube"],
   ["go to github for me", "github"],
   ["take me to wikipedia in my own browser.", "wikipedia"],

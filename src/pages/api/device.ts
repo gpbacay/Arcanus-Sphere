@@ -3,6 +3,7 @@
 // Linux). Nothing here touches the network.
 //   GET  /api/device                      -> Specs
 //   POST /api/device { open, exact? }     -> { opened }       (an installed app, by name)
+//   POST /api/device { find, exact? }     -> { found }        (its full name, without opening it: to ask you first)
 //   POST /api/device { url }              -> { opened }       (an http(s) address, in this machine's browser)
 //   POST /api/device { tool, args }       -> { text, error? } (one open computer use tool call)
 //
@@ -205,7 +206,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === "GET") return res.json(specs());
     if (req.method !== "POST") return res.status(405).json({ error: "GET or POST." });
-    const body = (req.body ?? {}) as { open?: unknown; exact?: unknown; url?: unknown; tool?: unknown; args?: unknown };
+    const body = (req.body ?? {}) as { open?: unknown; find?: unknown; exact?: unknown; url?: unknown; tool?: unknown; args?: unknown };
     if (typeof body.url === "string") {
       const url = new URL(body.url);
       if (url.protocol !== "http:" && url.protocol !== "https:") return res.status(400).json({ error: "Only http and https addresses open." });
@@ -216,9 +217,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       child.unref();
       return res.json({ opened: url.href });
     }
-    if (typeof body.open === "string" && body.open.trim()) {
-      const app = matchApp(await installedApps(), body.open, body.exact === true);
-      if (!app) return res.status(404).json({ error: `No installed app called "${body.open}".` });
+    const named = body.open ?? body.find;
+    if (typeof named === "string" && named.trim()) {
+      const app = matchApp(await installedApps(), named, body.exact === true);
+      if (!app) return res.status(404).json({ error: `No installed app called "${named}".` });
+      if (body.open === undefined) return res.json({ found: app.name });
       launch(app);
       return res.json({ opened: app.name });
     }
@@ -226,7 +229,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const args = body.args && typeof body.args === "object" ? (body.args as Record<string, unknown>) : {};
       return res.json(await callComputer(body.tool, args));
     }
-    return res.status(400).json({ error: "Send { open } or { tool, args }." });
+    return res.status(400).json({ error: "Send { open }, { find } or { tool, args }." });
   } catch (err) {
     return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }

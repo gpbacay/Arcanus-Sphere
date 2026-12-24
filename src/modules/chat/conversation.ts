@@ -4,7 +4,7 @@
 import { almanac, pastAsked, recallAbout, recallOlder, recallPast, type Recalled, asksForFact, coreOf, asksName, nameIn, toThem, factsIn, followUp, fresh, keepTurns, meantOf, newTopic, enter, unknownOfYours, asksForExact, halfAsked, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
 import { aboutOpen, addressed, answersCall, asSelf, asYou, notByMyName, presence, toYours, unnarrated, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
-import { deviceCommand, movedOn, plainText, sentTooSoon, writeNote } from "@/modules/device";
+import { deviceCommand, movedOn, permitted, plainText, sentTooSoon, writeNote } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
@@ -783,7 +783,8 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     // A follow-up that names only a new subject ("how about America?") is read as the question it shortens, before
     // anything routes it, so Hippocampus, the almanac, the web and the model all get the whole question (brain followUp).
     const given = call?.rest || user.text;
-    const resolved = skill ? null : followUp(given, meantOf(conversed(prior).filter((m) => m.role === "user").map((m) => m.text)));
+    // A yes to "Shall I open Calculator?" stands for the message it was asked about, which is answered now.
+    const resolved = skill ? null : permitted(given, user.at) ?? followUp(given, meantOf(conversed(prior).filter((m) => m.role === "user").map((m) => m.text)));
     // My own name in a question is "you" (harness asYou), for the router and the model alike.
     const said0 = resolved ?? given;
     // Not with a file or page handed over: a question about it may be about the word, not about me.
@@ -1538,6 +1539,10 @@ plannerChat.open = (id) => {
   openPane("chat");
   return true;
 };
+
+/** What you said, commands aside: something you have to do in it can be suggested in the Planner (planner/ideas.ts). */
+plannerChat.said = (since) =>
+  chatStore.state.chats.flatMap((chat) => chat.messages.filter((m) => m.role === "user" && !m.kind && m.at > since && !m.text.startsWith("/")).map((m) => ({ text: m.text, at: m.at, chat: chat.id })));
 
 const QUIET = 20_000;
 /** Nothing is being written or said, and you have sent nothing for a while: a job of the clock's can take its turn. */

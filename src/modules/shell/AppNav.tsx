@@ -8,10 +8,11 @@ import { mind } from "@/modules/mind";
 import { chatShown, openPane, pane, sectionOf, SETTINGS, shownAt, togglePane, type Page } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
+import { Edge } from "./Edge";
 import { InstallButton } from "./Install";
 import { openSettings } from "./Settings";
 
-const PAGES: { page: Page; label: string; title: string; icon: LucideIcon }[] = [
+export const PAGES: { page: Page; label: string; title: string; icon: LucideIcon }[] = [
   { page: "chat", label: "Chat", title: "Chat", icon: MessageSquare },
   { page: "artifacts", label: "Artifacts", title: "Artifacts: the sphere, the Graph Engine (your files and Arcanus's thoughts), the search engine, the world map, AR and your open files", icon: Shapes },
   { page: "files", label: "File System", title: "File System: files, version control, git graph, agents and terminal", icon: FolderOpen },
@@ -71,10 +72,10 @@ export function AppNav() {
     const button = (e.target as Element).closest("button");
     if (button && !button.hasAttribute("popovertarget") && !button.closest("[role=menu], .undo") && drawer()) side.current?.hidePopover();
   };
-  const fold = () => {
-    setRail(!rail);
+  const fold = (to: boolean) => {
+    setRail(to);
     try {
-      localStorage.setItem(RAIL_KEY, rail ? "full" : "rail");
+      localStorage.setItem(RAIL_KEY, to ? "rail" : "full");
     } catch {
       /* storage blocked: it lasts until the next visit */
     }
@@ -100,7 +101,7 @@ export function AppNav() {
             <Logo size={20} />
             <span>Arcanus</span>
           </span>
-          <button type="button" className="icon-btn" aria-label={rail ? "Expand the sidebar" : "Collapse the sidebar"} title={rail ? "Expand the sidebar" : "Collapse the sidebar"} aria-expanded={!rail} onClick={fold}>
+          <button type="button" className="icon-btn" aria-label={rail ? "Expand the sidebar" : "Collapse the sidebar"} title={rail ? "Expand the sidebar" : "Collapse the sidebar"} aria-expanded={!rail} onClick={() => fold(!rail)}>
             <PanelLeft size={18} aria-hidden />
           </button>
         </div>
@@ -129,6 +130,7 @@ export function AppNav() {
           </button>
         </div>
       </nav>
+      <Edge name="side" label="Resize the sidebar" folded={rail} fold={fold} />
     </>
   );
 }

@@ -36,9 +36,14 @@
   @media (pointer: coarse) { .tools button { width: 40px; height: 40px; } }
   /* A phone: one row across the top, 40px high at 8px (the chat's header starts under it), narrow enough for 360px. */
   @media (max-width: 767px) {
-    .tools { top: 8px; right: auto; left: 50%; transform: translateX(-50%); flex-direction: row; gap: 0; }
+    .tools { top: 8px; right: auto; left: 50%; transform: translateX(-50%); flex-flow: row wrap; justify-content: center; gap: 0; width: max-content; max-width: calc(100vw - 16px); }
     .tools button { width: 32px; height: 32px; }
     .tools .sep { width: 1px; height: 20px; margin: 0 3px; }
+  }
+  /* A wide pane with little height: the column in two, so its ends are not cut. */
+  @media (min-width: 768px) and (max-height: 430px) {
+    .tools { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); }
+    .tools .sep { display: none; }
   }
   /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
   .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;

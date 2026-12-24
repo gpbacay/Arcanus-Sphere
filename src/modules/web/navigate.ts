@@ -42,7 +42,7 @@ const SITES: { names: string[]; home: string; search: (q: string) => string }[] 
   { names: ["maps"], home: "https://maps.google.com/", search: (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` },
 ];
 
-const GO = /^(?:please\s+)?(?:go\s*to|navigate to|take me to|pull up|open|browse to)\s+([\s\S]+)$/i;
+const GO = /^(?:(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:pull up|open)|(?:please\s+)?(?:go\s*to|navigate to|take me to|browse to))\s+([\s\S]+)$/i;
 const AND_SEARCH = /^(.*?)(?:\s+and\s+|\s*,\s*)(?:search(?:\s+for)?|look up|find)\s+(.+)$/i;
 const ASK = /^(?:please\s+)?(?:search(?:\s+(?:the\s+)?(?:web|internet|online))?(?:\s+for)?|google|look\s+up|find\s+online)\s+([\s\S]+)$/i;
 
@@ -95,7 +95,7 @@ export function browserUrl(site: string, query = ""): string {
 // for me", "open youtube and facebook at the same time in the brwoser". Left on, "youtube to your browser" is a site no
 // one knows, and was searched for on the web. "br…" takes the browser however it is typed ("brwoser", "broswer").
 const FILLER =
-  /(?:\s+(?:(?:to|in|on|into|with)\s+(?:(?:your|my|the|a|new|separate|different|its own|their own)\s+)*(?:own\s+)?(?:web\s+)?(?:br\w{3,8}|tabs?|windows?)|at the same time|at once|simultaneously|together|both|for me|please|now|right now|again))+$/i;
+  /(?:\s+(?:(?:to|in|on|into|with)\s+(?:(?:your|my|the|a|new|separate|different|its own|their own)\s+)*(?:own\s+)?(?:web\s+)?(?:br\w{3,8}|tabs?|windows?|computer|pc|laptop|machine|device)|at the same time|at once|simultaneously|together|both|for me|please|now|right now|again))+$/i;
 
 // ponytail: up to 6 sites from one message; the browser's own limit (12 tabs) is the real one.
 const MAX_SITES = 6;

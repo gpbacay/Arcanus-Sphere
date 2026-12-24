@@ -157,7 +157,7 @@
     display: flex;
     align-items: stretch;
     gap: 2px;
-    min-height: 40px;
+    height: var(--strip-h, 40px);
     padding: 0 8px 0 0;
     border-bottom: 1px solid var(--outline-variant);
     background: var(--surface-container);
@@ -255,8 +255,10 @@
     inset: 0;
     width: min(360px, calc(100vw - 32px));
     height: fit-content;
+    max-height: calc(100vh - 32px);
     margin: auto;
     padding: 24px;
+    overflow: auto;
     border: 0;
     border-radius: var(--shape-xl);
     background: var(--surface-container-high);
@@ -274,8 +276,10 @@
   form {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 8px;
-    padding: 8px 12px;
+    min-height: var(--toolbar-h, 60px);
+    padding: 7px 12px;
     border-bottom: 1px solid var(--outline-variant);
     background: var(--surface);
   }
@@ -1094,9 +1098,6 @@
     .btn {
       height: 40px;
       padding: 0 24px;
-    }
-    .strip {
-      min-height: 48px;
     }
     .tab-x {
       opacity: 1;

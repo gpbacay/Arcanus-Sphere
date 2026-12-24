@@ -398,18 +398,22 @@ body {
   font: var(--title-small);
   color: var(--on-surface);
 }
-/* The conversations button and its menu, which opens under it, toward the title. */
-/* The conversations menu hangs from the whole header, not from its button: at its right edge, and never wider than the
-   header, so in a narrow column it stays inside the chat's borders instead of running past the left one. */
+/* The conversations button and its menu, which hangs from the whole header, at its right edge. With little room under
+   the header it is the list of conversations that gets shorter, so the field over it and the actions under it stay. */
 .panel-menu {
   display: flex;
 }
 .panel-menu > .menu {
-  left: 4px;
-  right: 4px;
-  width: auto;
-  max-width: 290px;
-  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(290px, calc(100vw - 16px));
+}
+.panel-menu > .menu > * {
+  flex: none;
+}
+.panel-menu > .menu > .menu-list {
+  flex: 0 1 auto;
+  min-height: 48px;
 }
 
 /* Beside the title: green while Arcanus can answer, grey otherwise. What it is doing is the dot's label (hover it). */
@@ -432,6 +436,13 @@ body {
   z-index: 30;
   width: min(290px, 80vw);
   padding: 4px;
+}
+
+/* A menu drawn while it is open (OpenMenu), in the top layer: placeBy puts it by its button, inside the window. */
+.open-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
 }
 
 .menu-list {
@@ -1480,6 +1491,7 @@ img.site-icon {
 
 /* The model picker: its name and a chevron, as wide as the name, a pill as high as the buttons beside it. */
 .composer-bar > .icon-btn.model-pick {
+  flex-shrink: 1; /* in a narrow chat its name is cut short, so the voice and send stay in the box */
   gap: 4px;
   width: auto;
   min-width: 0;
@@ -1976,8 +1988,10 @@ img.site-icon {
 .fs-menubar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0;
-  padding: 4px 8px;
+  min-height: var(--strip-h);
+  padding: 0 8px;
   border-bottom: 1px solid var(--outline-variant);
 }
 .fs-menu {
@@ -2000,8 +2014,6 @@ img.site-icon {
   color: var(--on-secondary-container);
 }
 .fs-menu .menu {
-  top: calc(100% + 4px);
-  left: 0;
   width: 230px;
 }
 .fs-menu .menu-item:disabled {
@@ -2075,6 +2087,8 @@ img.site-icon {
 }
 .pop-menu .menu-item span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere; /* a branch's name can be longer than the menu */
 }
 .pop-menu:not(:popover-open) {
   display: none;
@@ -2090,7 +2104,8 @@ img.site-icon {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 8px;
+  min-height: var(--toolbar-h);
+  padding: 0 8px;
   border-bottom: 1px solid var(--outline-variant);
 }
 .fs-nav > .icon-btn {
@@ -2116,14 +2131,17 @@ img.site-icon {
   container-type: inline-size;
 }
 @container (max-width: 520px) {
+  /* Both rows fit the toolbar's height, so it stays in line with the pane beside it. */
   .fs-nav {
     flex-wrap: wrap;
+    align-content: space-evenly;
+    row-gap: 0;
   }
   .fs-nav .crumbs {
     order: 1;
     flex-basis: 100%;
-    margin: 2px 0 0;
-    padding: 2px 4px;
+    margin: 0;
+    padding: 2px 4px 0;
     border-top: 1px solid var(--outline-variant);
   }
   .fs-nav > .crumbs + .icon-btn {
@@ -2195,6 +2213,35 @@ img.site-icon {
 .fs-files > .explorer {
   flex: 1;
 }
+/* No file open, with the room for one: what goes there, in the middle of it. Every page closed is the same (NothingOpen). */
+.fs-start,
+.nothing-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  background: var(--surface-container-lowest);
+}
+:is(.fs-start, .nothing-open) > :is(h2, h3) {
+  margin: 0;
+  font: var(--title-large);
+  color: var(--on-surface);
+  text-align: center;
+  text-wrap: balance;
+}
+.nothing-open {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.fs-files:has(+ .fs-start) {
+  width: clamp(240px, 26%, 340px);
+}
 /* The editor groups side by side (VS Code's split), each as wide as the other. */
 .fs-center {
   flex-direction: row;
@@ -2231,6 +2278,16 @@ img.site-icon {
     max-height: 35%;
     border-right: 0;
     border-bottom: 1px solid var(--outline-variant);
+  }
+  /* No room to say it beside the tree: the tree has it all. */
+  .fs-start {
+    display: none;
+  }
+  .fs-files:has(+ .fs-start) {
+    flex: 1;
+    width: auto;
+    max-height: none;
+    border-bottom: 0;
   }
 }
 /* The bottom panel: the terminal and the Graph of Thought as tabs, at the foot of the center (artifacts/Dock.tsx). */
@@ -2594,6 +2651,11 @@ img.site-icon {
   position: absolute;
   z-index: 2;
   touch-action: none;
+  user-select: none; /* a drag that starts here selects no text on its way */
+}
+/* Nor does an artifact's frame take the pointer from it as it passes over. */
+body:has(.grip:active) iframe {
+  pointer-events: none;
 }
 .grip[aria-orientation="horizontal"] {
   top: -2px;
@@ -3863,7 +3925,7 @@ button.md-wiki:hover {
   display: flex;
   flex: 0 0 56%;
   flex-direction: column;
-  min-height: 0;
+  min-height: 180px; /* its header and its message box: in a short window the thoughts give up the room, not these */
   border-top: 1px solid var(--outline-variant);
   background: var(--surface-container-lowest);
 }
@@ -3873,6 +3935,7 @@ button.md-wiki:hover {
 }
 .graph-chat[data-min] {
   flex: none;
+  min-height: 0;
   margin-top: auto;
 }
 .graph-chat > .panel-head {
@@ -3885,13 +3948,34 @@ button.md-wiki:hover {
 .graph-chat[data-min] > .panel-head {
   margin-bottom: 12px;
 }
-/* At the foot of the screen, its conversations menu opens upward. */
-.graph-chat[data-min] .panel-menu > .menu {
-  top: auto;
-  bottom: calc(100% + 6px);
+/* The thoughts minimized: only their bar is left (the frame is as tall as its page says), at the end of the graph's own
+   bar, and the graph takes the column. The chat under them goes with them: hidden, not unmounted, so what you were typing
+   is there when they are back. */
+.graph-room > .art-split {
+  position: relative;
+}
+.thought-drawer[data-min] > .graph-chat {
+  display: none;
+}
+.thought-drawer[data-min] {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  width: clamp(360px, 42%, 460px);
+}
+.art-main:has(+ .thought-drawer[data-min]) .graph-bar {
+  margin-right: clamp(360px, 42%, 460px);
 }
 /* No room for both side by side: the list goes under the graph. */
 @container graph-room (max-width: 759px) {
+  .thought-drawer[data-min] {
+    position: static;
+    width: auto;
+  }
+  .art-main:has(+ .thought-drawer[data-min]) .graph-bar {
+    margin-right: 0;
+  }
   .graph-room > .art-split {
     flex-direction: column;
   }
@@ -3903,8 +3987,18 @@ button.md-wiki:hover {
     border-top: 1px solid var(--outline-variant);
     border-left: 0;
   }
-  .thought-drawer:has(.graph-chat:not([data-min])) {
+  .thought-drawer:not([data-min]):has(.graph-chat:not([data-min])) {
     flex-basis: 64%;
+    min-height: 230px; /* the thoughts' bar, and the chat's own least height */
+  }
+  .thought-drawer[data-min] {
+    flex: none;
+  }
+}
+/* So narrow that the thoughts' bar takes two rows (graph-of-thought.html). */
+@container graph-room (max-width: 360px) {
+  .thought-drawer:not([data-min]):has(.graph-chat:not([data-min])) {
+    min-height: 270px;
   }
 }
 .note-graph {
@@ -4161,11 +4255,10 @@ button.md-wiki:hover {
 }
 .graph-key li[data-kind="thought"]::before {
   background: var(--primary);
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  clip-path: circle();
 }
 .graph-key li[data-live]::before {
   background: #fff1c9;
-  animation: pulse 1.2s ease-in-out infinite;
 }
 .info-pop b {
   color: var(--on-surface);
@@ -4363,18 +4456,23 @@ button.md-wiki:hover {
 /* —— Workbench. A slim bar on top, three docked sections side by side, a slim status bar at the foot: the Artifacts in
    the center, with the chat and the open files among their tabs, the File System (files, version control, git
    graph, agents) on the right. Every page shows in the section it was put in (data-at), and a
-   side section with no page takes no room. A side page expanded (data-wide) spans its column and the center's; the
+   side section with no page takes no room; with no page in the center, the one still open fills it (shared/sections.ts). A side page expanded (data-wide) spans its column and the center's; the
    center's page shows on the other side meanwhile, and the page it covers there is hidden, not closed. Docked panes
    are solid: nothing moves behind them, so they need no blur (which costs the models frames). —— */
 :root {
-  --side-w: 232px;
   --top-h: 0px;
   --foot-h: 24px;
-  --strip-h: 40px; /* the Artifacts' strip of tabs: the chat starts under it */
-  --left-w: clamp(280px, 24vw, 380px);
-  --right-w: clamp(260px, 22vw, 360px);
+  /* The rows at the head of a pane, the same in the File System and in the artifacts (seal.ts hands them in), so the lines
+     run straight across panes side by side. Both hold their own bottom line. */
+  --strip-h: 40px; /* a strip of tabs or menus: the chat starts under the Artifacts' */
+  --toolbar-h: 60px; /* the toolbar under it: the address, the search bar, the Planner's fields */
 }
 .app-shell {
+  /* Each as wide as you dragged it (shell/Edge.tsx sets --*-set, and has the same limits), else its own width. */
+  --side-w: clamp(200px, var(--side-set, 232px), 400px);
+  --share: calc((100vw - var(--side-w)) * 0.6); /* a side section leaves the center the rest */
+  --left-w: clamp(260px, var(--left-set, clamp(280px, 24vw, 380px)), var(--share));
+  --right-w: clamp(260px, var(--right-set, clamp(260px, 22vw, 360px)), var(--share));
   display: grid;
   grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
   grid-template-rows: var(--top-h) minmax(0, 1fr) var(--foot-h);
@@ -4396,6 +4494,24 @@ button.md-wiki:hover {
 .side-pane[hidden],
 .panel[hidden] {
   display: none;
+}
+/* The lines to drag, over the 1px ones they stand on: no width of their own, just the bar in them (.grip). */
+.edge {
+  position: relative;
+  z-index: 31; /* over the sidebar and the pages it is between */
+  grid-row: 2;
+  width: 0;
+}
+.edge[data-edge="side"] {
+  grid-row: 1 / -1;
+  grid-column: 1;
+}
+.edge[data-edge="left"] {
+  grid-column: 1;
+  justify-self: end;
+}
+.edge[data-edge="right"] {
+  grid-column: 3;
 }
 
 /* The left sidebar. A popover element, so the phone can open it as a drawer (at the foot of this file); here it is
@@ -4597,7 +4713,8 @@ button.md-wiki:hover {
   .app-shell {
     --side-w: 56px;
   }
-  .app-side-head .icon-btn {
+  .app-side-head .icon-btn,
+  .edge[data-edge="side"] {
     display: none;
   }
 }
@@ -4745,7 +4862,7 @@ button.md-wiki:hover {
 .panel[data-new] .commands {
   top: calc(100% - 8px);
   bottom: auto;
-  max-height: min(340px, 36vh);
+  max-height: min(340px, 36vh, max(72px, 50vh - 112px)); /* what a short window has left under the field; the rest scrolls */
   animation: none;
 }
 /* With the room for it, the field is one row: a file, the message, the model, the voice, talk. */
@@ -4846,6 +4963,49 @@ button.md-wiki:hover {
     --msg-actions-pad: 0 8px;
   }
 }
+/* The chat floating in a narrow pane. The AR Engine's toolbar is a row across its top there (sphere.html, up to 767px; two
+   rows under 366px), so the chat's header starts under it, as on a phone. Beside the map's search there is no room for a
+   chat you can write in: it takes the pane's width, under the search, and steps back while the search offers places. */
+@media (min-width: 768px) {
+  .panel {
+    container: chat / inline-size;
+  }
+  @container chat (max-width: 768px) {
+    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-map])) > .panel > .panel-head {
+      margin-top: 48px;
+    }
+  }
+  @container chat (max-width: 366px) {
+    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-map])) > .panel > .panel-head {
+      margin-top: 80px;
+    }
+  }
+  @container chat (max-width: 440px) {
+    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > :is(.thread, .composer) {
+      max-width: 100%;
+    }
+    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .panel-head {
+      max-width: calc(100% - 16px);
+      margin-top: 56px;
+    }
+    .app-shell:has(> .artifacts-pane[data-choosing]) > .panel > * {
+      visibility: hidden;
+    }
+  }
+}
+/* The chat across the whole map: its messages stop short of the map's own buttons, down the right side. */
+@media (max-width: 767px) {
+  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-map]) > .panel > .thread {
+    padding-right: 60px;
+  }
+}
+@media (min-width: 768px) {
+  @container chat (max-width: 440px) {
+    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .thread {
+      padding-right: 60px;
+    }
+  }
+}
 /* Too narrow for the chat in the middle of the map: it keeps to the left. */
 @media (min-width: 768px) and (max-width: 1099px) {
   .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > * {
@@ -4939,13 +5099,20 @@ button.md-wiki:hover {
     display: none;
   }
 }
-/* A pane near its minimum width: slimmer view tabs so the last control is not cut. */
+/* A pane near its minimum width: slimmer view tabs and menus, so the last control is not cut. */
 @container (max-width: 300px) {
   .fs-head {
     gap: 0;
   }
   .fs-view {
     width: 32px;
+  }
+  /* The menus stay on one line, or the rows under them fall out of line with the pane beside it. */
+  .fs-menubar {
+    padding: 0 4px;
+  }
+  .fs-menu > button {
+    padding: 0 5px;
   }
 }
 .fs-files > :is(.agents, .scm) {
@@ -5254,13 +5421,12 @@ button.md-wiki:hover {
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .panel-head {
     margin-top: 56px;
   }
-  /* The conversations menu spans the header, so it never runs off the screen's left edge. */
+  /* The conversations menu is as wide as the header. */
   .panel-menu > .menu {
-    left: 0;
-    right: 0;
-    max-width: none;
+    width: calc(100vw - 16px);
   }
   .app-status,
+  .edge,
   .pane-move,
   .pane-expand {
     display: none;
@@ -5390,6 +5556,7 @@ button.md-wiki:hover {
   }
   :root {
     --strip-h: 48px;
+    --toolbar-h: 72px;
   }
   .art-head,
   .dock-head,
@@ -5462,6 +5629,10 @@ button.md-wiki:hover {
   .term-grip {
     top: -12px;
     height: 24px;
+  }
+  .grip[aria-orientation="vertical"] {
+    left: -8px;
+    width: 16px;
   }
 
   .pane-actions .icon-btn {

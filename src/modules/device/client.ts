@@ -1,11 +1,11 @@
 "use client";
 
 // Arcanus on this computer: what it is (specs), opening apps, and working them through open computer use (the
-// /api/device route). Arcanus does the one action you ask for, or the steps you list, and never chains actions of its
-// own, so text it reads from a page or a window can't steer it.
+// /api/device route). Arcanus asks before it first uses an app, then does the one action you ask for, or the steps you
+// list, and never chains actions of its own, so text it reads from a page or a window can't steer it.
 import { recallNotes, type Outcome } from "@/modules/brain";
 import { errorText } from "@/shared/store";
-import { appLines, deviceUsed, expectAnswer, focusTarget, looks, parseTree, pickElement, risky, riskyKey, scrollTarget, SHORTCUTS, specLines, typedKeys, type Command, type Element, type Specs } from "./command";
+import { allowApp, appAllowed, appLines, deviceCommand, deviceUsed, expectAnswer, focusTarget, looks, parseTree, pickElement, risky, riskyKey, scrollTarget, sentTooSoon, SHORTCUTS, specLines, typedKeys, type Command, type Element, type Specs } from "./command";
 
 async function device<T>(body?: unknown): Promise<T> {
   let res: Response;
@@ -40,12 +40,22 @@ export async function deviceSpecs(): Promise<Specs> {
 }
 
 /** Open an installed app by name; `exact` for an "open X" that may be a website. Null when no app has that name. */
-export async function openApp(name: string, exact = false): Promise<string | null> {
+async function openApp(name: string, exact = false): Promise<string | null> {
   try {
     const { opened } = await device<{ opened: string }>({ open: name, exact });
     lastApp = opened;
     deviceUsed();
     return opened;
+  } catch (err) {
+    if ((err as { status?: number }).status === 404) return null;
+    throw err;
+  }
+}
+
+/** The full name of the installed app `name` means, without opening it. Null when there is none. */
+export async function findApp(name: string, exact = false): Promise<string | null> {
+  try {
+    return (await device<{ found: string }>({ find: name, exact })).found;
   } catch (err) {
     if ((err as { status?: number }).status === 404) return null;
     throw err;
@@ -86,7 +96,10 @@ let lastApp: string | undefined;
 let last: Extract<Command, { kind: "scroll" | "shortcut" | "key" }> | null = null;
 
 /** What Arcanus asked about before doing it ("Shall I click Delete?"): done only if the next thing said is yes. */
-type Held = { app: string; /** the steps you listed after this one, done once you say yes */ then?: Command[] } & ({ key: string } | { element: Element; how?: "double" | "right" });
+type Held =
+  | ({ app: string; /** the steps you listed after this one, done once you say yes */ then?: Command[] } & ({ key: string } | { element: Element; how?: "double" | "right" }))
+  /** Your permission to use these apps; `message`: what you asked for, answered from the start once you say yes. */
+  | { apps: string[]; message: string };
 let held: Held | null = null;
 
 /** An outcome that leaves the rest of a list of steps undone: it failed, or it waits for your yes. */
@@ -94,8 +107,31 @@ type Step = Outcome & { halted?: boolean };
 
 function ask(what: Held, reply: string, why: string): Step {
   held = what;
-  expectAnswer(true);
+  expectAnswer(true, "apps" in what ? what.apps : []);
   return { step: { label: "Asked first", description: why }, reply, halted: true };
+}
+
+/**
+ * Asks to use the apps `message` needs, before anything in them is opened, read or touched. Null when you already said
+ * yes to each. A yes covers an app until Arcanus is reloaded.
+ */
+export function askToUse(apps: string[], message: string, doing: "open" | "use" = "use"): Step | null {
+  const need = [...new Set(apps)].filter((app) => !appAllowed(app));
+  if (!need.length) return null;
+  const them = need.length > 1 ? `${need.slice(0, -1).join(", ")} and ${need.at(-1)}` : need[0];
+  return ask({ apps: need, message }, `Shall I ${doing} ${them} on this computer? A yes lets me use ${need.length > 1 ? "them" : "it"} until I'm reloaded.`, `Your permission comes first · ${them}`);
+}
+
+/** When `text` is your yes to askToUse: those apps are allowed, and what you asked for comes back, to be done now. */
+export function permitted(text: string, sentAt: number): string | null {
+  if (!held || !("apps" in held) || sentTooSoon(sentAt)) return null;
+  const said = deviceCommand(text);
+  if (said?.kind !== "answer" || !said.yes) return null;
+  const { apps, message } = held;
+  held = null;
+  expectAnswer(false);
+  apps.forEach(allowApp);
+  return message;
 }
 
 const shortcutKey = (name: keyof typeof SHORTCUTS) => {
@@ -131,13 +167,34 @@ async function click(app: string, { index, role, title }: Element, how: "double"
   };
 }
 
-/** A window just opened takes a moment to exist: look until it does, up to 8 s. */
+/** A window just opened takes a moment to exist: look until it does, up to 8 s. Whether it did. */
 async function appeared(app: string, guard: () => void) {
-  for (let i = 0; i < 16; i++) {
+  for (const until = Date.now() + 8000; Date.now() < until; ) {
     await new Promise((resolve) => setTimeout(resolve, 500));
     guard();
-    if (await act("get_app_state", { app, ...STATE }).then(() => true, () => false)) return;
+    if (await act("get_app_state", { app, ...STATE }).then(() => true, () => false)) return true;
   }
+  return false;
+}
+
+/**
+ * Open an installed app: your permission first, then computer use looks for its window, so "Opened" is only said of one
+ * that is there. `exact`: for an "open X" that may be a website. Null when no app has that name.
+ */
+export async function openInstalled(name: string, exact: boolean, message: string, guard: () => void = () => undefined): Promise<Step | null> {
+  // Away from localhost there is no device service, and an "open X" that may be a website is then one.
+  const found = exact ? await findApp(name, true).catch(() => null) : await findApp(name);
+  if (!found) return null;
+  const asked = askToUse([found], message, "open");
+  if (asked) return asked;
+  guard();
+  if (!(await openApp(found, true))) return null;
+  const seen = await appeared(found, guard);
+  return {
+    step: { label: seen ? "Opened an app" : "Started an app", description: `open computer use · get_app_state · ${found}`, results: [seen ? "its window is open" : "no window seen yet"] },
+    reply: seen ? `Opened ${found}.` : `I started ${found}, but I don't see its window yet.`,
+    halted: !seen,
+  };
 }
 
 /**
@@ -171,11 +228,20 @@ export async function writeNote(text: string, guard: () => void = () => undefine
  * first that fails or that needs your yes, and after a yes carries on. "Stop" ends it between steps (guard).
  */
 export async function operateSteps(steps: Command[], question: string, guard: () => void = () => undefined): Promise<Outcome> {
+  // Every app the steps use is asked about at once, before the first step: a yes then starts from the top.
+  const apps: string[] = [];
+  let using = lastApp;
+  for (const step of steps) {
+    using = step.kind === "open" ? (await findApp(step.app)) ?? undefined : ("app" in step && step.app) || using;
+    if (!using) break; // an app that isn't there, or none named: that step says so
+    apps.push(using);
+  }
+  const asked = askToUse(apps, question);
+  if (asked) return asked;
   const said: string[] = [];
   for (const [i, command] of steps.entries()) {
     let out: Step | null;
     try {
-      if (steps[i - 1]?.kind === "open" && lastApp) await appeared(lastApp, guard);
       out = await operate(command, question, guard);
     } catch (err) {
       guard(); // stopped: nothing more to say
@@ -186,7 +252,7 @@ export async function operateSteps(steps: Command[], question: string, guard: ()
     if (out.facts) return { ...out, step: { ...out.step, results: [...said, ...(out.step.results ?? [])] } }; // a last "read"
     if (out.halted) {
       const rest = steps.slice(i + 1);
-      if (held && rest.length) held.then = rest; // operate clears `held` first, so it is this step's question
+      if (held && !("apps" in held) && rest.length) held.then = rest; // operate clears `held` first, so it is this step's question
       else if (rest.length) said.push(`I stopped there, so ${rest.length === 1 ? "the last step isn't" : `the last ${rest.length} steps aren't`} done.`);
       return { step: { label: held ? "Asked first" : "Stopped partway", description: `step ${i + 1} of ${steps.length}`, results: said }, reply: said.join(" ") };
     }
@@ -206,6 +272,7 @@ export async function operate(command: Command, question: string, guard: () => v
   if (command.kind === "answer") {
     if (!waiting) return null;
     if (!command.yes) return { step: { label: "Left it alone", description: "You said no" }, reply: "Okay, I won't." };
+    if ("apps" in waiting) return null; // its yes is taken before a message is routed (permitted)
     const { app, then } = waiting;
     // What was listed after the step you just allowed.
     const carryOn = async (first: Step): Promise<Step> => {
@@ -235,9 +302,9 @@ export async function operate(command: Command, question: string, guard: () => v
     return { step: { label: "Read this device", description: "From the operating system and the browser", results: lines.map((l) => l.replace(/\*\*/g, "")) }, reply: lines.map((l) => `- ${l}`).join("\n") };
   }
   if (command.kind === "open") {
-    const opened = await openApp(command.app);
-    if (!opened) return null;
-    return { step: { label: "Opened an app", description: `Asked for "${command.app}"`, results: [opened] }, reply: `Opened ${opened}.` };
+    const opened = await openInstalled(command.app, false, question, guard);
+    if (opened || !command.here) return opened;
+    return { step: { label: "No such app", description: `Looked for "${command.app}" in the installed apps` }, reply: `I don't find an app called ${command.app} on this computer.`, halted: true };
   }
   if (command.kind === "apps") {
     const lines = appLines(await act("list_apps", {}));
@@ -249,6 +316,8 @@ export async function operate(command: Command, question: string, guard: () => v
     if (command.kind === "type") return null; // "type something" with nothing open is likely chat
     return { step: { label: "Which app?", description: "No app named and none used yet" }, reply: `Which app? For example: "${command.kind === "read" ? "read the Notepad window" : "click Save in Notepad"}".`, halted: true };
   }
+  const asked = askToUse([app], question);
+  if (asked) return asked;
   lastApp = app;
   const repeats = command.kind === "scroll" || command.kind === "shortcut" || command.kind === "key";
   if (repeats) last = { ...command, app };

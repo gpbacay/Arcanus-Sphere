@@ -3,6 +3,7 @@
 // The notes in Arcanus's file system and the [[links]] between them (links.ts), read once per change of the files.
 // The graph view draws them, a [[link]] in a previewed note opens its file, and a reply's context follows them: a note
 // Arcanus reads brings the notes it links to, so a subject split over small files is read whole.
+import { GRAPH, openArtifact } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import { PC } from "./command";
 import { HOME, SOURCE, list, prose, read, workspace, write } from "./fs";
@@ -52,6 +53,12 @@ const SKIP = /^(?:node_modules|\.git|\.next|dist|build)$/;
 // ponytail: the force layout is O(n²). Breadth-first, so the cap keeps the top of the tree (each folder and what is directly in it) rather than one deep branch.
 const MAX_NODES = 400;
 
+/** Whether the graph draws a path: what fileSystem() below walks, so not This PC, nor what is inside the source folder. */
+export const inGraph = (path: string) =>
+  !path.startsWith(`${SOURCE}/`) &&
+  !path.split("/").some((part) => part === PC || SKIP.test(part)) &&
+  (workspace.state.kind !== "home" || path === HOME || path.startsWith(`${HOME}/`));
+
 /** Every folder and file under Arcanus's home (or the opened folder). The source folder is one node: walking into it would be the whole project. This PC is the computer's disks, not Arcanus's files. */
 export async function fileSystem(): Promise<{ dirs: string[]; files: string[] }> {
   const dirs: string[] = [];
@@ -63,8 +70,8 @@ export async function fileSystem(): Promise<{ dirs: string[]; files: string[] }>
     const dir = queue.shift()!;
     for (const entry of await list(dir).catch(() => [])) {
       if (dirs.length + files.length >= MAX_NODES) break;
-      if (entry.name === PC || SKIP.test(entry.name)) continue;
       const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (!inGraph(path)) continue;
       if (path === SOURCE) {
         dirs.push(path);
         continue;
@@ -94,6 +101,16 @@ export function noteGraph(): Promise<Graph> {
     graph.catch(() => (built = null));
   }
   return built.graph;
+}
+
+/** The file or folder the Graph Engine is asked to show, or "": it turns to it, lights it, and clears this. */
+export const graphAsk = new Store({ path: "" });
+/** Open the Graph Engine at a file or folder. */
+export async function showInGraph(path: string) {
+  openArtifact(GRAPH);
+  const { nodes } = await noteGraph();
+  if (!nodes.some((n) => n.id === path)) throw new Error(`${path} isn't in the graph: it draws the first ${MAX_NODES} files and folders.`);
+  graphAsk.set({ path });
 }
 
 /** Where a file sits in the graph, as a reply reads it: what it imports, links and names, and what does so to it. */

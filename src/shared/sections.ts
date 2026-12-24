@@ -8,7 +8,7 @@ export const SECTIONS: Section[] = ["left", "center", "right"];
 
 export type Layout = Record<Section, Docked | null>;
 /** The part of the window the layout functions read and write. */
-export type View = Layout & { /** the chat is open over the artifacts it floats on, and on a phone */ chat: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null; /** Settings has a tab: the tab and the front page it was opened over. Null: it is closed */ settings: { tab: string; front: Page | null } | null };
+export type View = Layout & { /** a phone: one page at a time, each the whole window */ narrow: boolean; /** the chat is open over the artifacts it floats on, and on a phone */ chat: boolean; /** the Graph of Thought is open beside the Graph Engine's 3D graph */ thoughts: boolean; /** and minimized to its bar, the chat under it put away with it */ thoughtsMin: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null; /** Settings has a tab: the tab and the front page it was opened over. Null: it is closed */ settings: { tab: string; front: Page | null } | null };
 
 // The workbench: the chat, the artifacts and the open files are the center's tabs, the File System is on the right.
 const HOME: Record<Docked, Section> = { artifacts: "center", files: "right" };
@@ -33,11 +33,22 @@ export function sectionOf(s: View, page: Page): Section | null {
   return SECTIONS.find((k) => s[k] === page) ?? null;
 }
 
-/** Where a page is drawn: its section, or the other side when it is the center's and a side is expanded over it.
- *  Null when it is closed, or waiting behind the center's page. */
+/** The page that takes the center while no page is in it, so the middle of the window is never empty: the one that is
+ *  open or, with one on each side, the Artifacts, unless a side is expanded over the center. A phone has no middle: there
+ *  a file still opens as a page of its own, not squeezed in with the folders. */
+function fills(s: View): Docked | null {
+  if (s.center || s.narrow) return null;
+  if (s.left && s.right) return s.expanded ? null : "artifacts";
+  return s.left ?? s.right;
+}
+
+/** Where a page is drawn: its section, the center when it fills that, or the other side when it is the center's and a side
+ *  is expanded over it. Null when it is closed, or waiting behind the center's page. Its own section stays the one it
+ *  was put in, so it goes back there when the center has a page again. */
 export function shownAt(s: View, page: Page): Section | null {
   const home = sectionOf(s, page);
   if (page === "chat") return home && (shownAt(s, "artifacts") ?? "center");
+  if (page === fills(s)) return "center";
   if (!home || !s.expanded) return home;
   const other: Side = s.expanded === "left" ? "right" : "left";
   if (home === "center") return other;
@@ -45,12 +56,15 @@ export function shownAt(s: View, page: Page): Section | null {
   return home;
 }
 
+/** The chat is under the Graph of Thought, and minimized with it: open still, out of sight until that is whole again. */
+const chatFolded = (s: View) => s.artifact === GRAPH && s.thoughts && s.thoughtsMin;
+
 /** A wide window shows the chat: its tab is the one in use, or it is open over the artifact that is. */
-export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || (s.chat && chatFloats(s.artifact)));
+export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || (s.chat && chatFloats(s.artifact) && !chatFolded(s)));
 
 /** The chat is drawn in the Graph Engine, under the thoughts it makes, and not in its own panel: there is one chat. Not on
  *  a phone, where it is a page of its own. */
-export const chatInGraph = (s: View, narrow: boolean) => !narrow && s.artifact === GRAPH && chatShown(s);
+export const chatInGraph = (s: View, narrow: boolean) => !narrow && s.artifact === GRAPH && s.chat && !!shownAt(s, "artifacts");
 
 /** The File System is drawing the editor itself: that section is expanded, or the File System sits in the center. */
 export const filesDrawEditor = (s: View) => (s.expanded !== null && s[s.expanded] === "files") || shownAt(s, "files") === "center";
@@ -90,11 +104,12 @@ export function closed(s: View, page: Docked): View {
 /** The artifact shown when the chat's tab isn't: the last one before it. A phone has no use for that tab. */
 export const offChat = (s: View): View => (s.artifact === CHAT ? { ...s, artifact: s.artifactBack } : s);
 
-/** Show the chat: over the artifact in use when it floats there, otherwise in its tab. On a phone it is a page of its own. */
+/** Show the chat: over the artifact in use when it floats there, otherwise in its tab. Minimized with the thoughts, it
+ *  comes back with them. On a phone it is a page of its own. */
 export function chatOpened(s: View, narrow: boolean): View {
   if (narrow) return { ...offChat(s), chat: true, front: CHAT };
   const over = !!shownAt(s, "artifacts") && chatFloats(s.artifact);
-  return { ...placed(s, "artifacts"), ...(over ? { chat: true } : picked(s, CHAT)), front: CHAT };
+  return { ...placed(s, "artifacts"), ...(over ? { chat: true, thoughtsMin: s.thoughtsMin && !chatFolded(s) } : picked(s, CHAT)), front: CHAT };
 }
 
 /** Put the chat away: from its tab, back to the artifact before it. */

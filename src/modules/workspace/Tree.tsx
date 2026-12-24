@@ -3,12 +3,13 @@
 // The File System's explorer, as an editor's: the folder as a tree, folders opening in place with a chevron, a
 // guide line for each level, an icon for each kind of file, and git's marks on what changed in Arcanus's source (the
 // letter on a file, a dot on each folder above it).
-import { ChevronRight, EllipsisVertical, File, FileCode, FileImage, FileJson, FileText, Folder, FolderOpen, HardDrive, Monitor, Pencil, Trash2, type LucideIcon } from "lucide-react";
+import { ChevronRight, EllipsisVertical, File, FileCode, FileImage, FileJson, FileText, Folder, FolderOpen, HardDrive, Monitor, Pencil, Trash2, Waypoints, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorText, useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { PC, SOURCE, list, workspace, type Entry } from "./fs";
 import { ide } from "./ide";
+import { inGraph } from "./notes";
 import { source, sourceGit } from "./source";
 
 const iconOf = (name: string): LucideIcon =>
@@ -39,12 +40,14 @@ type Props = {
   /** Why a path can't be renamed or deleted, or "". */
   kept: (path: string) => string;
   onOpen: (path: string) => void;
+  /** Show it in the Graph Engine. */
+  onGraph: (path: string) => void;
   onRename: (path: string) => void;
   onDelete: (path: string) => void;
   onError: (text: string) => void;
 };
 
-export function Tree({ root, fresh, kept, onOpen, onRename, onDelete, onError }: Props) {
+export function Tree({ root, fresh, kept, onOpen, onGraph, onRename, onDelete, onError }: Props) {
   const version = useStore(workspace, (s) => s.version);
   const name = useStore(workspace, (s) => s.name);
   const hasSource = useStore(source, (s) => s.available);
@@ -108,6 +111,7 @@ export function Tree({ root, fresh, kept, onOpen, onRename, onDelete, onError }:
       const drive = entry.total !== undefined; // a drive of This PC
       const Icon = path === PC ? Monitor : drive ? HardDrive : folder ? (isOpen ? FolderOpen : Folder) : iconOf(entry.name);
       const why = kept(path);
+      const drawn = inGraph(path);
       return [
         <li key={path} data-path={path} data-folder={folder || undefined} data-git={mark}>
           <button
@@ -130,13 +134,13 @@ export function Tree({ root, fresh, kept, onOpen, onRename, onDelete, onError }:
           </button>
           <PopMenu
             label={`Actions for ${entry.name}`}
-            title={why || "Actions"}
-            disabled={!!why}
+            title="Actions"
             className="tree-more"
             trigger={<EllipsisVertical size={14} />}
             items={[
-              { label: "Rename", icon: Pencil, kbd: "F2", run: () => onRename(path) },
-              { label: "Delete", icon: Trash2, kbd: "Del", danger: true, run: () => onDelete(path) },
+              { label: "View in graph", icon: Waypoints, disabled: !drawn, title: drawn ? undefined : "The Graph Engine doesn't include this", run: () => onGraph(path) },
+              { label: "Rename", icon: Pencil, kbd: "F2", disabled: !!why, title: why || undefined, run: () => onRename(path) },
+              { label: "Delete", icon: Trash2, kbd: "Del", danger: true, disabled: !!why, title: why || undefined, run: () => onDelete(path) },
             ]}
           />
         </li>,

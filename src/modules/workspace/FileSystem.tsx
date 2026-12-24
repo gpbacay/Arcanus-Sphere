@@ -1,17 +1,18 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Bot, Check, ChevronsDownUp, FilePlus, FolderPlus, FolderTree, GitBranch, GitGraph, House, RotateCw, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookPlus, Bot, Check, ChevronsDownUp, CodeXml, FilePlus, FolderPlus, FolderTree, GitBranch, GitGraph, House, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { chatLine, closePane, dockInArtifacts, openArtifact, pin, toggleDock, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Breadcrumb, type Crumb } from "@/shared/ui/breadcrumb";
 import { Info } from "@/shared/ui/info";
 import { PaneControls } from "@/shared/ui/pane-controls";
-import { PopMenu } from "@/shared/ui/pop-menu";
+import { OpenMenu, PopMenu } from "@/shared/ui/pop-menu";
 import { GUARDRAILS, HOME, PC, SOURCE, addBooks, backToHome, canOpenFolder, git, makeFolder, openFolder, reconnect, rename, workspace, write } from "./fs";
 import { Center } from "./Center";
 import { Git } from "./Git";
 import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showTerminal, travel, type OsView } from "./ide";
+import { showInGraph } from "./notes";
 import { source, sourceGit } from "./source";
 import { exec } from "./TerminalView";
 import { Tree } from "./Tree";
@@ -50,7 +51,7 @@ function MenuBar({ menus }: { menus: [string, Item[]][] }) {
             {name}
           </button>
           {open === name ? (
-            <div role="menu" className="menu" aria-label={name}>
+            <OpenMenu aria-label={name} side="left" anchor={(list) => list.parentElement} onClose={() => setOpen((now) => (now === name ? null : now))}>
               {items.map((item, i) =>
                 item === false ? null : item === null ? (
                   <div key={i} className="menu-sep" />
@@ -72,7 +73,7 @@ function MenuBar({ menus }: { menus: [string, Item[]][] }) {
                   </button>
                 )
               )}
-            </div>
+            </OpenMenu>
           ) : null}
         </div>
       ))}
@@ -292,6 +293,7 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
         fresh={fresh}
         kept={(path) => (fixed(path) ? (path.startsWith(PC) ? "This PC and its drives can't be renamed or deleted" : "Arcanus's own folder: it can't be renamed or deleted") : "")}
         onOpen={open}
+        onGraph={(path) => void act(() => showInGraph(path))()}
         onRename={startRename}
         onDelete={(path) => void act(() => discard(path))()}
         onError={setError}
@@ -355,16 +357,6 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
           <button type="button" className="icon-btn" aria-label="Collapse folders" title="Collapse folders" onClick={() => ide.set({ expanded: [] })}>
             <ChevronsDownUp size={15} />
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Graph Engine"
-            aria-pressed={graphOn}
-            title="Graph Engine: your files as a 3D graph, with what Arcanus is thinking round them and in a list beside them"
-            onClick={() => openArtifact("knowledge-graph")}
-          >
-            <Waypoints size={15} />
-          </button>
           <Info label="What is in .arcanus">
             <p>
               Arcanus keeps its own files in <code>.arcanus/</code>:
@@ -410,6 +402,34 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
               {view === "files" ? explorer : view === "agents" ? agents : <Git changes={view === "changes"} graph={view === "graph"} />}
             </div>
             {split ? <Center /> : null}
+            {split && view === "files" && !tabs.length ? (
+              // The tree keeps to its own width, and the room beside it says what goes there.
+              <div className="fs-start">
+                <h3>Pick a file to open it here</h3>
+                <ul className="ideas-list">
+                  <li>
+                    <button type="button" onClick={() => startNew()}>
+                      <FilePlus size={16} aria-hidden />
+                      New file
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" onClick={() => books.current?.click()}>
+                      <BookPlus size={16} aria-hidden />
+                      Add books (.txt, .md)
+                    </button>
+                  </li>
+                  {hasSource ? (
+                    <li>
+                      <button type="button" onClick={() => openDir(SOURCE)}>
+                        <CodeXml size={16} aria-hidden />
+                        Browse my source
+                      </button>
+                    </li>
+                  ) : null}
+                </ul>
+              </div>
+            ) : null}
           </div>
           {dockOpen && !dockAway ? dock : null}
         </div>

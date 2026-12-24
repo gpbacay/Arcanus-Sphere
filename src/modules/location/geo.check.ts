@@ -89,8 +89,14 @@ assert.deepEqual(steady(here, walked), walked);
 const sharper = { lat: 7.0732, lon: 125.6127, accuracy: 8, at: 4 };
 assert.deepEqual(steady(here, sharper), sharper);
 assert.deepEqual(steady(null, here), here);
-// A real reading replaces a pinned spot outright, however close it is and however vague.
-assert.deepEqual(steady({ ...here, accuracy: 0, manual: true }, wobble), wobble);
+// A real reading replaces a pinned spot outright, however close it is. A rough one (placed by the internet provider) doesn't.
+const pinned = { ...here, accuracy: 0, manual: true as const };
+assert.deepEqual(steady(pinned, wobble), wobble);
+const guess = { lat: 14.5995, lon: 120.9842, accuracy: 25_000, at: 5 }; // Manila, for a device in Davao
+assert.deepEqual(steady(pinned, guess), pinned);
+// Nor does a rough reading replace a sharp one that it could just as well be.
+const vague = { ...guess, lat: 7.12, lon: 125.7 };
+assert.deepEqual(steady(here, vague), { ...here, at: 5 });
 
 
 // "How far from me is Toril" is the way there; walking and cycling are their own ways. "Take me to a site" is not one.

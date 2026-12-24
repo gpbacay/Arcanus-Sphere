@@ -329,7 +329,8 @@ export const ROUTES: Route[] = [
     claim(text) {
       if (stepsIn(text)) return "asked for several steps on this device";
       const command = deviceCommand(text);
-      if (!command || (command.kind === "open" && !command.explicit)) return undefined;
+      // "Open youtube on my computer" is still the site.
+      if (!command || (command.kind === "open" && (!command.explicit || (command.here && isSite(command.app))))) return undefined;
       return command.kind === "specs" ? "asked about this device" : command.kind === "open" ? "asked to open an app" : command.kind === "answer" ? "answered what I asked" : command.kind === "again" ? "asked for the same again" : `asked to ${command.kind === "apps" ? "list apps" : command.kind} on this device`;
     },
   },

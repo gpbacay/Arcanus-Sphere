@@ -9,12 +9,15 @@
             --shape-*, --fill-1/2/3, --label-medium and the other type roles, --font-ui, --font-mono, --ease, --t-short)
             and the "pulse" keyframes. The page is transparent over the pane's tone unless it paints a background.
     Mind    told whenever a thought changes:
-              arcanus.on("mind", (data) => draw(data.thoughts, data.processes, data.picked))
+              arcanus.on("mind", (data) => draw(data.thoughts, data.processes, data.picked, data.pointed, data.minimized))
             thoughts:  [{ id, operation, content, parents, status: "active" | "complete" | "failed", at, ms?, detail?, results? }]
             processes: [{ root, steps: [{ t, joins, branches }], count, active, failed, init }]   (src/modules/mind/layout.ts)
             picked:    the id of the thought chosen here or in the 3D graph, or null
+            pointed:   the id of the thought the pointer is on in the 3D graph, or null
+            minimized: whether only this page's bar is to show (the chat under it goes with it)
     Pick    arcanus.call("mind.pick", id) chooses a thought: the 3D graph turns to it and lights the files it used. null lets go.
     Clear   arcanus.call("mind.clear") empties the graph.
+    Size    arcanus.call("mind.minimize", true) leaves only the bar: the chat under this page goes too, and the 3D graph gets the room. false: both back.
     Height  parent.postMessage({ arcanus: "height", height }, "*") fits the pane to the page, up to the window's height.
             A page that never sends it fills the pane.
     The other calls and topics, and what an artifact can keep (arcanus.call("store.set", key, value)), are listed in
@@ -65,7 +68,9 @@
   /* —— The bar: what to show (each filter is a chip carrying its count, so the bar is also the status), then the graph's tools —— */
   .bar {
     display: flex;
+    flex: none;
     align-items: center;
+    flex-wrap: wrap; /* a pane too narrow for all of it: the tools go on a second row */
     gap: 8px;
     min-height: 48px;
     padding: 8px 8px 8px 12px;
@@ -125,11 +130,22 @@
   #fold {
     margin-left: auto;
   }
-  /* Asking takes the room of the other tool, so the bar never grows past a narrow pane. */
-  .bar:has([data-armed]) #fold {
+  #clear,
+  #size {
+    margin-left: -4px;
+  }
+  /* Asking takes the room of the other tools, so the bar never grows past a narrow pane. */
+  .bar:has([data-armed]) :is(#fold, #size) {
     display: none;
   }
   .bar:has([data-armed]) #clear {
+    margin-left: auto;
+  }
+  /* Minimized: the bar alone, its counts still live. */
+  body[data-min] :is(#fold, #clear, #now, #graph, #latest) {
+    display: none;
+  }
+  body[data-min] #size {
     margin-left: auto;
   }
   .tool:hover:not(:disabled) {
@@ -284,7 +300,7 @@
   }
   /* Closed, a heading is two lines at most, so a screen of them can be scanned; open, it is whole. */
   .proc-head[aria-expanded="false"] .proc-title,
-  .row:not([aria-pressed="true"], [data-status="active"]) .text {
+  .row:not([aria-pressed="true"], [data-status="active"], [data-pointed]) .text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     overflow: hidden;
@@ -398,6 +414,11 @@
   .proc-head[data-picked] :is(.facts, .chevron) {
     color: inherit;
   }
+  /* The one pointed at in the 3D graph: outlined, and whole, as long as the pointer is on it. */
+  .row[data-pointed],
+  .proc-head[data-pointed] {
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
   /* A thought the picked one came from: one tone up. */
   .row[data-source],
   .proc-head[data-source] {
@@ -432,7 +453,7 @@
     overflow-wrap: anywhere;
   }
   /* Three lines until it is picked (or while it is being written): pick a thought to read all of it. */
-  .row:not([aria-pressed="true"], [data-status="active"]) .text {
+  .row:not([aria-pressed="true"], [data-status="active"], [data-pointed]) .text {
     -webkit-line-clamp: 3;
   }
   .results {
@@ -474,6 +495,10 @@
 
   /* A finger: the standard density, and headings a thumb can hit (a 48px hit area on the small controls). */
   @media (pointer: coarse) {
+    .bar {
+      gap: 4px;
+      padding-left: 8px;
+    }
     .filter,
     .tool {
       height: 40px;
@@ -526,6 +551,7 @@
   <button type="button" class="filter" data-filter="failed" aria-pressed="false" title="Only what failed">Failed <b id="n-failed">0</b></button>
   <button type="button" class="tool" id="fold"></button>
   <button type="button" class="tool" id="clear"></button>
+  <button type="button" class="tool" id="size"></button>
 </header>
 <button type="button" class="now" id="now" hidden></button>
 <main id="graph" aria-label="Thoughts, oldest first"></main>
@@ -537,6 +563,8 @@
     down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
     fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
     unfold: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+    minus: '<path d="M5 12h14"/>',
+    panel: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M15 8h3v8h-3z" fill="currentColor"/>', // this column, open
     trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   };
   const icon = (name, cls = "") =>
@@ -553,6 +581,9 @@
   let filter = "all";
   let picked = null; // the thought picked, here or in the 3D graph: it shows in full, and the thoughts it came from light up
   let mine = null; // the one picked here, which is in view already
+  let pointed = null; // the thought pointed at in the 3D graph
+  let peek = null; // the process that one is in: open until another process is pointed into, or you close it
+  let aim = null; // the thought last brought into view for the 3D graph: kept there as the pane changes size, until you use the list
   let chosen = {}; // a process is open while it runs, and the newest stays open; opening or closing one yourself overrides that
   let pinned = true; // follow the newest thought unless you scrolled up to read
   let armed = 0; // Clear asks twice: the timer that disarms it
@@ -588,7 +619,7 @@
     const failed = thoughts.filter((t) => t.status === "failed").length;
     const sources = thoughts.find((t) => t.id === picked)?.parents ?? [];
     const newest = procs.at(-1)?.root.id;
-    const isOpen = (p) => chosen[p.root.id] ?? (filter !== "all" || p.active > 0 || p.root.id === newest);
+    const isOpen = (p) => p.root.id === peek || (chosen[p.root.id] ?? (filter !== "all" || p.active > 0 || p.root.id === newest));
 
     const row = (s, max) => {
       const t = s.t;
@@ -596,7 +627,7 @@
       const from = t.parents.length ? ` title="Came from ${esc(t.parents.join(" + "))}. Pick it to read all of it and light them up."` : "";
       return (
         `<li class="step" data-key="${t.id}" data-status="${t.status}">` +
-        `<button type="button" class="row" data-pick="${t.id}" data-status="${t.status}" aria-pressed="${picked === t.id}"${sources.includes(t.id) ? " data-source" : ""}${from}>` +
+        `<button type="button" class="row" data-pick="${t.id}" data-status="${t.status}" aria-pressed="${picked === t.id}"${pointed === t.id ? " data-pointed" : ""}${sources.includes(t.id) ? " data-source" : ""}${from}>` +
         `<span class="row-head"><span class="op" data-op="${t.operation}">${t.operation}</span><span class="id">${t.id}</span>` +
         `<span class="ms">${t.ms !== undefined ? took(t.ms) : t.status === "active" ? "running" : ""}</span></span>` +
         (t.ms !== undefined ? `<span class="cost" style="--w:${(t.ms / max).toFixed(3)}"></span>` : "") +
@@ -620,7 +651,7 @@
       const max = Math.max(1, ...flat(p.steps).map((t) => t.ms ?? 0));
       return (
         `<article class="proc" data-key="${root.id}" data-status="${p.active ? "active" : p.failed ? "failed" : "complete"}">` +
-        `<button type="button" class="proc-head" data-toggle="${root.id}" aria-expanded="${open}"${sources.includes(root.id) ? " data-source" : ""}${picked === root.id ? ' data-picked aria-current="true"' : ""}>` +
+        `<button type="button" class="proc-head" data-toggle="${root.id}" aria-expanded="${open}"${pointed === root.id ? " data-pointed" : ""}${sources.includes(root.id) ? " data-source" : ""}${picked === root.id ? ' data-picked aria-current="true"' : ""}>` +
         `<span class="op" data-op="${root.operation}">${root.operation}</span><span class="proc-title">${esc(root.content) || "…"}</span>` +
         `${icon("chevron", "chevron")}<span class="facts">${esc(facts.join(" · "))}</span></button>` +
         (open && p.steps.length ? `<div class="proc-body">${rail(p.steps, max)}</div>` : "") +
@@ -669,8 +700,17 @@
 
   /** The Latest button shows only once you have scrolled away from the newest thought. */
   function follow() {
+    if (document.body.hasAttribute("data-min")) return; // nothing is laid out: where you were stands
     pinned = graph.scrollHeight - graph.scrollTop - graph.clientHeight < 40;
     $("latest").hidden = pinned;
+  }
+  /** Minimized to the bar, or whole. Arcanus keeps which, puts the chat under this away with it, and gives the graph the room. */
+  function size(min) {
+    document.body.toggleAttribute("data-min", min);
+    $("size").innerHTML = icon(min ? "panel" : "minus");
+    $("size").title = min ? "Maximize the thoughts" : "Minimize the thoughts";
+    $("size").setAttribute("aria-label", $("size").title);
+    $("size").setAttribute("aria-expanded", String(!min));
   }
   function disarm() {
     clearTimeout(armed);
@@ -690,6 +730,7 @@
   $("fold").addEventListener("click", () => {
     const open = $("fold").dataset.open === "true";
     chosen = Object.fromEntries(procs.map((p) => [p.root.id, !open]));
+    peek = null;
     draw();
   });
   // Clearing throws the whole session's thoughts away, so it asks once more, in place.
@@ -705,16 +746,27 @@
     chosen = {};
     arcanus.call("mind.clear");
   });
-  /** Bring a thought into view, its process opened. */
-  function show(id) {
+  $("size").addEventListener("click", () => arcanus.call("mind.minimize", !document.body.hasAttribute("data-min"))); // told back below
+  /** Bring a thought into view, its process opened: for good, or (`glance`) until another process is pointed into. */
+  function show(id, glance = false) {
     const home = procs.find((p) => p.root.id === id || flat(p.steps).some((t) => t.id === id));
     if (!home) return draw();
-    filter = "all";
-    chosen[home.root.id] = true;
+    if (filter !== "all" && !(filter === "running" ? home.active : home.failed)) filter = "all";
+    if (glance) peek = home.root.id;
+    else chosen[home.root.id] = true;
     draw();
-    document.querySelector(id === home.root.id ? `[data-toggle="${id}"]` : `[data-pick="${id}"]`)?.scrollIntoView({ block: "center" });
+    aim = id;
+    bring();
+  }
+  /** Scroll to the thought in `aim`, unless all of it is in view. */
+  function bring() {
+    const el = aim && document.querySelector(`[data-toggle="${aim}"], [data-pick="${aim}"]`);
+    if (!el) return;
+    const [row, view] = [el.getBoundingClientRect(), graph.getBoundingClientRect()];
+    if (row.top < view.top || row.bottom > view.bottom) el.scrollIntoView({ block: row.height > view.height ? "start" : "center" });
     follow();
   }
+  for (const used of ["wheel", "pointerdown", "keydown"]) addEventListener(used, () => void (aim = null), { passive: true, capture: true });
   $("now").addEventListener("click", (e) => show(e.currentTarget.dataset.go));
   document.addEventListener("click", (e) => {
     const at = e.target.closest("[data-filter], [data-toggle], [data-pick]");
@@ -723,24 +775,35 @@
     if (at.dataset.filter) {
       filter = at.dataset.filter;
       chosen = {};
-    } else if (at.dataset.toggle) chosen[at.dataset.toggle] = at.getAttribute("aria-expanded") !== "true";
-    else return void arcanus.call("mind.pick", (mine = picked === at.dataset.pick ? null : at.dataset.pick)); // told back below
+      peek = null;
+      if (document.body.hasAttribute("data-min")) arcanus.call("mind.minimize", false); // asked for thoughts: they show
+    } else if (at.dataset.toggle) {
+      chosen[at.dataset.toggle] = at.getAttribute("aria-expanded") !== "true";
+      if (peek === at.dataset.toggle) peek = null;
+    } else return void arcanus.call("mind.pick", (mine = picked === at.dataset.pick ? null : at.dataset.pick)); // told back below
     draw();
   });
 
   arcanus.on("mind", (data) => {
     thoughts = data.thoughts;
     procs = data.processes;
-    const was = picked;
+    const [was, before] = [picked, pointed];
     picked = data.picked ?? null;
+    pointed = data.pointed ?? null;
+    size(!!data.minimized);
     if (picked && picked !== was && picked !== mine) show(picked);
+    else if (pointed && pointed !== before) show(pointed, true);
     else draw();
     mine = picked;
   });
   // The pane fits the page: its height is sent whenever the page changed or was resized.
   const fit = () => parent.postMessage({ arcanus: "height", height: document.querySelector(".bar").offsetHeight + $("now").offsetHeight + $("graph").scrollHeight }, "*");
   new MutationObserver(fit).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-  addEventListener("resize", fit);
+  addEventListener("resize", () => {
+    fit();
+    bring();
+  });
+  size(false);
   disarm();
   draw();
   fit();

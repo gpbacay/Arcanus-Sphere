@@ -9,11 +9,19 @@
   The clock that gives reminders and runs the schedule is Arcanus's (src/modules/planner/clock.ts), not this page's, so
   it goes on while another tab is shown. This page only draws the plan and asks for changes to it.
 
+  The grey words in an empty field are what you may want to add next: something you add again and again and that is about
+  due, or something you said or wrote down that is on no board yet. Arcanus works that out with ARC 1 in a thread of its
+  own (src/modules/planner/ideas.ts) and learns from which ones you take. Tab, or a press on the key, writes one; Esc
+  skips it.
+
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge. These calls
   are the Planner's alone (src/modules/artifacts/planner.ts), because a job added here acts for you later:
     arcanus.on("plan", (s) => …)      s: { ready, error, boards, calendar, maps, jobs, notes, running, draft, drafting,
-                                           notice, undo, show, said, notify }   said: each rule in words
-    planner.quick(line, { board?, column?, event?, day? })   "Call Ana friday 3pm": a task, its time read from the words
+                                           notice, undo, show, said, notify, ideas }   said: each rule in words
+                                           ideas: { [board or calendar]: [{ id, title, due?, day, time, why }] }
+    planner.quick(line, { board?, column?, event?, day?, idea? })   "Call Ana friday 3pm": a task, its time read from the
+                                      words. idea: the id of the suggestion that was shown
+    planner.ideas()                   work the suggestions out now; planner.idea.skip(id, board) puts one away for a week
     planner.when(words)               the rule they mean, said back, and its next times; null when they name none
     planner.agenda(from, to)          { slots, jobs } between two days
     planner.here()                    the page, the file and the place open elsewhere in Arcanus
@@ -127,6 +135,75 @@
   .field[aria-invalid="true"] {
     border-color: var(--error);
   }
+  /* A field that suggests what to add next: the words in it, why, and the key that writes them. */
+  .smart {
+    display: flex;
+    flex: 1 1 160px;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 40px;
+    padding-right: 7px;
+    border: 1px solid var(--outline);
+    border-radius: var(--shape-sm);
+    transition: border-color var(--t-short) var(--ease);
+    container-type: inline-size;
+  }
+  .label > .smart {
+    flex: none;
+  }
+  .smart:hover {
+    border-color: var(--on-surface);
+  }
+  .smart:focus-within {
+    border-color: var(--primary);
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+  .smart .field,
+  .smart .field:focus {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    padding-right: 0;
+    border: 0;
+    outline: none;
+    text-overflow: ellipsis;
+  }
+  .smart .field:not(:placeholder-shown) ~ * {
+    display: none;
+  }
+  .why {
+    flex: 0 1 auto;
+    max-width: 45%;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .take {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-xs);
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+    font: var(--label-small);
+    transition: background var(--t-short) var(--ease);
+  }
+  .take:hover {
+    background: var(--surface-container-highest);
+  }
+  .take kbd {
+    font: inherit;
+  }
+  @container (max-width: 480px) {
+    .why {
+      display: none;
+    }
+  }
   .icon-btn {
     display: inline-flex;
     flex: none;
@@ -196,7 +273,7 @@
     display: flex;
     flex: none;
     align-items: center;
-    min-height: 40px;
+    height: var(--strip-h, 40px);
     padding-right: 8px;
     border-bottom: 1px solid var(--outline-variant);
     background: var(--surface-container);
@@ -204,8 +281,8 @@
   .tabs {
     display: flex;
     flex: 1;
+    align-self: stretch;
     min-width: 0;
-    height: 40px;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -287,6 +364,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    min-height: var(--toolbar-h, 60px);
     padding: 8px 12px;
     border-bottom: 1px solid var(--outline-variant);
   }
@@ -294,17 +372,64 @@
     display: flex;
     flex: 0 1 auto;
     align-items: center;
+    gap: 2px;
     min-width: 0;
   }
-  .pick select.field {
+  /* The browser's own arrow sits against the edge, off centre once the list is short. This one is ours. */
+  .select {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .select:has([hidden]) {
+    display: none;
+  }
+  .select select.field {
+    appearance: none;
     width: auto;
     max-width: 200px;
+    height: 32px;
+    padding: 0 32px 0 10px;
     border-color: transparent;
     font: var(--title-small);
+    cursor: pointer;
+    transition: background var(--t-short) var(--ease);
   }
+  .select select.field:hover:not(:focus-visible) {
+    border-color: transparent;
+    background: var(--fill-1);
+  }
+  .select select.field:focus:not(:focus-visible) {
+    border-color: transparent;
+    outline: none;
+  }
+  .select [data-icon] {
+    position: absolute;
+    right: 8px;
+    display: flex;
+    color: var(--on-surface-variant);
+    pointer-events: none;
+  }
+  /* Until the plan is read there is nothing to pick from or to add to: say so, rather than show an empty box. */
+  .toolbar[inert] :is(.icon-btn, .btn, .segments) {
+    opacity: var(--disabled);
+  }
+  .toolbar[inert] .select {
+    width: 96px;
+    height: 32px;
+    border-radius: var(--shape-sm);
+    background: var(--surface-container-high);
+    animation: pulse 1.6s var(--ease) infinite;
+  }
+  .toolbar[inert] .select > * {
+    display: none;
+  }
+  /* With no room beside the field, its buttons go under it. */
   .toolbar .quick {
     display: flex;
     flex: 1 1 280px;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-width: 0;
@@ -1090,7 +1215,9 @@
   .menu {
     min-width: 200px;
     max-width: 280px;
+    max-height: calc(100vh - 16px);
     padding: 4px 0;
+    overflow: auto;
     border-radius: var(--shape-xs);
   }
   .menu button {
@@ -1276,8 +1403,23 @@
     }
   }
   @media (pointer: coarse) {
-    .field {
+    .field,
+    .smart {
       height: 48px;
+    }
+    .select select.field {
+      height: 40px;
+    }
+    /* A touch screen has no Tab key. */
+    .take {
+      min-width: 48px;
+      height: 36px;
+    }
+    .take kbd {
+      display: none;
+    }
+    .take::after {
+      content: "Use";
     }
     .icon-btn {
       width: 40px;
@@ -1299,11 +1441,6 @@
     }
     .switch {
       margin: 8px 0;
-    }
-    .strip,
-    .tabs {
-      min-height: 48px;
-      height: 48px;
     }
     .chip {
       min-height: 36px;
@@ -1331,6 +1468,7 @@
     <li>“Make a plan for the product launch”</li>
     <li>“What's on this week?”, “what should I do next?”</li>
   </ul>
+  <p>The grey words in an empty field are what I think you'll add next, from what you added, said and wrote before. Press Tab to use them, or Esc for another. I work that out on this device, and keep what I learned in .arcanus/planner/habits.json.</p>
   <p>I give reminders and run the schedule while I'm open in a tab, whichever one you're on. What came due while I was closed runs once when you open me again.</p>
   <p>Boards and mind maps are files in .arcanus/planner, so a file search finds them and the Graph Engine draws them. Notes are my memory: I recall them when we talk.</p>
 </div>
@@ -1342,13 +1480,13 @@
   <section class="view" id="view-board" role="tabpanel" aria-labelledby="tab-board" hidden>
     <div class="toolbar">
       <div class="pick">
-        <select class="field" id="board-pick" aria-label="Board"></select>
+        <span class="select"><select class="field" id="board-pick" aria-label="Board"></select><span data-icon="down"></span></span>
         <button type="button" class="icon-btn" id="board-new" aria-label="New board" title="New board" data-icon="plus"></button>
         <button type="button" class="icon-btn" id="board-menu" aria-label="Board options" title="Board options" data-icon="more"></button>
       </div>
       <!-- Not a form: a sealed page can't submit one. -->
       <div class="quick">
-        <input class="field" id="task-add" aria-label="A new task, or a goal to plan" placeholder="Call Ana friday 3pm" autocomplete="off" />
+        <div class="smart"><input class="field" id="task-add" aria-label="A new task, or a goal to plan" placeholder="Opening your boards…" autocomplete="off" /></div>
         <button type="button" class="btn btn-primary" id="task-go">Add task</button>
         <button type="button" class="btn" id="draft-go" title="Break what you typed into steps with the language model on this device"><span data-icon="wand" style="display: flex"></span><span id="draft-words">Plan it</span></button>
       </div>
@@ -1370,7 +1508,7 @@
         <button type="button" data-mode="week">Week</button>
       </div>
       <div class="quick">
-        <input class="field" id="event-add" aria-label="A new appointment" placeholder="Lunch with Sam friday 12 to 1" autocomplete="off" />
+        <div class="smart"><input class="field" id="event-add" aria-label="A new appointment" placeholder="Opening your calendar…" autocomplete="off" /></div>
         <button type="button" class="btn btn-primary" id="event-go">Add</button>
       </div>
     </div>
@@ -1401,7 +1539,7 @@
   <section class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" hidden>
     <div class="toolbar">
       <div class="pick">
-        <select class="field" id="map-pick" aria-label="Mind map"></select>
+        <span class="select"><select class="field" id="map-pick" aria-label="Mind map"></select><span data-icon="down"></span></span>
         <button type="button" class="icon-btn" id="map-new" aria-label="New mind map" title="New mind map" data-icon="plus"></button>
         <button type="button" class="icon-btn" id="map-menu" aria-label="Mind map options" title="Mind map options" data-icon="more"></button>
       </div>
@@ -1439,6 +1577,7 @@
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     left: '<path d="m15 18-6-6 6-6"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
     more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -1567,7 +1706,8 @@
     pop.showPopover();
     const a = anchor.getBoundingClientRect(), p = pop.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - p.width - 8))}px`;
-    pop.style.top = `${a.bottom + 4 + p.height > innerHeight ? Math.max(8, a.top - p.height - 4) : a.bottom + 4}px`;
+    // Under it, else over it, else as low as it still shows whole.
+    pop.style.top = `${a.bottom + 4 + p.height <= innerHeight - 8 ? a.bottom + 4 : a.top - 4 - p.height >= 8 ? a.top - 4 - p.height : Math.max(8, innerHeight - p.height - 8)}px`;
   }
   /** items: [label, icon, what it does, bad?] */
   function menu(anchor, items) {
@@ -1584,21 +1724,75 @@
     const all = [...$("menu").children];
     all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
   });
-  /** Ask for a few words beside `anchor`. `then` gets them; answering false keeps the question open. */
-  function ask(anchor, { label, value = "", ok = "Save", placeholder = "" }, then) {
+  /** Ask for a few words beside `anchor`. `then` gets them, and the field; answering false keeps the question open. `place`: the
+   *  board whose suggestions the field shows. */
+  function ask(anchor, { label, value = "", ok = "Save", placeholder = "", place }, then) {
     const el = $("ask");
-    el.innerHTML = `<label>${esc(label)}<input class="field" autocomplete="off" maxlength="300" value="${esc(value)}" placeholder="${esc(placeholder)}" /></label><div class="actions"><button type="button" class="btn btn-primary">${esc(ok)}</button></div>`;
+    const field = `<input class="field" id="ask-field" autocomplete="off" maxlength="300" value="${esc(value)}" placeholder="${esc(placeholder)}" />`;
+    el.innerHTML = `<div class="label"><label for="ask-field">${esc(label)}</label>${place ? `<div class="smart">${field}${TAKE}</div>` : field}</div><div class="actions"><button type="button" class="btn btn-primary">${esc(ok)}</button></div>`;
     const input = el.querySelector("input");
+    if (place) suggest(input, place, placeholder);
     const done = async () => {
       const text = input.value.trim();
-      if (text && (await then(text)) !== false) el.hidePopover();
+      if (text && (await then(text, input)) !== false) el.hidePopover();
     };
     el.querySelector(".btn").onclick = done;
-    input.onkeydown = (e) => e.key === "Enter" && !e.isComposing && done();
+    // Not `onkeydown =`: a handler set that way cancels the key when it answers false, so no letter could be typed.
+    input.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && done());
     showAt(el, anchor);
     input.focus();
     input.select();
   }
+
+  // —— What you may want to add next ——
+  const TAKE = `<span class="why truncate"></span><button type="button" class="take" tabindex="-1" hidden><kbd>Tab</kbd></button>`;
+  for (const el of document.querySelectorAll(".smart")) el.insertAdjacentHTML("beforeend", TAKE);
+  const answered = new Set(); // taken or skipped here, until Arcanus has worked out the next ones
+  const answer = (field) => (answered.add(`${field.place} ${field.idea.id}`), field.idea);
+  /** Offer the best suggestion for `place` (a board, or the calendar) in its empty field, or say what the field is for.
+   *  `picked`: the day or hour it goes to, so only what is for then, or for no time, and without the words for it. */
+  function suggest(field, place, plain, picked = "") {
+    const free = (x) => !answered.has(`${place} ${x.id}`);
+    // The one you are looking at stays until you have answered it, whatever is worked out meanwhile.
+    if (document.activeElement === field && field.idea && field.place === place && field.picked === picked && free(field.idea)) return;
+    const idea = (s.ideas?.[place] ?? []).find((x) => free(x) && (!picked || !x.due || x.due.startsWith(picked)));
+    const line = idea && [idea.title, picked ? "" : idea.day, picked.length > 10 ? "" : idea.time].filter(Boolean).join(" ");
+    Object.assign(field, { idea: idea && { ...idea, line }, place, picked, plain, placeholder: line ?? plain });
+    const [why, take] = [field.nextElementSibling, field.nextElementSibling.nextElementSibling];
+    why.textContent = idea ? (picked ? `For ${sayDue(picked)}` : idea.why) : "";
+    take.hidden = !idea;
+    take.title = idea ? `${idea.why}. Tab writes it, Esc skips it.` : "";
+    take.setAttribute("aria-label", idea ? `Write “${line}”` : "");
+    field.setAttribute("aria-description", idea ? `Suggested: ${line}. ${idea.why}. Tab writes it, Escape skips it.` : "");
+  }
+  /** Write the suggestion in its field, to change or to add. As if typed, so Ctrl+Z takes it out again. */
+  function take(field) {
+    const { line } = field.idea;
+    field.focus();
+    if (!document.execCommand("insertText", false, line)) field.value = line;
+    say(`${line}. Enter adds it.`);
+  }
+  function skip(field) {
+    call("planner.idea.skip", answer(field).id, field.place);
+    suggest(field, field.place, field.plain, field.picked);
+    say(field.placeholder);
+  }
+  // Tab writes only into an empty field that suggests something. The next Tab, and Shift+Tab, leave it as they leave any other.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      const field = e.target;
+      if (!field.idea || field.value || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === "Tab") e.preventDefault(), take(field);
+      else if (e.key === "Escape" && !field.closest("[popover]")) e.stopPropagation(), skip(field);
+    },
+    true,
+  );
+  document.addEventListener("click", (e) => e.target.closest(".take") && take(e.target.closest(".smart").querySelector(".field")));
+  // Worked out now that you are here, and again when you turn to the field: you may have said something since.
+  const freshen = () => arcanus.call("planner.ideas").catch(() => {}); // without it, the last ones stay
+  document.addEventListener("focusin", (e) => e.target.closest(".smart") && freshen());
+  freshen();
 
   // —— The views ——
   $("tabs").innerHTML = VIEWS.map(([id, name, i]) => `<button type="button" class="tab" role="tab" id="tab-${id}" aria-controls="view-${id}" data-view="${id}">${icon(i, 14)}${name}</button>`).join("");
@@ -1634,6 +1828,8 @@
     $("error").hidden = !s.error;
     $("error").textContent = s.error;
     drawNotice();
+    for (const bar of document.querySelectorAll(".toolbar")) bar.inert = !s.ready;
+    if (!s.ready) for (const [id, what] of [["task-add", "boards"], ["event-add", "calendar"]]) suggest($(id), "", s.error ? `Your ${what} didn't open` : `Opening your ${what}…`);
     if (!s.ready) return s.error ? undefined : put($("columns"), `<div class="column skeleton"></div>`.repeat(3));
     ({ board: drawBoard, calendar: drawCalendar, schedule: drawSchedule, notes: drawNotes, map: drawMap })[ui.view]();
     drawPanel();
@@ -1670,10 +1866,12 @@
   const card = (t) =>
     `<li class="card" draggable="true" data-task="${esc(t.id)}"${t.done ? " data-done" : ""}${panel?.id === t.id || lit === t.id ? " data-open" : ""}>${tick(t)}<div class="card-main" role="button" tabindex="0" data-act="task" data-id="${esc(t.id)}" data-key="task-${esc(t.id)}"><span class="title">${esc(t.title)}</span><span class="facts">${facts(t)}</span></div></li>`;
 
+  const plainTask = (b) => `Add a task${/^tasks$/i.test(b.title) ? "" : ` to ${b.title}`}`;
   function drawBoard() {
     const b = board();
     put($("board-pick"), boards().map((x) => `<option value="${esc(x.id)}">${esc(x.title)}</option>`).join(""));
     $("board-pick").value = b.id;
+    suggest($("task-add"), b.id, plainTask(b));
     $("draft-go").disabled = !!s.drafting || !!s.draft;
     drawDraft(b);
     const none = b.columns.every((c) => !c.tasks.length);
@@ -1733,8 +1931,15 @@
     const line = field.value;
     if (!line.trim()) return void field.focus();
     field.value = "";
-    const id = await call("planner.quick", line, to);
-    if (!id) field.value ||= line;
+    const { idea, place } = field;
+    const took = idea && line.toLowerCase().includes(idea.title.toLowerCase());
+    if (took) answer(field);
+    draw(); // the next suggestion
+    const id = await call("planner.quick", line, { ...to, idea: idea?.id });
+    if (!id) {
+      field.value ||= line;
+      if (took) answered.delete(`${place} ${idea.id}`);
+    }
     return id;
   }
   async function addTask() {
@@ -1870,7 +2075,7 @@
     $("cal-title").textContent =
       ui.mode === "month" ? d.toLocaleDateString([], { month: "long", year: "numeric" }) : `${from.toLocaleDateString([], { month: "short", day: "numeric" })} to ${end.toLocaleDateString([], { ...(end.getMonth() === from.getMonth() ? {} : { month: "short" }), day: "numeric" })}`;
     for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === ui.mode));
-    $("event-add").placeholder = cal.picked ? `${sayDue(cal.picked)}: lunch with Sam${isDay(cal.picked) ? " 12 to 1" : ""}` : "Lunch with Sam friday 12 to 1";
+    suggest($("event-add"), s.calendar, cal.picked ? `${sayDue(cal.picked)}: new appointment` : "New appointment", cal.picked);
     const all = Array.from({ length: days }, (_, i) => plusDays(from, i));
     const fresh = !$("cal").querySelector(".week");
     put($("cal"), ui.mode === "month" ? month(all, d) : week(all));
@@ -2457,8 +2662,9 @@
     shut: () => shut(),
     addTo: (el) => {
       const { column } = el.closest(".column").dataset;
-      ask(el, { label: `New task in ${column}`, ok: "Add", placeholder: "Call Ana friday 3pm" }, async (line) => {
-        const id = await call("planner.quick", line, { board: board().id, column });
+      ask(el, { label: `New task in ${column}`, ok: "Add", placeholder: plainTask(board()), place: board().id }, async (line, field) => {
+        if (field.idea && line.toLowerCase().includes(field.idea.title.toLowerCase())) answer(field);
+        const id = await call("planner.quick", line, { board: board().id, column, idea: field.idea?.id });
         if (id) reveal(id);
         return id;
       });
@@ -2571,6 +2777,8 @@
     kepts.then(() => {
       sent = plan;
       s = structuredClone(plan);
+      // Answered, and no longer among them: when it comes back, another week, it is offered again.
+      for (const key of answered) if (!Object.entries(s.ideas ?? {}).some(([place, list]) => list.some((x) => `${place} ${x.id}` === key))) answered.delete(key);
       // The chat asked for a view, and what to show on it. Each ask is followed once.
       if (plan.show.n && plan.show.n !== ui.shown) {
         const { view: name, id, day, n } = plan.show;

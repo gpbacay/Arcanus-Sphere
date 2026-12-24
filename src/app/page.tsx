@@ -15,8 +15,8 @@ import { llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
 import { mind } from "@/modules/mind";
 import { offlineReady } from "@/modules/offline";
-import { plans, startClock } from "@/modules/planner";
-import { AppNav, SETTINGS_PAGE, StatusBar } from "@/modules/shell";
+import { plans, startClock, startIdeas } from "@/modules/planner";
+import { AppNav, NothingOpen, SectionEdges, SETTINGS_PAGE, StatusBar } from "@/modules/shell";
 import { ArLink, useBody } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
 import { Player } from "@/modules/web";
@@ -81,10 +81,11 @@ function Home() {
   }, []);
 
   // The planner's clock: reminders and scheduled jobs, while Arcanus is open. After the conversations are read, since
-  // what it says goes into one. Switched off, Arcanus still reminds; its jobs wait (planner/clock.ts).
+  // what it says goes into one. Switched off, Arcanus still reminds; its jobs wait (planner/clock.ts). And what the
+  // Planner suggests you add next, learned beside the models that answer you (planner/ideas.ts).
   useEffect(() => {
     if (!hydrated) return;
-    const stops = [plans.follow(), startClock()];
+    const stops = [plans.follow(), startClock(), startIdeas()];
     return () => stops.forEach((stop) => stop());
   }, [hydrated]);
 
@@ -130,6 +131,8 @@ function Home() {
         <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} chat={<Boundary fallback={null}><GraphChat /></Boundary>} />
         <FileSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
+      <NothingOpen />
+      <SectionEdges />
       <StatusBar />
       <Player />
     </main>

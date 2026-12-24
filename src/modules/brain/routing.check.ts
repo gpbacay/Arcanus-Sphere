@@ -105,6 +105,11 @@ for (const text of ["launch spotify", "open the calculator app", "click Save in 
   assert.equal((await decide(routerMemory(), text)).route, "device", text);
 }
 assert.equal((await decide(routerMemory(), "open notepad")).route, "web");
+// An app of this computer is never a web search; a site asked for on it is still the site.
+for (const text of ["can you open my computer's calculator?", "open the calculator on my computer", "use my computer to open the calculator", "can you open my computer's calculator and press 5"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "device", text);
+}
+assert.equal((await decide(routerMemory(), "open youtube on my computer")).route, "web");
 // Requests for its own source are claimed; questions about its code stay questions about Arcanus.
 for (const text of ["open your source code", "open page.tsx", "what branch are you on", "find the greeting in your code", "commit your changes saying fix the orb"]) {
   assert.equal((await decide(routerMemory(), text)).route, "source", text);

@@ -1,6 +1,6 @@
 // Run: node src/modules/device/command.check.ts
 import assert from "node:assert/strict";
-import { appLines, deviceCommand, deviceSteps, deviceUsed, expectAnswer, focusTarget, keyName, looks, matchApp, movedOn, parseTree, pickElement, pickWindow, plainText, risky, riskyKey, scrollTarget, sentTooSoon, specLines, typedKeys, type Specs } from "./command.ts";
+import { allowApp, appAllowed, appLines, deviceCommand, deviceSteps, deviceUsed, expectAnswer, focusTarget, keyName, looks, matchApp, movedOn, parseTree, pickElement, pickWindow, plainText, risky, riskyKey, scrollTarget, sentTooSoon, specLines, typedKeys, type Specs } from "./command.ts";
 
 assert.deepEqual(deviceCommand("launch spotify"), { kind: "open", app: "spotify", explicit: true });
 assert.deepEqual(deviceCommand("please open the calculator app"), { kind: "open", app: "calculator", explicit: true });
@@ -187,6 +187,38 @@ assert.equal(plainText("Sure! Here's your list:\n\n**Shopping**\n- eggs\n- milk\
 assert.equal(plainText("```text\n# Rain\nIt falls.\n```"), "Rain\nIt falls.");
 assert.equal(plainText("Here is the plan."), "Here is the plan."); // all there is: kept
 console.log("write ok");
+
+// "My computer's calculator" is Calculator: whose computer it is on is not part of its name. It was searched for on the web.
+movedOn();
+for (const said of ["can you open my computer's calculator?", "open my computers calculator", "open the calculator on my computer", "could you open calculator on this pc please", "use my computer to open the calculator", "I want you to open my laptop's calculator"]) {
+  assert.deepEqual(deviceCommand(said), { kind: "open", app: "calculator", explicit: true, here: true }, said);
+}
+assert.deepEqual(deviceCommand("can you open calculator for me"), { kind: "open", app: "calculator", explicit: false });
+assert.deepEqual(deviceCommand("open computer management"), { kind: "open", app: "computer management", explicit: false }); // an app's own name
+assert.deepEqual(deviceSteps("open my computer's calculator and press 5"), [{ kind: "open", app: "calculator", explicit: true, here: true }, { kind: "key", key: "5", app: undefined }]);
+
+// Permission is by app: a yes to one is not a yes to another, and a shorter name is the same app.
+assert.equal(appAllowed("Calculator"), false);
+allowApp("Calculator");
+for (const said of ["Calculator", "calculator", "calc"]) assert.equal(appAllowed(said), true, said);
+assert.equal(appAllowed("Notepad"), false);
+allowApp("Google Chrome");
+assert.equal(appAllowed("chrome"), true);
+allowApp("Notepad++");
+assert.equal(appAllowed("notepad"), false);
+assert.equal(appAllowed(""), false);
+
+// Asked "Shall I open Calculator?", a yes may name it again; a yes to something else is not the answer.
+expectAnswer(true, ["Calculator"]);
+for (const said of ["yes", "Yes, please.", "allow", "yes you can", "yes, open it", "Yes, open the calculator.", "sure, go ahead and open my computer's calculator"]) {
+  assert.deepEqual(deviceCommand(said), { kind: "answer", yes: true }, said);
+}
+assert.deepEqual(deviceCommand("no thanks"), { kind: "answer", yes: false });
+for (const said of ["yes, open notepad", "yes, open the door"]) assert.notEqual(deviceCommand(said)?.kind, "answer", said);
+expectAnswer(true); // "Shall I click Delete?": only a plain yes
+assert.notEqual(deviceCommand("yes, open it")?.kind, "answer");
+movedOn();
+console.log("permission ok");
 
 // A "yes" sent before the question was asked (it waited in line) is not its answer.
 movedOn();

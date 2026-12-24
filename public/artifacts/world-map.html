@@ -26,7 +26,7 @@
     arcanus.call("map.progress", fromStep)        { next, toNext, left, gap }: where you are along the way
     arcanus.call("map.reroute"), arcanus.call("map.clear")
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
-    arcanus.call("map.here", lat, lon)            where you are, as you say: stands in until a real reading comes in
+    arcanus.call("map.here", lat, lon)            where you are, as you say: stands in until a real reading (within 1 km) comes in
     arcanus.call("map.credits", [{ text, href? }])  who made the tiles on screen, for Arcanus's status bar; false when it has none
     arcanus.call("map.forget")                    delete that spot; a way drawn from it goes back to the pin it led to
     arcanus.call("lib", "maplibre")               MapLibre's code, its worker and its stylesheet, as text
@@ -531,6 +531,13 @@
     flex-direction: column;
     gap: 8px;
   }
+  /* Little height over the chat: the buttons lie in a row. Zooming is left to the wheel, two fingers or a double press. */
+  body.short .tools {
+    flex-direction: row;
+  }
+  body.short .maplibregl-ctrl-group {
+    display: none;
+  }
   .fab,
   .chip {
     background: var(--surface-container-high);
@@ -818,6 +825,7 @@
     sources: {
       world: { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Natural Earth" },
       trip: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+      reach: { type: "geojson", data: { type: "FeatureCollection", features: [] } }, // where you may be, as sure as the reading is
       osm: {
         type: "raster",
         tiles: ["arcanus://tile.openstreetmap.org/{z}/{x}/{y}.png"],
@@ -848,6 +856,8 @@
       { id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } },
       { id: "labels", type: "raster", source: "labels", layout: { visibility: "none" } },
       { id: "borders", type: "line", source: "world", paint: { "line-color": "#6fe0ff", "line-opacity": 0.35, "line-width": 0.7 } },
+      { id: "reach", type: "fill", source: "reach", paint: { "fill-color": "#6fe0ff", "fill-opacity": 0.14 } },
+      { id: "reach-edge", type: "line", source: "reach", paint: { "line-color": "#6fe0ff", "line-opacity": 0.6, "line-width": 1.5 } },
       // The way, stretch by stretch, each drawn as what it is, over a white casing. A transit line keeps its own colour.
       // Walks are dots; a flight, or a line with no way known, dashes.
       { id: "way-casing", type: "line", source: "trip", filter: ["!", ["in", ["get", "mode"], ["literal", ["walk", "flight", "straight"]]]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.9 } },
@@ -880,6 +890,8 @@
   let cover = { left: 0, right: 0, bottom: 0, middle: 0 }; // what the floating chat covers
   let view = "map";
   let follow = true; // keep the dot centred until you pan away
+  let shown = null; // the position the dot is at
+  let aim = 0; // the zoom the view is on its way to: a reading that comes in on the way keeps it
   let locating = false;
   let pending = null; // { to, from, mode }: directions being found, or that couldn't be
   let working = ""; // "Searching…"
@@ -904,9 +916,11 @@
 
   // —— The card: a place, or the directions to it ————————————————————————————————————————————————————————
 
-  // No position is coming in (not while the first is still on its way), so where you are is yours to say.
+  // No position is coming in (not while the first is still on its way), or only a rough one, so where you are is yours to say.
   const unshared = () => g.status === "denied" || g.status === "unavailable" || !!g.prompting;
-  const canPin = () => unshared() || !!g.fix?.manual;
+  // A reading this vague (metres) is the internet provider's town, not you. As ROUGH in src/modules/location/geo.ts.
+  const rough = (fix) => !!fix && !fix.manual && fix.accuracy > 1000;
+  const canPin = () => unshared() || !!g.fix?.manual || rough(g.fix);
   const PICK = {
     start: ["Choose a starting point", "Press the map where you'll start."],
     here: ["Where are you?", "Press your spot on the map, or search for it above."],
@@ -1179,6 +1193,12 @@
     const p = inset();
     return [(p.left - p.right) / 2, (p.top - p.bottom) / 2];
   }
+  /** Where your own dot goes, from the middle of the map: the very middle, the chat standing there or not (it is clear
+   *  between its header and its messages). Only a chat or a card down one side, or across the foot, moves it over. */
+  function home() {
+    const card = !nav && !cover.middle && !$("card").hidden && !document.body.classList.contains("compact") ? $("dock").offsetWidth : 0;
+    return [(cover.left + card - cover.right) / 2, offset()[1]];
+  }
 
   function fit() {
     const line = (way?.legs || []).flatMap((leg) => leg.line);
@@ -1254,7 +1274,7 @@
     if (map.getPitch() > 5) return map.easeTo({ pitch: 0, bearing: 0 });
     // Buildings only stand close up: from far out, go to the pin, else to you.
     const at = map.getZoom() < 13 ? (way?.to ?? g.fix) : null;
-    map.easeTo({ pitch: 60, zoom: Math.max(map.getZoom(), 16), ...(at ? { center: [at.lon, at.lat], offset: offset() } : {}) });
+    map.easeTo({ pitch: 60, zoom: Math.max(map.getZoom(), 16), ...(at ? { center: [at.lon, at.lat], offset: way ? offset() : home() } : {}) });
   });
 
   /** The line at the foot: offline, what is wrong with the position, or where you are. */
@@ -1288,9 +1308,11 @@
               ? "Finding a position…"
               : !fix && gps === "unavailable"
                 ? `No position${error ? ` · ${error}` : ""}`
-                : fix && place
-                  ? cap(place)
-                  : "";
+                : rough(fix)
+                  ? `Only a rough position: within ${km(fix.accuracy / 1000)}`
+                  : fix && place
+                    ? cap(place)
+                    : "";
     $("state").hidden = !telling || !note || !!nav;
     $("note").textContent = note;
     $("here").hidden = !canPin();
@@ -1325,21 +1347,54 @@
     if (compact && !was) foldCredits();
     const foot = cover.bottom + (nav ? $("trip").offsetHeight + 8 : compact && !$("card").hidden ? $("card").offsetHeight + 8 : 0);
     root.setProperty("--foot", `${foot}px`);
+    document.body.classList.toggle("short", innerHeight - foot < 340); // the column of buttons, and the search over it
   }
 
-  /** The dot follows the position; the view follows the dot until you pan away. */
-  function place(fix, centre) {
+  /** The circle you are somewhere in, round a reading that isn't sharp. */
+  function drawReach(fix) {
+    if (!ready) return;
+    const ring = [];
+    if (fix && !fix.manual && fix.accuracy > 0) {
+      const up = fix.accuracy / 111_195;
+      const across = up / Math.max(0.01, Math.cos((fix.lat * Math.PI) / 180));
+      for (let i = 0; i <= 64; i++) ring.push([fix.lon + across * Math.cos((i * Math.PI) / 32), Math.max(-89, Math.min(89, fix.lat + up * Math.sin((i * Math.PI) / 32)))]);
+    }
+    map.getSource("reach").setData({ type: "FeatureCollection", features: ring.length ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }] : [] });
+  }
+
+  /** How close to look at a position: its street, or closer if you are; a rough one from where all of its circle shows. */
+  function closeness(fix) {
+    const near = Math.max(aim, map.getZoom(), 14);
+    if (!rough(fix)) return near;
+    const p = inset();
+    const box = map.getContainer();
+    const wide = cover.middle ? box.clientWidth - 112 : box.clientWidth - p.left - p.right;
+    const room = Math.max(120, Math.min(wide, box.clientHeight - p.top - p.bottom));
+    return Math.min(near, Math.log2((grain(fix.lat, 0) * room) / (2 * fix.accuracy)));
+  }
+
+  /** Bring a position to the middle (home). No `zoom`: as close as now. */
+  function centre(fix, zoom, duration) {
+    map.easeTo({ center: [fix.lon, fix.lat], ...(zoom ? { zoom } : {}), offset: home(), duration });
+    aim = map.isMoving() ? zoom : 0; // after: easeTo ends the move before it, which clears it
+  }
+
+  /** The dot follows the position; the view follows the dot until you pan away. `asked`: you pressed the button. */
+  function place(fix, asked) {
     if (!map) return;
+    const was = shown;
+    shown = fix;
+    drawReach(fix);
     if (!fix) return me.remove(); // the pinned spot was deleted
     me.getElement().classList.toggle("pinned", !!fix.manual);
     const first = !me.getElement().isConnected;
-    const at = !first && me.getLngLat();
-    if (at && at.lng === fix.lon && at.lat === fix.lat && !centre) return; // the position held still: only its time changed
+    // The position held still: only its time changed. Not by the marker's own place, which the map moves round the world.
+    if (!first && !asked && was && was.lon === fix.lon && was.lat === fix.lat && rough(was) === rough(fix)) return;
     me.setLngLat([fix.lon, fix.lat]).addTo(map);
     if (nav) return; // turn-by-turn has its own camera
-    if (first && !way && follow) map.jumpTo({ center: [fix.lon, fix.lat], zoom: 14 });
-    else if (centre) map.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 14), offset: offset(), duration: 800 });
-    else if (follow && !first) map.easeTo({ center: [fix.lon, fix.lat], offset: offset(), duration: 600 });
+    if (asked) centre(fix, closeness(fix), 800);
+    else if (first && follow && !way) centre(fix, closeness(fix), 0);
+    else if (follow && !first) centre(fix, rough(was) === rough(fix) ? aim : closeness(fix), 600);
   }
 
   // —— Turn-by-turn ——————————————————————————————————————————————————————————————————————————————————————
@@ -1355,7 +1410,7 @@
 
   function startNav() {
     if (!way?.steps?.length) return;
-    const live = g.status === "live" && !!g.fix && way.from?.name === "you" && way.steps.every((s) => s.at);
+    const live = g.status === "live" && !!g.fix && !g.fix.manual && way.from?.name === "you" && way.steps.every((s) => s.at);
     nav = { step: 0, following: true, live, toNext: 0, left: way.km * 1000, along: 0, track: live ? null : track() };
     document.body.classList.add("navigating");
     navigator.wakeLock?.request("screen").then(
@@ -1568,6 +1623,11 @@
   // Centre on you and take the position again, every press: the GPS is sometimes off, and a fresh reading corrects it.
   $("locate").addEventListener("click", async () => {
     follow = true;
+    if (nav) {
+      // Turn-by-turn has its own camera: back to it, as Re-center does.
+      nav.following = true;
+      tick();
+    }
     // Nothing to centre on and none coming: offer to pin it. The browser is still asked again below.
     if (!nav && !g.fix && unshared()) pickHere();
     place(g.fix, true);
@@ -1623,13 +1683,18 @@
   // —— From Arcanus ——————————————————————————————————————————————————————————————————————————————————————
 
   arcanus.on("cover", (c) => {
+    const [x, y] = map ? home() : [];
     cover = c;
     layout();
+    // The chat came or went down one side, or grew at the foot: the dot stays in the middle of what is left.
+    if (!map || !shown || !follow || way || nav) return;
+    const [nx, ny] = home();
+    if (nx !== x || ny !== y) centre(shown, aim, 300);
   });
   arcanus.on("gps", (state) => {
     const could = canPin();
     g = state;
-    if (picking === "here" && g.status === "live") picking = ""; // a real position came in after all
+    if (picking === "here" && !canPin()) picking = ""; // a real position came in after all
     drawState();
     place(g.fix, false);
     if (nav?.live) tick();
@@ -1704,6 +1769,7 @@
     map.on("dragstart", unfollow);
     map.on("rotatestart", unfollow);
     map.on("pitch", tilted);
+    map.on("moveend", () => (aim = 0));
 
     // A press drops a pin, or sets the start being chosen. A moment is left for a second press: that one zooms.
     let press = 0;
@@ -1731,6 +1797,7 @@
       ready = true;
       if (document.body.classList.contains("compact")) foldCredits();
       world.then((data) => map.getSource("world").setData(data)).catch(() => {});
+      drawReach(shown);
       render();
       draw(true);
       tilted();

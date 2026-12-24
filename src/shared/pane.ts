@@ -1,6 +1,6 @@
 // The window's layout: three sections, left, center and right, each showing one page (the Artifacts or the File
 // System) or none. The Artifacts page is tabbed: `artifact` is the tab it shows, and the chat is one of its tabs, which
-// also floats over the AR Engine and the map while it is open (`chat`). Any page fits any section, and any page can be closed. A side section can be expanded over the center; the center's page then moves to the other side, and that
+// also floats over the AR Engine and the map while it is open (`chat`). Any page fits any section, and any page can be closed: with the center empty, a side's page fills it until the center has one again. A side section can be expanded over the center; the center's page then moves to the other side, and that
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { useIsMobile } from "./hooks/use-mobile";
@@ -19,9 +19,8 @@ const ARTIFACT_KEY = "arcanus.artifact";
 
 /** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph", "chat", "settings" or "editor"); "" is the AR Engine's.
  *  `artifactBack`: the last tab that isn't the editor, the chat or Settings, so closing the editor's place doesn't land on the first tab.
- *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows.
- *  `thoughts`: the Graph of Thought is open beside the Graph Engine's 3D graph. */
-export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean; thoughts: boolean };
+ *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows. */
+export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean };
 
 /** The artifacts in the bottom panel, not the top strip: the terminal (a page built into Arcanus: it runs the shell,
  *  which a sealed frame can't). It belongs to the editor: it is drawn only with the editor, never under another artifact. */
@@ -30,6 +29,7 @@ export const DOCKED = ["terminal"];
 // The Artifacts with the open files (center), the chat over the AR Engine, the terminal under the editor, and the
 // File System (right) from the start; a phone shows the chat alone (app/page.tsx).
 export const pane = new Store<State>({
+  narrow: false, // read below, once there is a window
   left: null,
   chat: true,
   center: "artifacts",
@@ -44,6 +44,7 @@ export const pane = new Store<State>({
   bottom: "terminal",
   arOpen: false, // View in AR, open beside the AR Engine
   thoughts: true,
+  thoughtsMin: false,
 });
 
 /** Where a page sits and shows: `home` its section, `at` where it is drawn (null: closed or covered), `wide` expanded, `front` the phone's top page. */
@@ -61,7 +62,8 @@ export function useChatInGraph() {
   return useStore(pane, (s) => chatInGraph(s, narrow));
 }
 
-const phone = () => globalThis.matchMedia?.("(max-width: 767px)").matches ?? false;
+const PHONE = "(max-width: 767px)";
+const phone = () => globalThis.matchMedia?.(PHONE).matches ?? false;
 
 /** Show a page: where it is if it is open, otherwise in its home section, in place of what was there. */
 export const openPane = (page: Page) => pane.set(page === CHAT ? chatOpened(pane.state, phone()) : placed(phone() ? offChat(pane.state) : pane.state, page));
@@ -77,12 +79,15 @@ export const pickArtifact = (id: string) => (id === CHAT && phone() ? openPane(C
 /** Close the Settings tab: back to where it was opened from. */
 export const closeSettings = () => pane.set(settingsClosed(pane.state, phone()));
 
+/** Show the Graph of Thought beside the 3D graph, whole, with the chat under it if that is open. */
+export const showThoughts = () => pane.set({ thoughts: true, thoughtsMin: false });
+
 /** Show one artifact: its tab, with the Artifacts page opened if it was closed. A docked one opens the bottom panel. */
 export function openArtifact(artifact: string) {
   if (DOCKED.includes(artifact)) return openDock(artifact);
   if (artifact === "ar") return showAr(true); // View in AR is part of the AR Engine now
   if (artifact === THOUGHTS) {
-    pane.set({ thoughts: true });
+    showThoughts();
     artifact = GRAPH;
   }
   pickArtifact(artifact);
@@ -134,6 +139,8 @@ export function phoneLayout() {
 }
 
 if (typeof window !== "undefined") {
+  pane.set({ narrow: phone() });
+  window.matchMedia?.(PHONE).addEventListener("change", (e) => pane.set({ narrow: e.matches }));
   // Not Settings: a reload (signing out is one) comes back to the tab under it.
   pane.subscribe(() => {
     try {

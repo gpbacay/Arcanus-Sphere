@@ -18,14 +18,20 @@ export function distanceKm(aLat: number, aLon: number, bLat: number, bLon: numbe
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Metres. A reading vaguer than this names a town, not a street: a computer with no GPS and no Wi-Fi is placed by its
+ *  internet provider, often in another city. */
+export const ROUGH = 1000;
+
 /**
  * The position to show after a new reading. Readings wobble inside their accuracy circle even when the device is
  * still (a desktop's Wi-Fi fix by hundreds of metres), and the dot wandered with them. So the dot stays put unless the
  * device moved farther than either reading's accuracy (and 10 m), or the new reading is at least twice as sharp. Either
- * way the kept fix carries the new reading's time, so it is still live. A spot you pinned gives way to any reading.
+ * way the kept fix carries the new reading's time, so it is still live. A spot you pinned gives way to a real position,
+ * not to a rough one: that guess, a city away, is often why you pinned it.
  */
 export function steady(prev: Fix | null, next: Fix): Fix {
-  if (!prev || prev.manual) return next;
+  if (!prev) return next;
+  if (prev.manual) return next.accuracy > ROUGH ? prev : next;
   const moved = distanceKm(prev.lat, prev.lon, next.lat, next.lon) * 1000;
   if (next.accuracy * 2 <= prev.accuracy || moved > Math.max(10, prev.accuracy, next.accuracy)) return next;
   return { ...prev, at: next.at };

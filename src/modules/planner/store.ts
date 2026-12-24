@@ -1,7 +1,8 @@
 // The planner's files, and every change to them. Boards and mind maps are markdown in .arcanus/planner, one file each,
 // so the File System opens them, a file search finds them and the Graph Engine draws them with their [[links]]. The
-// schedule (what runs by itself, and what was already reminded of) is schedule.json beside them. Notes are not here:
-// they are Arcanus's own memory (.arcanus/memory), so what you write down is recalled in a reply.
+// schedule (what runs by itself, and what was already reminded of) is schedule.json beside them, and habits.json is what
+// you added and which suggestions you took (suggest.ts). Notes are not here: they are Arcanus's own memory
+// (.arcanus/memory), so what you write down is recalled in a reply.
 //
 // A change reads the files again, edits what they say and writes back only what differs, one change at a time across
 // every tab. So an edit made in the editor, on disk or in another tab is never written over.
@@ -12,12 +13,14 @@ import { openArtifact, showWork } from "@/shared/pane";
 import { Store, errorText } from "@/shared/store";
 import type { View } from "./command";
 import { asJobs, boardText, everyTask, finish, isDone, mapText, newBoard, newId, parseBoard, parseMap, place, reminders, rescheduled, takeOut, taskIn, type Board, type Branch, type Found, type Job, type MindMap, type Task } from "./plan";
+import { added, asHabits, noHabits, type Habits, type Ideas } from "./suggest";
 import { dayOf, isDay, momentOf, dateOf, nextAt, repeats, type When } from "./when";
 
 export const PLANNER = "planner-engine.html";
 export const DIR = `${HOME}/planner`;
 const MAPS = `${DIR}/maps`;
 const SCHEDULE = `${DIR}/schedule.json`;
+const HABITS = `${DIR}/habits.json`;
 const MEMORY = `${HOME}/memory`;
 /** The board appointments are kept on. The calendar shows it; it is not among the boards. */
 export const CALENDAR = "calendar";
@@ -46,6 +49,8 @@ export const planner = new Store({
   /** The goal a draft is being written for. */
   drafting: "",
   notice: null as Notice | null,
+  /** What you may want to add next, for each board and the calendar, by id (ideas.ts). */
+  ideas: {} as Ideas,
   /** What was removed last, to put back. */
   undo: null as { label: string; at: number } | null,
   /** Where the Planner should be: chat asks, the artifact goes. `n` is when, so the same one twice still moves it, and the Planner knows which it has followed. */
@@ -183,7 +188,7 @@ export function follow() {
     document.removeEventListener("visibilitychange", back);
     if (account.state.user) return;
     last = ""; // signed out: the next account's plan is another
-    planner.set({ ready: false, boards: [], maps: [], jobs: [], notes: [], seen: {}, draft: null, notice: null, undo: null });
+    planner.set({ ready: false, boards: [], maps: [], jobs: [], notes: [], seen: {}, draft: null, notice: null, undo: null, ideas: {} });
   };
 }
 
@@ -233,8 +238,8 @@ function settle(plan: Plan, task: Task, now = new Date()) {
 
 export type NewTask = Partial<Task> & { title: string; board?: string; column?: string };
 /** Put a task on a board (its id; the first one, if there is none of it). With `event`, an appointment on the calendar. */
-export function addTask({ board: on, column, ...task }: NewTask, event = false) {
-  return edit((plan) => {
+export async function addTask({ board: on, column, ...task }: NewTask, event = false) {
+  const made = await edit((plan) => {
     let board = plan.boards.find((b) => b.id === (event && !on ? CALENDAR : on)) ?? (event && !on ? undefined : plan.boards.find((b) => b.id !== CALENDAR));
     if (!board) plan.boards.push((board = newBoard(CALENDAR, "Calendar", ["Appointments"])));
     const made: Task = { links: [], notes: "", done: false, ...task, id: newId() };
@@ -243,6 +248,10 @@ export function addTask({ board: on, column, ...task }: NewTask, event = false) 
     settle(plan, made);
     return { task: made, board, column: board.columns.find((c) => c.tasks.includes(made))!.name };
   });
+  const { id, title, due, length, every } = made.task;
+  // One that repeats comes round by itself: there is nothing to suggest.
+  if (!every) void learn((habits) => added(habits, { task: id, title, at: momentOf(new Date()), due, length, board: made.board.id, ...(made.board.id === CALENDAR ? { event: true } : {}) }));
+  return made;
 }
 
 const gone = () => new Error("That task isn't there any more.");
@@ -295,6 +304,26 @@ export async function removeTask(id: string) {
   );
   return was.task;
 }
+
+// ------------------------------------------------------------------ what you tend to add (suggest.ts)
+
+/** What is kept of you. Null when the file is there but can't be read. */
+export async function habits(): Promise<Habits | null> {
+  try {
+    const text = await readFile(HABITS);
+    return text === null ? noHabits() : asHabits(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+/** Keep what you just did. It is never waited for, and adding a task doesn't fail with it. */
+export const learn = (change: (habits: Habits) => Habits) =>
+  alone(async () => {
+    const was = await habits();
+    if (!was) throw new Error(`${HABITS} isn't valid JSON, so it is left as it is. Fix it in the File System, or delete it to start over.`);
+    await writeFile(HABITS, `${JSON.stringify(change(was), null, 2)}\n`);
+    planner.set({}); // the suggestions are worked out again
+  }).catch((err: unknown) => console.warn("The planner didn't learn from that:", errorText(err)));
 
 // ------------------------------------------------------------------ boards
 

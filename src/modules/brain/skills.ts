@@ -8,7 +8,7 @@ import { connectionNote, KNOWLEDGE, selfNotes } from "./knowledge";
 import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool, natureReply, personalityReply, smallTalk, type Tool } from "@/modules/harness";
 import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS, findVideo, go, openLink, videoFor } from "@/modules/web";
 import { videoId, videoUrl, youtubeSearch, type Video } from "@/shared/media";
-import { deviceCommand, deviceUsed, lastDeviceUse, openApp, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
+import { askToUse, deviceCommand, deviceUsed, findApp, lastDeviceUse, openInstalled, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { engine, findFiles } from "@/modules/search";
@@ -233,13 +233,20 @@ const listed = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${it
  * one site would be: an app of exactly that name first (not for a site Arcanus knows), else the site, else a search.
  * The reply names what opened and what didn't, from the tabs themselves.
  */
-async function openSites(sites: string[], by: string): Promise<Outcome> {
+async function openSites(sites: string[], by: string, text: string, guard: () => void): Promise<Outcome> {
   const apps: string[] = [];
+  const started: string[] = [];
   const targets: string[] = [];
   for (const site of sites) {
-    const app = !/[./:]/.test(site) && !isSite(site) ? await openApp(site, true).catch(() => null) : null;
+    const app = !/[./:]/.test(site) && !isSite(site) ? await findApp(site, true).catch(() => null) : null;
     if (app) apps.push(app);
     else targets.push(browserUrl(site, ""));
+  }
+  const asked = askToUse(apps, text, "open"); // before anything opens: a yes then opens it all
+  if (asked) return asked;
+  for (const app of apps) {
+    const done = await openInstalled(app, true, text, guard);
+    if (done?.reply) started.push(done.reply);
   }
   const results = targets.length ? await openMany(targets) : [];
   const opened: string[] = [];
@@ -256,7 +263,7 @@ async function openSites(sites: string[], by: string): Promise<Outcome> {
     links.push(linkTo(view.page));
   });
   const said = [
-    apps.length ? `Opened ${listed(apps)}.` : "",
+    ...started,
     opened.length ? `Opened ${listed(opened)} in my browser${opened.length > 1 ? ", each in its own tab" : ""}.` : "",
     failed.length ? `I couldn't open ${listed(failed)}.` : "",
     checks.length ? `${listed(checks)} ${checks.length > 1 ? "want" : "wants"} to know a person is here: tick the box in ${checks.length > 1 ? "their tabs" : "its tab"}.` : "",
@@ -305,6 +312,8 @@ export const SKILLS: Skill[] = [
       const note = deviceCommand(text);
       if (note?.kind === "write") {
         madeMovedOn(); // "Shall I create …?" is dropped, or a later yes would answer it
+        const asked = askToUse(["Notepad"], text);
+        if (asked) return asked;
         if (!note.exact) return null; // the language model writes it, then it is typed (chat/conversation)
         try {
           const done = await writeNote(note.what, guard);
@@ -500,6 +509,14 @@ export const SKILLS: Skill[] = [
   {
     ...route("web"),
     async run(text, guard) {
+      // "Open notepad", "can you open my calculator?": an installed app of exactly that name comes before a website, and
+      // before ARC 1 reads it as a search. A site Arcanus knows ("open youtube") never does: an app installed from it (a
+      // browser's web app) would leave Arcanus's browser.
+      const named = deviceCommand(text);
+      if (named?.kind === "open" && !/[./:]/.test(named.app) && !isSite(named.app)) {
+        const opened = await openInstalled(named.app, true, text, guard);
+        if (opened) return opened;
+      }
       // A plain command names the tool. Otherwise ARC 1 chooses among open, search, and read. SmolLM2 only writes
       // the answer from what the tool returned.
       const fallback = commandTool(text);
@@ -517,13 +534,12 @@ export const SKILLS: Skill[] = [
         return { step: found.step, facts: [connectionNote(false)] };
       }
       try {
-        if (call.name === "open_browser" && call.sites && call.sites.length > 1) return await openSites(call.sites, by);
+        if (call.name === "open_browser" && call.sites && call.sites.length > 1) return await openSites(call.sites, by, text, guard);
         if (call.name === "open_browser") {
-          // "open notepad": an installed app of exactly that name comes before a website. A site Arcanus knows
-          // ("open youtube") never does: an app installed from it (a browser's web app) would leave Arcanus's browser.
+          // "Pull up notepad": an app too, by the name ARC 1 or the command read.
           const site = call.arguments.site ?? "";
-          const app = !call.arguments.query && site && !/[./:]/.test(site) && !isSite(site) ? await openApp(site, true).catch(() => null) : null;
-          if (app) return { step: { label: "Opened an app", description: `${by} · ${site}`, results: [app] }, reply: `Opened ${app}.` };
+          const app = named?.kind !== "open" && !call.arguments.query && site && !/[./:]/.test(site) && !isSite(site) ? await openInstalled(site, true, text, guard) : null;
+          if (app) return app;
           const target = browserUrl(site, call.arguments.query ?? "");
           // Words that name no site are a web search, never a search engine's results page (those answer an automated
           // browser with a CAPTCHA): made by the relay, and shown in the search engine like any search.

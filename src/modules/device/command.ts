@@ -2,7 +2,8 @@
 // computer use reports back. Pure: no browser, no network, so command.check.ts runs it in Node.
 
 export type Command =
-  | { kind: "open"; app: string; /** "launch X" or "open X app": surely an app, not a site. */ explicit: boolean }
+  /** `explicit`: "launch X" or "open X app", surely an app, not a site. `here`: "my computer's X", an app of this one. */
+  | { kind: "open"; app: string; explicit: boolean; here?: boolean }
   | { kind: "apps" }
   | { kind: "specs" }
   /** `role`: the kind of thing it was called ("the search field" -> field). `how`: a double or a right click. */
@@ -20,7 +21,14 @@ export type Command =
   | { kind: "answer"; yes: boolean }
   | { kind: "read"; app?: string };
 
-const POLITE = /^(?:(?:please|arcanus|hey arcanus|can you|could you|would you|now|then)[,\s]+)*/i;
+const POLITE = /^(?:(?:please|arcanus|hey arcanus|can you|could you|would you|will you|i (?:want|need) you to|i(?:'d| would) like you to|go ahead and|now|then)[,\s]+)*/i;
+// "My computer's calculator", "the calculator on my pc", "use my computer to open …": which computer, not part of the
+// app's name. Left on, "computer's calculator" is an app nobody has, and was searched for on the web.
+const MACHINE = "(?:computer|pc|laptop|machine|device)";
+const USING = new RegExp(`^use\\s+(?:my|this|the)\\s+${MACHINE}\\s+(?:to|and)\\s+(?=(?:open|launch|start)\\b)`, "i");
+const ITS = new RegExp(`^(?:(?:my|this|the)\\s+)?${MACHINE}(?:['’]s|s)\\s+`, "i");
+const ON_IT = new RegExp(`\\s+(?:on|in|from|of)\\s+(?:my|this|the)\\s+${MACHINE}$`, "i");
+const TAIL = /\s+(?:for me|please|right now|now)$/i;
 const APP_WORD = /\s+(?:app|application|program|window)$/i;
 const SPEC = /\b(?:specs?|specifications|hardware|ram|cpu|processor|cores|gpu|graphics card|graphics|battery|storage|disk space|disks?|free space|operating system|os version|uptime|hostname|screen resolution)\b/i;
 const MINE = /\b(?:my|this|i|i'm|am i)\b|\bthe (?:device|computer|pc|laptop|machine|system)\b/i;
@@ -54,9 +62,10 @@ const ROLE_WORD = "button|link|tab|menu|icon|option|item|checkbox|field|box|bar|
 // What "yes", "again" and a bare "next tab" mean depends on what was just done. client.ts says so; the talk moving on
 // to anything else (movedOn, from think()) makes them ordinary words again.
 const ANSWER_MS = 60_000, RECENT_MS = 120_000;
-let askedAt = -Infinity, usedAt = -Infinity, canRepeat = false;
-/** Arcanus asked "Shall I …?": for a minute, a bare yes or no is the answer to it. */
-export const expectAnswer = (on: boolean) => void (askedAt = on ? Date.now() : -Infinity);
+let askedAt = -Infinity, usedAt = -Infinity, canRepeat = false, askedFor: string[] = [];
+/** Arcanus asked "Shall I …?": for a minute, a bare yes or no is the answer to it. `apps`: those it asked to use, so
+ *  "yes, open the calculator" is a yes too, and not the same request again. */
+export const expectAnswer = (on: boolean, apps: string[] = []) => void ([askedAt, askedFor] = [on ? Date.now() : -Infinity, apps]);
 /** Whether a message sent at `sentAt` came before the question now waiting, so it can't be its answer. */
 export const sentTooSoon = (sentAt: number) => sentAt < askedAt;
 /** A command was just carried out in an app. */
@@ -64,7 +73,8 @@ export const deviceUsed = (repeatable = false) => void ([usedAt, canRepeat] = [D
 /** When a command was last carried out, in an app or in Arcanus's browser: which of the two "click Save" is for. */
 export const lastDeviceUse = () => usedAt;
 export const movedOn = () => void ([askedAt, canRepeat] = [-Infinity, false]);
-const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm)(?:\s+(?:please|do it|go ahead|click it|press it))?$/i;
+const YES = /^(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|confirm|allow(?: it)?|you (?:can|may))(?:\s+(?:please|do it|go ahead|click it|press it|allow it|you (?:can|may)))?$/i;
+const YES_TO = /^(?:yes|yeah|yep|sure|ok|okay)\s+(?:(?:please|you can|you may|go ahead and)\s+)*(?:open|launch|start|use)\s+(.+)$/i;
 const NO = /^(?:no|nope|don'?t|cancel|stop|never ?mind)(?:\s+(?:please|thanks|thank you|don'?t|do it|click it|that))*$/i;
 
 // Asked to write something into Notepad, named at the end ("… in Notepad") or first ("open Notepad and write …").
@@ -79,6 +89,30 @@ export function plainText(reply: string): string {
 }
 
 const clean = (s: string) => s.trim().replace(/^(?:the|my)\s+/i, "").replace(APP_WORD, "").trim();
+
+/** The app in "open …": its name alone, and whether you said it is this computer's. */
+function openCommand(rest: string, explicit: boolean, here: boolean): Command {
+  const said = rest.trim().replace(TAIL, "");
+  const name = said.replace(ON_IT, "").replace(TAIL, "").replace(ITS, "");
+  here ||= name !== said;
+  return { kind: "open", app: clean(name), explicit: explicit || here || APP_WORD.test(name), ...(here ? { here } : {}) };
+}
+
+// The apps you said yes to, until Arcanus is reloaded.
+const allowed: string[][] = [];
+const appWords = (app: string) => {
+  const said = app.toLowerCase().replace(/\.exe$/, "").trim();
+  return (ALIASES[said] ?? said).split(/[^\p{L}\p{N}+#]+/u).filter(Boolean); // "+" kept: Notepad is not Notepad++
+};
+/** Whether `said` is `app`, or a shorter name for it ("chrome" for Google Chrome). Never a longer one. */
+const sameApp = (said: string, app: string) => {
+  const words = appWords(said), full = appWords(app);
+  return words.length > 0 && words.every((w) => full.includes(w));
+};
+/** You said yes: Arcanus may use this app until it is reloaded. */
+export const allowApp = (app: string) => void allowed.push(appWords(app));
+/** Whether you already let Arcanus use this app. */
+export const appAllowed = (app: string) => allowed.some((words) => sameApp(app, words.join(" ")));
 
 /** "save in notepad" -> ["save", "notepad"]: split at the last " in " (or `words`), when something follows it. */
 function splitApp(rest: string, words = "in|on|inside"): [string, string | undefined] {
@@ -110,8 +144,12 @@ export function deviceCommand(input: string): Command | null {
     const answer = bare.replace(/’/g, "'").replace(/,/g, "");
     if (YES.test(answer)) return { kind: "answer", yes: true };
     if (NO.test(answer)) return { kind: "answer", yes: false };
+    const to = askedFor.length ? answer.match(YES_TO)?.[1] : undefined;
+    if (to && (/^(?:it|that|them)$/i.test(to) || askedFor.some((app) => sameApp((openCommand(to, false, false) as { app: string }).app, app)))) return { kind: "answer", yes: true };
   }
-  const text = bare.replace(POLITE, "").trim();
+  const plain = bare.replace(POLITE, "").trim();
+  const text = plain.replace(USING, "");
+  const here = text !== plain; // "use my computer to open …"
   if (!text) return null;
   const note = text.match(NOTE)?.groups;
   if (note && (note.first || note.last)) {
@@ -128,9 +166,9 @@ export function deviceCommand(input: string): Command | null {
   if (SPEC.test(text) && MINE.test(text) && !/\b(?:you|your|arcanus)\b/i.test(text)) return { kind: "specs" };
 
   let m = text.match(/^(?:launch|start|fire up|open up)\s+(?!a\b|an\b|over\b)(.+)$/i);
-  if (m) return { kind: "open", app: clean(m[1]), explicit: true };
+  if (m) return openCommand(m[1], true, here);
   m = text.match(/^open\s+(.+)$/i);
-  if (m && !/^https?:|\s(?:and|then)\s/i.test(m[1])) return { kind: "open", app: clean(m[1]), explicit: APP_WORD.test(m[1].trim()) };
+  if (m && !/^https?:|\s(?:and|then)\s/i.test(m[1])) return openCommand(m[1], false, here);
 
   m = text.match(/^type\s+["“'](.+?)["”']\s*(?:(?:in|into)\s+(.+))?$/i);
   if (m) return { kind: "type", text: m[1], app: m[2] ? clean(m[2]) : undefined };

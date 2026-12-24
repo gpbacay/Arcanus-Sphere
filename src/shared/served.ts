@@ -13,6 +13,9 @@ export const ORT_PATH = `${origin}/ort/1.22.0-dev.20250409-89f8206ba4/`;
  *  there, the model is downloaded from Hugging Face instead, as it always was. */
 export const MODELS_PATH = `${origin}/models/`;
 
+/** ARC 1 (5.5 MB, kept by the service worker), as `load` of gpbacay-arcane/web takes it. */
+export const ARC1 = { model: `${origin}/arcane/arc1.onnx`, config: `${origin}/arcane/arc1.json`, wasmPaths: ORT_PATH };
+
 /** The voice and turn detectors (Silero, Smart Turn), shipped in public/vad. A worker is started from a blob: URL,
  *  where fetch("/vad/…") can't even be parsed: it has to be this whole address. */
 export const VAD_PATH = `${origin}/vad/`;

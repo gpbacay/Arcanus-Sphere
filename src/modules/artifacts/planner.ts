@@ -3,7 +3,7 @@
 // is a message Arcanus answers by itself, later. A page Arcanus or you made must not be able to leave one behind.
 // What the artifact sends is checked here, field by field: its frame is sealed, and its file is yours to edit.
 import { MAP, showPlace, trip } from "@/modules/location";
-import { agenda, asBranches, asChange, dateOf, draftPlan, jobSlots, keepDraft, linkTo, nextAt, parseWhen, planner, plannerChat, plans, repeats, runJob, sayRule, validRule, type JobKind } from "@/modules/planner";
+import { agenda, asBranches, asChange, dateOf, draftPlan, freshIdeas, ideaOf, jobSlots, judged, keepDraft, linkTo, momentOf, nextAt, parseWhen, planner, plannerChat, plans, repeats, runJob, sayRule, validRule, type JobKind } from "@/modules/planner";
 import { engine, runSearch } from "@/modules/search";
 import { browser, go, SEARCH } from "@/modules/web";
 import { ide, openFile, openNote, scripts, shortPath } from "@/modules/workspace";
@@ -14,12 +14,13 @@ const optional = (value: unknown, max = 200) => (typeof value === "string" && va
 
 /** What the Planner draws: everything on it, with every rule in words. */
 export function planTopic() {
-  const { ready, error, boards, maps, jobs, notes, running, draft, drafting, notice, undo, show } = planner.state;
+  const { ready, error, boards, maps, jobs, notes, running, draft, drafting, notice, undo, show, ideas } = planner.state;
   const rules = new Set([...jobs.map((j) => j.rule), ...boards.flatMap((b) => b.columns.flatMap((c) => c.tasks.flatMap((t) => t.every ?? [])))]);
   return {
     ready, error, maps, jobs, notes, running, draft, drafting, notice, undo, show,
     boards: boards.map(({ id, title, columns }) => ({ id, title, columns: columns.map(({ name, tasks }) => ({ name, tasks })) })),
     calendar: plans.CALENDAR,
+    ideas: Object.fromEntries(Object.entries(ideas).map(([place, list]) => [place, list.map(({ id, title, due, day, time, why }) => ({ id, title, due, day, time, why }))])),
     said: Object.fromEntries([...rules].map((r) => [r, sayRule(r)])),
     notify: typeof Notification === "undefined" ? "unsupported" : Notification.permission,
   };
@@ -84,9 +85,13 @@ async function open(data: unknown) {
   }
 }
 
-/** Text and a time in one line, as you would say it: "Call Ana friday 3pm" is a task called "Call Ana", due then. */
-function quick(line: unknown, to: unknown) {
-  const { board, column, event, day } = (to ?? {}) as { board?: string; column?: string; event?: boolean; day?: string };
+/** The suggestion that was in the field, if it was one of Arcanus's. */
+const idea = (id: unknown, place: unknown) => planner.state.ideas[text(place)]?.find((i) => i.id === id);
+
+/** Text and a time in one line, as you would say it: "Call Ana friday 3pm" is a task called "Call Ana", due then. `idea`:
+ *  the suggestion you saw as you wrote it. Adding that or something else is what the next ones are learned from. */
+async function quick(line: unknown, to: unknown) {
+  const { board, column, event, day, idea: seen } = (to ?? {}) as { board?: string; column?: string; event?: boolean; day?: string; idea?: string };
   const said = text(line, 300);
   if (!said) throw new Error("Write what it is first.");
   const read = parseWhen(said, new Date(), { lengths: true });
@@ -95,7 +100,10 @@ function quick(line: unknown, to: unknown) {
   const picked = day && dateOf(day) ? day.slice(0, 10) : undefined;
   const timed = read ? plans.timing(read) : {};
   if (picked && read && !read.dated && !repeats(read.rule) && timed.due) timed.due = `${picked}${timed.due.slice(10)}`;
-  return plans.addTask({ title, ...(read ? timed : picked ? { due: day } : {}), board: optional(board), column: optional(column) }, event === true).then(({ task }) => task.id);
+  const shown = idea(seen, event === true ? plans.CALENDAR : board);
+  const { task } = await plans.addTask({ title, ...(read ? timed : picked ? { due: day } : {}), board: optional(board), column: optional(column) }, event === true);
+  if (shown) void plans.learn((habits) => judged(habits, shown, ideaOf(title) === shown.id ? "taken" : "passed", momentOf(new Date())));
+  return task.id;
 }
 
 type Call = (...args: never[]) => unknown;
@@ -108,6 +116,12 @@ type Call = (...args: never[]) => unknown;
 export const plannerCalls = (onGesture: <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => R): Record<string, Call> => ({
   "planner.quick": quick,
   "planner.when": when,
+  /** You are about to add something: work out what to suggest now, not at the next look. */
+  "planner.ideas": () => freshIdeas(),
+  "planner.idea.skip": (id: string, place: string) => {
+    const shown = idea(id, place);
+    if (shown) return plans.learn((habits) => judged(habits, shown, "dismissed", momentOf(new Date())));
+  },
   "planner.agenda": (from: string, to: string) => {
     const [a, b] = [dateOf(text(from)), dateOf(text(to))];
     if (!a || !b || b.getTime() - a.getTime() > 62 * 86_400_000) throw new Error("That isn't a stretch of days.");

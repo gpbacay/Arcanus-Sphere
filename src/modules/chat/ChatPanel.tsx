@@ -7,6 +7,7 @@ import { voice } from "@/modules/voice";
 import { CHAT, closePane, pane, useChatInGraph, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
+import { OpenMenu } from "@/shared/ui/pop-menu";
 import { Composer } from "./Composer";
 import { discard, useBusyHere } from "./conversation";
 import { RenameField, startNew, UndoBar, useFresh } from "./Conversations";
@@ -111,6 +112,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
 
   useEffect(() => {
     if (!menuOpen) return;
+    menuRef.current?.querySelector("input")?.focus(); // not autoFocus: that comes before the menu is on screen
     const close = (event: MouseEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
     };
@@ -135,8 +137,8 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
           <Icon name="history" />
         </button>
         {menuOpen ? (
-          <div id={menuId} role="menu" className="menu" onKeyDown={(e) => e.key === "Escape" && !renaming && setMenuOpen(false)}>
-            <input className="field" value={query} placeholder="Search conversations" aria-label="Search conversations" autoFocus onChange={(e) => setQuery(e.target.value)} />
+          <OpenMenu id={menuId} aria-label="Conversations" anchor={(list) => list.closest<HTMLElement>(".panel-head")} onClose={() => setMenuOpen(false)} onKeyDown={(e) => e.key === "Escape" && !renaming && setMenuOpen(false)}>
+            <input className="field" value={query} placeholder="Search conversations" aria-label="Search conversations" onChange={(e) => setQuery(e.target.value)} />
             <div className="menu-list">
               {shown.map((chat) => (
                 // A row: the conversation, a check on the open one, then its rename and delete buttons.
@@ -181,7 +183,7 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
             >
               Delete every conversation
             </button>
-          </div>
+          </OpenMenu>
         ) : null}
       </div>
       <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => startNew(true)}>

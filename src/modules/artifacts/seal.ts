@@ -17,6 +17,8 @@ const TOKENS = [
   // Shape, state layers, elevation, motion, and the hover fills.
   "shape-xs", "shape-sm", "shape-md", "shape-lg", "shape-xl", "shape-full", "state-hover", "state-focus", "state-pressed",
   "disabled", "elevation-2", "elevation-3", "ease", "t-short", "t-medium", "t-long", "fill-1", "fill-2", "fill-3", "gap",
+  // The rows at the head of a pane, so an artifact's line up with the File System's beside it.
+  "strip-h", "toolbar-h",
   // Type: the families, and the roles (used with `font:`).
   "font-ui", "font-mono", "title-large", "title-medium", "title-small", "body-medium", "body-small", "label-large",
   "label-medium", "label-small",

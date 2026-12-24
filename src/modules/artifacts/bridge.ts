@@ -47,10 +47,11 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; aske
   cover: { stores: [cover], read: () => cover.state },
   // The live browser: its newest frame (a JPEG, base64) and where it is. Frames come only while someone watches.
   live: { stores: [live], read: () => live.state, asked: true },
-  // Every thought, its layout (src/modules/mind/layout.ts), and the one picked here or in the 3D graph.
+  // Every thought, its layout (src/modules/mind/layout.ts), the one picked here or in the 3D graph, the one pointed at
+  // there, and whether the list is minimized to its bar.
   mind: {
-    stores: [mind],
-    read: () => ({ thoughts: mind.state.thoughts, processes: processes(mind.state.thoughts), picked: mind.state.picked }),
+    stores: [mind, pane],
+    read: () => ({ thoughts: mind.state.thoughts, processes: processes(mind.state.thoughts), picked: mind.state.picked, pointed: mind.state.pointed, minimized: pane.state.thoughtsMin }),
   },
   // The search engine (modules/search) and the browser it reads the web with (modules/web), which the chat drives too.
   search: {
@@ -204,6 +205,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
     creditMap((Array.isArray(row) ? row : []).slice(0, 20).map(({ text, href }) => ({ text: String(text).slice(0, 200), ...(href ? { href: webAddress(href) } : {}) }))),
   "mind.clear": () => clearMind(),
   "mind.pick": (id: string | null) => pickThought(id),
+  "mind.minimize": (on: boolean) => pane.set({ thoughtsMin: on === true }),
   // The AR Engine's own buttons: Arcanus's power switch, and View in AR beside it (Artifacts.tsx draws that: the camera
   // and the QR code can't work sealed).
   power: onGesture((on: boolean) => setPower(Boolean(on))),

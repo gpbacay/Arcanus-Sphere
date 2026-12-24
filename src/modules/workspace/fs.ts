@@ -655,12 +655,14 @@ export async function restoreArtifact(name: string) {
  * Fingerprints (`print`) of the versions of each shipped artifact that Arcanus has shipped before. A copy that is
  * exactly one of them was never edited, so it is safe to replace: the fingerprint Arcanus keeps of the copy it last
  * wrote (printKey) is missing from homes made before it kept one, and those copies never updated. Add a version's
- * fingerprint here when a shipped artifact changes: node -e on the file's text, or the `print` above.
+ * fingerprint here when a shipped artifact changes (with LF and with CRLF line ends, as Windows serves it): node -e on the file's text, or the `print` above.
  */
 const SHIPPED_BEFORE: Record<string, string[]> = {
-  "graph-of-thought.html": ["625118225", "675861358", "579243203"],
-  "search-engine.html": ["2903988870", "567525691", "355730594", "2329954312", "2467542207", "651632212"],
-  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185", "3359245771", "2054520817"],
+  "graph-of-thought.html": ["625118225", "675861358", "579243203", "773556980", "2502046649", "1904794333", "3444311613"],
+  "search-engine.html": ["2903988870", "567525691", "355730594", "2329954312", "2467542207", "651632212", "700041328", "639920848"],
+  "planner-engine.html": ["2285902271", "3953136479", "222710762", "733907399"],
+  "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185", "3359245771", "2054520817", "352308883", "3570933363"],
+  "sphere.html": ["3465289790", "3757367486"],
 };
 
 /** Copy a shipped artifact in when it is missing, or when the copy is still one that was shipped before: a new version

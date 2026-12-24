@@ -38,7 +38,7 @@ export const assemble = () => ({ sections: [], report: [], used: 0 }), chatTurns
 export const deskSections = () => [], earlier = () => "", factsBlock = () => "", greeting = () => "hi", slug = same, titleFor = () => "";
 export const EARLIER = "", CALL_TURNS = [], NOT_ORDERS = "", ONLY_ASKED = "";
 // device, mind, location, web
-export const deviceCommand = nothing, movedOn = () => {}, plainText = same, sentTooSoon = no, writeNote = later;
+export const deviceCommand = nothing, movedOn = () => {}, permitted = nothing, plainText = same, sentTooSoon = no, writeNote = later;
 export const thought = () => "t", settle = () => {}, revise = () => {}, interrupted = () => {};
 export const MAP = "map.html", mapContext = () => "", savedCard = nothing, asLinks = () => undefined, go = later, SEARCH = "";
 // planner

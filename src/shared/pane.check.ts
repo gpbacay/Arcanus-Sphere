@@ -1,8 +1,8 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { AR_ENGINE, CHAT, chatClosed, chatInGraph, chatOpened, chatShown, closed, editorInArtifacts, GRAPH, onlyChat, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, type View } from "./sections.ts";
+import { AR_ENGINE, CHAT, chatClosed, chatInGraph, chatOpened, chatShown, closed, editorInArtifacts, GRAPH, onlyChat, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
 
-const blank = (): View => ({ left: null, center: "artifacts", right: "files", chat: true, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
+const blank = (): View => ({ narrow: false, left: null, center: "artifacts", right: "files", chat: true, thoughts: true, thoughtsMin: false, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
 
 // The chat floats over the AR Engine and the map while it is open, and is closed there without leaving them.
 let s = blank();
@@ -35,6 +35,15 @@ assert.deepEqual([chatShown(s), chatInGraph(s, false)], [true, false]);
 assert.equal(chatInGraph({ ...s, ...picked(s, GRAPH) }, false), true);
 assert.equal(chatInGraph(closed({ ...blank(), artifact: GRAPH }, "artifacts"), false), false);
 
+// The thoughts minimized: the chat under them is put away too, still open and in its place, and asking for it brings both
+// back. Over another artifact, or with the thoughts hidden, it isn't theirs to put away.
+s = { ...blank(), artifact: GRAPH, thoughtsMin: true };
+assert.deepEqual([chatShown(s), chatInGraph(s, false)], [false, true]);
+for (const back of [chatOpened(s, false), toggled(s, CHAT, false)]) assert.deepEqual([chatShown(back), back.thoughtsMin, back.artifact], [true, false, GRAPH]);
+assert.equal(chatShown({ ...s, thoughts: false }), true);
+s = chatOpened({ ...s, artifact: "world-map.html" }, false);
+assert.deepEqual([chatShown(s), s.thoughtsMin], [true, true]);
+
 // Over any other artifact it isn't drawn: opening it chooses its own tab, and closing that goes back to the artifact.
 s = { ...blank(), ...picked(blank(), "search-engine.html") };
 assert.equal(chatShown(s), false);
@@ -45,7 +54,7 @@ assert.equal(chatClosed(s, false).artifact, "search-engine.html");
 assert.equal(chatShown(closed(s, "artifacts")), false);
 
 // It goes with the Artifacts' section; with that pane closed, asking for the chat opens it.
-assert.equal(shownAt(shifted(blank(), "artifacts", "left"), "chat"), "left");
+assert.equal(shownAt(shifted(placed(shifted(blank(), "files", "center"), "files"), "artifacts", "left"), "chat"), "left");
 s = chatOpened(closed(blank(), "artifacts"), false);
 assert.deepEqual([s.center, s.artifact, chatShown(s)], ["artifacts", CHAT, true]);
 
@@ -76,6 +85,26 @@ assert.equal(editorInArtifacts({ ...open, right: null, artifact: "search-engine.
 assert.equal(filesDrawEditor({ ...open, expanded: "right" }), true);
 assert.equal(editorInArtifacts({ ...open, left: "artifacts", center: "files", right: null }), false);
 assert.deepEqual([onlyChat(open).center, onlyChat(open).right, onlyChat(open).front], [null, null, CHAT]);
+
+// The center is never left empty: the page still open fills it, and goes back to its own side when the center has one.
+s = closed(blank(), "artifacts");
+assert.deepEqual([s.right, shownAt(s, "files"), filesDrawEditor(s), editorInArtifacts(s)], ["files", "center", true, false]);
+s = placed(s, "artifacts");
+assert.deepEqual([shownAt(s, "artifacts"), shownAt(s, "files"), filesDrawEditor(s)], ["center", "right", false]);
+s = closed(shifted(blank(), "artifacts", "right"), "files"); // the same for the Artifacts, from either side
+assert.deepEqual([s.right, shownAt(s, "artifacts"), shownAt(s, "files")], ["artifacts", "center", null]);
+// One page on each side: the Artifacts take the center, unless the other is expanded over it.
+s = shifted(blank(), "artifacts", "left");
+assert.deepEqual([shownAt(s, "artifacts"), shownAt(s, "files")], ["center", "right"]);
+s = { ...s, expanded: "right" };
+assert.deepEqual([shownAt(s, "artifacts"), shownAt(s, "files")], ["left", "right"]);
+// Closed while a side was expanded, the center's page finds it expanded when it comes back.
+s = closed({ ...blank(), expanded: "right" }, "artifacts");
+assert.deepEqual([shownAt(s, "files"), placed(s, "artifacts").expanded], ["center", "right"]);
+assert.equal(shownAt(closed(s, "files"), "files"), null);
+// A phone has one page at a time and no center to fill: a file still opens as a page of its own.
+s = closed({ ...blank(), narrow: true }, "artifacts");
+assert.deepEqual([shownAt(s, "files"), filesDrawEditor(s)], ["right", false]);
 
 // The AR Engine is on screen by default, so it is not read with a message. Another artifact on screen is.
 assert.equal(runningArtifact({ ...blank(), artifact: "sphere.html" }), "");

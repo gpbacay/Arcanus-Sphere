@@ -22,11 +22,14 @@ export const chat: {
   here(): string;
   /** Show a conversation. False when it is gone. */
   open(id: string): boolean;
+  /** What you wrote since a time, oldest first within its conversation. */
+  said(since: number): { text: string; at: number; chat: string }[];
 } = {
   tell: () => undefined,
   ask: () => Promise.reject(new Error("The chat isn't open yet.")),
   here: () => "",
   open: () => false,
+  said: () => [],
 };
 
 const TICK = 15_000; // ponytail: up to 15 s late, a minute in a tab behind others (browsers slow its timers). A timer set to the next time if that matters.

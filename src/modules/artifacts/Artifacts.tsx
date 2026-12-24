@@ -10,7 +10,7 @@ import { CalendarCheck, AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { choosing, AR_ENGINE, CHAT, chatFloats, closeSettings, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, pickArtifact, restoreArtifactTab, SETTINGS, THOUGHTS, useChatInGraph, usePlace, type Section } from "@/shared/pane";
+import { choosing, AR_ENGINE, CHAT, chatFloats, closeSettings, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, showThoughts, pickArtifact, restoreArtifactTab, SETTINGS, THOUGHTS, useChatInGraph, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { PaneControls } from "@/shared/ui/pane-controls";
@@ -116,6 +116,7 @@ function ArtifactsPane({ pages, ar, chat, at, wide, front }: { pages: ArtifactPa
   const file = active?.file;
   // The Graph of Thought, beside the Graph Engine's 3D graph. None while it is turned off.
   const thoughtsOpen = useStore(pane, (s) => s.thoughts);
+  const thoughtsMin = useStore(pane, (s) => s.thoughts && s.thoughtsMin); // only its bar shows, and no chat under it: the − in it (graph-of-thought.html)
   const list = active?.id === GRAPH ? files?.find((f) => f.name === THOUGHTS) : undefined;
   const chatHere = useChatInGraph() && active?.id === GRAPH; // under the thoughts, or alone while they are hidden or off
   // The chat floats over the AR Engine and the map (globals.css, data-float). The page inside is told how much of it
@@ -233,7 +234,7 @@ function ArtifactsPane({ pages, ar, chat, at, wide, front }: { pages: ArtifactPa
         </div>
         <div className="art-controls">
           {list ? (
-            <button type="button" className="icon-btn" aria-label="Thoughts" aria-pressed={thoughtsOpen} title={thoughtsOpen ? "Hide the thoughts" : "Show the thoughts"} onClick={() => pane.set({ thoughts: !thoughtsOpen })}>
+            <button type="button" className="icon-btn" aria-label="Thoughts" aria-pressed={thoughtsOpen && !thoughtsMin} title={thoughtsOpen && !thoughtsMin ? "Hide the thoughts" : "Show the thoughts"} onClick={() => (thoughtsOpen && !thoughtsMin ? pane.set({ thoughts: false }) : showThoughts())}>
               <PanelRight size={15} />
             </button>
           ) : null}
@@ -263,8 +264,8 @@ function ArtifactsPane({ pages, ar, chat, at, wide, front }: { pages: ArtifactPa
             <div className="art-split">
               <div className="art-main">{active!.view}</div>
               {(list && thoughtsOpen) || chatHere ? (
-                <aside className="thought-drawer" aria-label="Graph of Thought">
-                  {list && thoughtsOpen ? <Frame file={list} label={artifactTitle(list)} fill /> : null}
+                <aside className="thought-drawer" aria-label="Graph of Thought" data-min={(list && thoughtsMin) || undefined}>
+                  {list && thoughtsOpen ? <Frame file={list} label={artifactTitle(list)} fill={!thoughtsMin} /> : null}
                   {chatHere ? chat : null}
                 </aside>
               ) : null}

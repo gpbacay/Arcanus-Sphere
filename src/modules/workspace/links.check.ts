@@ -115,6 +115,7 @@ assert.deepEqual(thoughtTargets(["self.md · 2", "memory/plan.md · name", "web:
 assert.deepEqual(thoughtTargets(["source/src/app/page.tsx · 3", "source/README.md", "Asia/Tokyo"], [...files, ".arcanus/source"]), [".arcanus/source"]); // a file the graph doesn't draw: the folder it is in
 const web = thoughtWeb(thoughts, files, 2000);
 assert.deepEqual(web.placed.map((p) => `${p.id}@${p.group}`), ["t3@0", "t4@0", "t5@0", "t1@1", "t2@1"]); // the newest reasoning first
+assert.deepEqual(web.placed.filter((p) => p.root).map((p) => p.id), ["t3", "t1"]); // what each reasoning grew from, drawn as a folder is
 assert.deepEqual(web.edges, [["t3", "t4"], ["t3", "t5"], ["t4", "t5"], ["t1", "t2"]]);
 assert.deepEqual(web.after, [["t2", "t3"]]); // one reasoning's end to the next one's start, so the web is one
 assert.deepEqual(web.ties, [{ thought: "t4", node: ".arcanus/memory/plan.md", ends: 1060 + LINGER }, { thought: "t5", node: ".arcanus/self.md", ends: null }]);

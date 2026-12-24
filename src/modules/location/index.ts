@@ -20,6 +20,7 @@ import {
   nearest,
   placeLabel,
   placeLine,
+  ROUGH,
   simplify,
   steady,
   suggestions,
@@ -171,8 +172,8 @@ function keep(fix: Fix) {
 }
 
 /**
- * Where you say you are, pinned on the world map when the device's location isn't shared. It stands in as your position,
- * for the map, directions and "where am I", until a real reading comes in.
+ * Where you say you are, pinned on the world map when the device's location isn't shared, or is only a rough guess. It
+ * stands in as your position, for the map, directions and "where am I", until a real reading comes in (geo steady).
  */
 export function setMyLocation(lat: number, lon: number) {
   const fix: Fix = { lat, lon, accuracy: 0, at: Date.now(), manual: true };
@@ -195,6 +196,7 @@ export function forgetMyLocation() {
     /* storage blocked: nothing was kept */
   }
   if (trip.state.current) trip.set({ current: withoutYou(trip.state.current) });
+  if (gps.state.status === "live") void recalibrate(); // the device's own reading, rough as it is, was held back by the pin
 }
 
 /** Follow this device's position live. Asks for permission the first time; safe to call again. */
@@ -239,7 +241,8 @@ export async function askLocation() {
 
 /**
  * Take the position again, from scratch: a fresh reading (none cached), kept as it comes rather than steadied. For when
- * the dot is in the wrong place: a fix that claimed a good accuracy would otherwise hold it there. The watch carries on.
+ * the dot is in the wrong place: a fix that claimed a good accuracy would otherwise hold it there. A rough reading is no
+ * correction, so it is weighed as any other: asking again never trades a street for a city. The watch carries on.
  */
 export async function recalibrate(): Promise<Fix | null> {
   await askLocation();
@@ -247,7 +250,8 @@ export async function recalibrate(): Promise<Fix | null> {
   return new Promise((resolve) =>
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        keep(reading(pos));
+        const fresh = reading(pos);
+        keep(fresh.accuracy > ROUGH ? steady(gps.state.fix, fresh) : fresh);
         resolve(gps.state.fix);
       },
       (err) => {
