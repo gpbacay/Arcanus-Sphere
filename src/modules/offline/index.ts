@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { MAPLIBRE } from "@/shared/maplibre";
 
 /**
  * Register the offline service worker and resolve once it controls the page, so every download the engines start
@@ -24,10 +25,10 @@ export async function offlineReady() {
         new Promise((resolve) => setTimeout(resolve, 4000)),
       ]);
     }
-    // Files this page loaded before the worker took over (first visit): cache them too.
+    // Files this page loaded before the worker took over (first visit): cache them too, and the world map's, not loaded yet.
     navigator.serviceWorker.controller?.postMessage({
       type: "cache",
-      urls: [location.href, ...performance.getEntriesByType("resource").map((e) => e.name)],
+      urls: [location.href, ...MAPLIBRE.map((path) => new URL(path, location.href).href), ...performance.getEntriesByType("resource").map((e) => e.name)],
     });
   } catch {
     /* no offline support in this browser session */

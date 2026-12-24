@@ -486,6 +486,8 @@ assert.equal(closestCalled(places, "Paris, Texas"), null); // not kept here: sai
 assert.equal(closestCalled(shipped, "davao city")?.place[0], "Davao");
 assert.equal(closestCalled(shipped, "USA")?.place[0], "Paris"); // a country: its biggest city of those kept
 assert.equal(closestCalled(shipped, "Japan", 48, 2)?.place[0], "Tokyo");
+const panamas: Place[] = [["Panama City", "Florida", "United States of America", 30.16, -85.66, 161721], ["Panama City", "Panama", "Panama", 8.97, -79.53, 1281000]];
+assert.equal(closestCalled(panamas, "Panama", 42, -71)?.place[2], "Panama");
 
 // A kind of place to travel from, by what it is. A name with those words in it is still a name.
 for (const [q, kind] of [["nearest train station", "train station"], ["the closest railway station", "train station"], ["airport", "airport"], ["airport near me", "airport"], ["MRT station", "subway station"], ["nearest bus terminal", "bus station"], ["ferry terminal", "ferry terminal"]] as const)

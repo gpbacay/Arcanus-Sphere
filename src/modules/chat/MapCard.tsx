@@ -55,7 +55,7 @@ export function MapCard({ card }: { card: Card }) {
           {tiles.map((t) => (
             // With CORS, so the service worker can keep it: a place seen here still shows offline, as on the map.
             // eslint-disable-next-line @next/next/no-img-element
-            <img key={`${t.left},${t.top}`} src={`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`} alt="" crossOrigin="anonymous" loading="lazy" draggable={false} style={{ left: t.left, top: t.top }} />
+            <img key={`${t.left},${t.top}`} src={`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`} alt="" crossOrigin="anonymous" loading="lazy" draggable={false} style={{ left: t.left, top: t.top }} onError={(e) => (e.currentTarget.hidden = true)} />
           ))}
           {way ? (
             <svg width={BOX.width} height={BOX.height}>

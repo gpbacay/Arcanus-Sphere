@@ -24,8 +24,8 @@
 // first time it makes one, until Arcanus restarts). They go through the same checks as a script's, and anything but
 // reading waits for a press or a key in the artifact, as the CALLS here that write or reach out do. Its own store
 // needs neither: it reaches no file but its own.
-import maplibrePkg from "maplibre-gl/package.json";
 import { dispatcher, known, type Dispatch } from "@/modules/codemode";
+import { MAPLIBRE } from "@/shared/maplibre";
 import { askLocation, clearWay, dropPin, gps, mapRoute, nearPlace, placeName, progress, recalibrate, reroute, setMyLocation, forgetMyLocation, showPlace, suggestPlaces, trip, type Spot } from "@/modules/location";
 import { clearMind, mind, pickThought, processes } from "@/modules/mind";
 import { PLANNER } from "@/modules/planner";
@@ -125,7 +125,7 @@ const FETCHABLE = [
 
 /** Libraries too big to write into a page, handed in as text. MapLibre's files are copied by scripts/copy-maplibre.mjs. */
 const LIBS: Record<string, string[]> = {
-  maplibre: ["maplibre-gl.mjs", "maplibre-gl-worker.mjs", "maplibre-gl.css"].map((f) => `/maplibre/${maplibrePkg.version}/${f}`),
+  maplibre: MAPLIBRE,
 };
 const libs = new Map<string, Promise<string[]>>();
 function lib(name: string) {

@@ -226,13 +226,12 @@ export function closestCalled(places: Place[], query: string, lat?: number, lon?
     return places.filter((p) => [plain(p[0]), `${plain(p[0])} city`].some((name) => name === q || name === `${q} city`) && within.every((area) => plain(`${p[1]}, ${p[2]}`).includes(area)));
   };
   const country = withCountry(query)?.name;
+  // A country on its own is its biggest city, which is what the answer then names: Panama is not Panama City, Florida.
+  const land = country && !country.includes(",") ? plain(country) : null;
+  const cities = land ? places.filter((p) => plain(p[2]) === land || plain(p[2]).startsWith(`${land} `)) : [];
+  if (cities.length) return { place: cities.reduce((a, b) => (b[5] > a[5] ? b : a)), others: 0 };
   const named = [query, ...(country ? [country] : [])].map(called).find((found) => found.length);
-  if (!named) {
-    // A country on its own is its biggest city, which is what the answer then names.
-    const land = country && !country.includes(",") ? plain(country) : null;
-    const cities = land ? places.filter((p) => plain(p[2]) === land || plain(p[2]).startsWith(`${land} `)) : [];
-    return cities.length ? { place: cities.reduce((a, b) => (b[5] > a[5] ? b : a)), others: 0 } : null;
-  }
+  if (!named) return null;
   const score = (p: Place) => (lat === undefined || lon === undefined ? -p[5] : distanceKm(lat, lon, p[3], p[4]));
   const best = named.reduce((a, b) => (score(b) < score(a) ? b : a));
   return { place: best, others: named.length - 1 };
