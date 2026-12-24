@@ -201,7 +201,7 @@ try {
   // A clean slate for accounts and conversations; the model caches (Cache Storage) are kept.
   await send("Storage.clearDataForOrigin", { origin: URL_.slice(0, -1), storageTypes: "local_storage,indexeddb,file_systems" });
   if (control) await send("Storage.clearDataForOrigin", { origin: URL_.slice(0, -1), storageTypes: "cache_storage" }); // the models come back from /models/
-  await send("Page.navigate", { url: URL_ });
+  await send("Page.navigate", { url: `${URL_}login` }); // "/" is the landing page until someone is signed in
 
   // Signing in: a wrong password is refused, a new account is let in.
   await until("the sign-in form", () => page(`!!document.querySelector('.signin-pane')`));
@@ -537,7 +537,9 @@ try {
   await until("the artifact deleted", () => page(`!${tab("e2e-clock.html")}`));
   const shippedOff = await ask("delete the world map");
   if (!/turned it off instead/.test(shippedOff.reply)) throw new Error(`A shipped artifact was not kept: ${shippedOff.reply}`);
-  await ask("turn on the world map");
+  // Not ask(): once the map opens the chat is its search bar, which shows the answer without the message it answers.
+  await type(".composer textarea", "turn on the world map");
+  await enter();
   await until("the world map back", () => page(`!!${tab("world-map.html")}`));
   // Closed again, as the other steps run: an open pane redraws with every word and slows SmolLM2 past the timeout here.
   await click('[aria-label="Close Artifacts"]');

@@ -12,6 +12,7 @@ import { MAP, mapContext } from "@/modules/location";
 import { claimsPlanWork, draftSentTooSoon, planNote, plannerChat, plannerCommand } from "@/modules/planner";
 import { go, SEARCH } from "@/modules/web";
 import { asLinks } from "@/shared/html";
+import { online } from "@/shared/net";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { claimsFileWork, lastMade, madeSentTooSoon, makeCommand, runAsked, saveCode, FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Made, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, runningArtifact } from "@/shared/pane";
@@ -886,7 +887,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       voicing(said)();
       finish(k.line, [...trace, ...steps, fromAlmanac(k)]);
     };
-    if (known && !(known.volatile && navigator.onLine && !fresh(known.asOf))) {
+    if (known && !(known.volatile && online() && !fresh(known.asOf))) {
       sayKnown(known);
       return;
     }
@@ -916,7 +917,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
         finish(line, [...trace, { label: "From your books", description: passages[0].book }]);
         return;
       }
-      if (navigator.onLine && worldly(query)) {
+      if (online() && worldly(query)) {
         // It searches, reads and searches again until the sites agree (brain research): each step shows here as it runs.
         const searching = (doing: string) => show([...trace, { label: "Not in my books", description: doing, status: "active" }]);
         searching("Searching the web, then checking it");
@@ -951,7 +952,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     // A fact with one exact answer, and no book, almanac or web to read it from: the small model on this device would
     // invent one. A cloud model of your own knows far more, and is asked.
     if (factual && !web && !handedOver && !cloudOn() && worldly(query) && asksForExact(meant.text)) {
-      return admit(`I won't guess that. It isn't in my books or my almanac, and ${navigator.onLine ? "the web didn't answer" : "I'm offline"}, so I can't check it.`, "Nothing to check it against");
+      return admit(`I won't guess that. It isn't in my books or my almanac, and ${online() ? "the web didn't answer" : "I'm offline"}, so I can't check it.`, "Nothing to check it against");
     }
     // A tool or a web result is spoken as it is. SmolLM2 rewrites those into something else, so it is not called.
     // A note about Arcanus, including who made it, is written by SmolLM2.

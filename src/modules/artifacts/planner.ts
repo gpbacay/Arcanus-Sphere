@@ -7,6 +7,7 @@ import { agenda, asBranches, asChange, dateOf, draftPlan, freshIdeas, ideaOf, jo
 import { engine, runSearch } from "@/modules/search";
 import { browser, go, SEARCH } from "@/modules/web";
 import { ide, openFile, openNote, scripts, shortPath } from "@/modules/workspace";
+import { online } from "@/shared/net";
 import { CHAT, chatLine, GRAPH, openArtifact, openPane } from "@/shared/pane";
 
 const text = (value: unknown, max = 200) => String(value ?? "").trim().slice(0, max);
@@ -71,7 +72,7 @@ async function open(data: unknown) {
       return void runSearch();
     case "place": {
       openArtifact(MAP);
-      if (!(await showPlace(value))) throw new Error(`I couldn't find a place called ${value}${navigator.onLine ? "" : " in the cities I keep offline"}.`);
+      if (!(await showPlace(value))) throw new Error(`I couldn't find a place called ${value}${online() ? "" : " in the cities I keep offline"}.`);
       return;
     }
     case "chat":

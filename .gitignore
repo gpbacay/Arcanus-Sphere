@@ -56,6 +56,9 @@ next-env.d.ts
 # three.js and its addons, for the sphere artifact, copied by scripts/copy-three.mjs
 /public/three/
 
+# The list of the build's files, for the service worker (scripts/offline-files.mjs)
+/public/offline.json
+
 # Models fetched by `npm run models` (scripts/fetch-models.mjs)
 /public/models/
 

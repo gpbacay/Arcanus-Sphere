@@ -8,6 +8,7 @@
 // int8 CPU build fails there. Its own worker, so Silero keeps scoring frames and Moonshine keeps writing meanwhile.
 // ponytail: GPU only. A CPU fallback would pay off on a fast desktop CPU; add it behind a measured warm-up time.
 import * as ort from "onnxruntime-web/webgpu";
+import { fetchOut } from "@/shared/net";
 import { MODELS_PATH, ORT_PATH } from "@/shared/served";
 import { features, FRAMES, MELS, SAMPLES } from "./turn";
 
@@ -32,7 +33,7 @@ async function model() {
   let response = await cache.match(REMOTE);
   if (!response) {
     response = await fetch(`${MODELS_PATH}${REPO}/${FILE}`).catch(() => undefined);
-    if (!response?.ok) response = await fetch(REMOTE);
+    if (!response?.ok) response = await fetchOut(REMOTE);
     if (!response.ok) throw new Error(`The turn detector didn't load (HTTP ${response.status}).`);
     await cache.put(REMOTE, response.clone());
   }

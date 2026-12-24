@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -15,9 +14,14 @@ const gilroy = localFont({
   display: "swap",
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+// IBM Plex Mono (SIL Open Font License, see fonts/plex-mono/License.txt), from IBM's own release. In the project, not
+// fetched from Google by the build: `npm run build` and `npm run dev` need no internet.
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/plex-mono/IBMPlexMono-Regular.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/plex-mono/IBMPlexMono-Medium.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/plex-mono/IBMPlexMono-SemiBold.woff2", weight: "600", style: "normal" },
+  ],
   variable: "--font-plex-mono",
   display: "swap",
 });

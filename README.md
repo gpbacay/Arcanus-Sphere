@@ -200,14 +200,25 @@ Its View in AR button opens the AR view (`/ar`). On a desktop it shows a QR code
 
 The phone's camera needs HTTPS. To try it on a phone, run `npm run dev:https` and open the computer's network address, or use a tunnel, then edit the link in the QR dialog (or set `NEXT_PUBLIC_APP_URL`).
 
+## The landing page
+
+`/` is the landing page (`src/modules/landing`) for whoever isn't signed in, and Arcanus for whoever is (`src/app/Door.tsx`). Its buttons go to `/signup` and `/login`, which are Arcanus behind its sign-in form; once you are in, the address becomes `/`, and signing out goes back to the landing page. A visitor loads none of Arcanus's code and no models until they press one. Its pictures (`public/landing`) are the app as it runs: take them again when the app's look changes. It works offline like the rest.
+
 ## Offline
 
-Arcanus is an offline-first PWA, so you can install it from the browser's address bar. After one visit it works with no network at all, and with `npm run models` even that first visit needs nothing but this server.
+Arcanus is an offline-first PWA, so you can install it from the browser's address bar. After one visit it works with no network at all and no server, and with `npm run models` even that first visit needs nothing but this server. Settings, Offline says what is on this device: Arcanus itself, the language model, the voice and speech to text.
 
-- `public/sw.js` serves the page from cache, and refreshes it in the background when online. It also caches the app's code, the ARC 1 weights and the ONNX Runtime files (served from `/ort/`, not a CDN).
+- **The whole app is kept, opened or not.** `npm run build` ends by listing every file it made in `public/offline.json` (`scripts/offline-files.mjs`), and `public/sw.js` keeps all of them (about 63 MB) on the first visit, so the code editor or the Graph Engine opens offline even if you never opened it before. Only the AR engine (30 MB, for a phone's camera) waits until it is used. Build with `npm run build`: `next build` alone makes no list, and then only what a page loaded is kept.
+- **A new deploy never breaks the one you have.** Pages come from the network when there is one, but the kept page is replaced last, once every file the new one needs is here. Cut off halfway, you still open the version before, and the next visit goes on from there.
+- **A bad network counts as none.** A page or file that takes over 4 seconds, or a server that answers 5xx, is answered from what is kept, and the wait is made once, not for every file.
+- **Offline mode** (Settings, Offline; the network item in the status bar opens it) keeps Arcanus off the internet even when there is a network: no web pages, map downloads, model downloads, cloud model, MCP servers or GitHub. A download under way stops at once and goes on from there when you switch back. This computer and its own network are still reached (Arcanus's server, a page at localhost, an Ollama here). Everything that would reach out asks `src/shared/net.ts` first; use its `online()`, `fetchOut()` or `isLocal()` for anything new, never `navigator.onLine`. What you type in the terminal is yours: it isn't stopped.
+- A model that couldn't download is asked for again when the internet is back, without a reload.
+- The fonts are in the project, so the build needs no internet either.
 - Transformers.js and the voice worker keep SmolLM2 and Paradee in their own Cache Storage, which they read before the network. The service worker leaves them alone, so nothing is stored twice.
 - The engines start only after the service worker controls the page, so everything they download is kept. Paradee speaks one silent sentence at load to warm up.
 - The app asks the browser for persistent storage, so the models aren't evicted.
+
+What still needs a connection: web pages and searches, directions along real roads, and map areas you haven't looked at.
 
 The service worker only registers in production builds (`npm run build && npm start`). `npm run dev` unregisters it, so stale caches never hide code changes.
 
@@ -217,7 +228,7 @@ Arcanus is a modular monolith: one Next.js app, split into feature modules that 
 
 ```
 src/
-  app/            composition root: page.tsx wires the modules together and boots the engines
+  app/            composition root: Arcanus.tsx wires the modules together and boots the engines; page.tsx is the front page
   modules/
     brain/        routing (routes.ts, measured by routing.check.ts), skills (skills.ts), ARC 1 arguments (arc1.ts), knowledge.ts, ARCANE from `gpbacay-arcane`
     harness/      personality, tools, MCP, and context engineering (skill files, the context budget)
@@ -231,13 +242,14 @@ src/
     artifacts/    the Artifacts pane: a tab for each artifact, the sealed frame a file artifact runs in (seal.ts), the bridge that is its only way in (bridge.ts), and the libraries it may import (modules.ts)
     chat/         conversations (store.ts), answering (conversation.ts), the chat panel UI
     sphere/       what the sphere artifact is told (body.ts), its frame budget (pace.ts), and AR, which keeps its own copy of the orb (orb.ts)
-    offline/      service worker registration, online status
+    offline/      service worker registration, what of the app is kept on this device, online status
+    landing/      the front page, for whoever isn't signed in: its words (content.ts), its look (landing.css), how a reply is made beside the real orb (Reply.tsx, sphere's OrbStage.tsx), the sphere as dots behind the first picture (DotSphere.tsx)
   shared/         kernel every module may use: Store, Engine, Boundary, Lru, the HTML reader, the side-pane state, UI components
 ```
 
 - **Boundaries.** A module is imported only as `@/modules/<name>` (its `index.ts`). `npm run lint` fails on deep imports, on relative imports between modules, and on `shared/` depending on a module.
 - **Adding a skill.** Add a route with seed phrasings to `ROUTES` in `src/modules/brain/routes.ts`, and its `run` to `SKILLS` in `skills.ts`. Routing, memory and the chat pick it up; run `npm run check` to see routing hold up.
-- **Adding an engine.** Export an `Engine` from its module and append it to `ENGINES` in `src/app/page.tsx`: it boots on its own and gets a status pill.
+- **Adding an engine.** Export an `Engine` from its module and append it to `ENGINES` in `src/app/Arcanus.tsx`: it boots on its own and gets a status pill.
 - **Graceful degradation.** Engines load independently. Routing needs no model; without ARC 1, a time question answers with this device's time; without SmolLM2, Arcanus still answers time, math and questions about itself (from recalled notes); without Paradee or Web Audio, replies are text only; without WebGL, the sphere artifact shows a CSS orb in its place, and an error in it shows at the top of its pane; if the chat crashes, an error boundary keeps the rest alive.
 - **Loading.** The page is prerendered with skeletons: the conversation skeleton until saved chats are read; the sphere artifact shows a CSS orb until three.js and the orb have loaded. Each part of the chat reads only its own slice of state, so a streamed token re-renders the reply being written and nothing else.
 - **Caching.** The service worker caches the app, ARC 1 and the ONNX runtime; Transformers.js and the voice worker cache the model weights. In memory, a text prompt seen before is answered from the reply cache (decoding is greedy, so the model would write the same words), and a sentence spoken before replays without running Paradee. Chats are saved to IndexedDB in the background, batched, and flushed when the tab is hidden or closed.
@@ -247,4 +259,4 @@ Three checks, from fast to whole:
 
 - `npm run check` runs the pure logic in Node: routing on held-out messages, retrieval, text handling, accounts.
 - `npm run eval` scores what SmolLM2 writes for a fixed set of messages, built into the same prompts the app sends (needs `npm run models`). A prompt or model change has to beat its count; `npm run eval -- HuggingFaceTB/SmolLM2-360M-Instruct` scores the larger model.
-- `npm run build && npm run e2e` boots the built app in Chrome and checks signing up, the greeting, the models loading, a sum, a written reply and a reload. Add `-- --offline` to prove a boot with every outside host blocked. `-- --shots <dir>` saves pictures of the app (desktop, a reply's trace, Settings, a phone) into `<dir>` and stops. `-- --voice` talks to it instead, through a fake microphone (Windows: System.Speech says the lines): a sentence said in two breaths must be one message. Add `--control` to keep Smart Turn from loading and see the pause alone decide.
+- `npm run build && npm run e2e` boots the built app in Chrome and checks signing up, the greeting, the models loading, a sum, a written reply and a reload. Add `-- --offline` to prove a boot with every outside host blocked. `npm run e2e:offline` goes further, in half a minute: one visit, then the server is stopped too, and every page has to open; `-- --models` downloads the small models once and has a new Chrome answer with nothing to reach. `-- --shots <dir>` saves pictures of the app (desktop, a reply's trace, Settings, a phone) into `<dir>` and stops. `-- --voice` talks to it instead, through a fake microphone (Windows: System.Speech says the lines): a sentence said in two breaths must be one message. Add `--control` to keep Smart Turn from loading and see the pause alone decide.

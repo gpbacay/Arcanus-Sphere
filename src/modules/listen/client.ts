@@ -9,6 +9,7 @@
 // mid-sentence instead of after you finish. Early in each pause Smart Turn (turn.worker.ts) hears whether you are done:
 // done, and the turn ends sooner than the pause alone would end it; not done, and it waits for the rest.
 import { afterGpu } from "@/shared/boot";
+import { tellWorker } from "@/shared/net";
 import { Store, IDLE, errorText, startWorker, type Engine, type LoadState } from "@/shared/store";
 import { voice } from "@/modules/voice";
 import { covers, detectorFree, FPS, FRAME, Loudness, RATE, Segmenter } from "./segment";
@@ -236,9 +237,11 @@ class Listen {
     this.turnTried = true;
     const worker = new Worker(new URL("./turn.worker.ts", import.meta.url), { type: "module" });
     this.turn = worker;
+    const untell = tellWorker(worker);
     let settle = () => {};
     const drop = () => {
       settle();
+      untell();
       worker.terminate();
       this.turn = null;
       this.turnReady = false;

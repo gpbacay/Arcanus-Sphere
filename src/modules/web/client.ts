@@ -16,10 +16,11 @@
 import { challenge, type Page, type Result } from "@/shared/html";
 import { Lru } from "@/shared/lru";
 import { videoId, wantsVideo, youtubeSearch, type Media, type Video } from "@/shared/media";
+import { isLocal, offlineMode, online, watchNet, whyOffline } from "@/shared/net";
 import { openArtifact, showWork } from "@/shared/pane";
 import { Store, errorText } from "@/shared/store";
 import { closeLive, liveEvents, openLive, showLive, sweepLive } from "./live";
-import { play } from "./Player";
+import { play, stopVideo } from "./Player";
 import { MAX_TABS, afterClose, opened, tabTitle, type Strip } from "./tabs";
 
 /** The search engine's tab: its file in .arcanus/artifacts/. */
@@ -122,11 +123,12 @@ export function toTarget(input: string): string {
 }
 
 async function relay<T>(params: string): Promise<T> {
+  if (!online()) throw new Error(whyOffline());
   let res: Response;
   try {
     res = await fetch(`/api/web?${params}`, { headers: { "x-arcanus": "web" } });
   } catch {
-    throw new Error("No connection to the internet.");
+    throw new Error(whyOffline());
   }
   const data = await res.json().catch(() => ({ error: `The browser relay answered ${res.status}.` }));
   if (!res.ok || data.error) throw new Error(data.error ?? `The browser relay answered ${res.status}.`);
@@ -146,6 +148,7 @@ const THIN = 200;
  */
 async function fetchPage(t: TabState, url: string, light: boolean): Promise<View> {
   const web = /^https?:/i.test(url);
+  if (!online() && !isLocal(url)) throw new Error(whyOffline()); // localhost and your own network still open
   let quick: Page | null = null;
   if (light && web) {
     quick = await relay<Page>(`url=${encodeURIComponent(url)}`).catch(() => null);
@@ -318,6 +321,21 @@ export function emptyTab() {
   patch(t, { view: null, error: "", loading: "", live: false });
 }
 
+// Offline mode switched on: what is already open stops reaching out too. A live page is a real browser's, which goes on
+// loading by itself, so it is closed; its tab keeps the address, and Reload opens it again.
+if (typeof window !== "undefined")
+  watchNet(() => {
+    if (!offlineMode()) return;
+    stopVideo();
+    for (const t of tabs.values()) {
+      const at = named.get(t.id)?.url || (t.view?.kind === "page" ? t.view.page.url : t.loading);
+      if (!t.live || (at && isLocal(at))) continue;
+      t.seq++;
+      void closeLive(t.id);
+      patch(t, { view: null, live: false, loading: "", error: whyOffline() });
+    }
+  });
+
 // —— Tabs ——
 
 /** A new tab, shown, with `address` open in it when there is one. `after`: the tab it came from, which it goes next to
@@ -400,6 +418,7 @@ export const liveShown = () => !!tabs.get(activeId)?.live;
 /** Play a video that was found. */
 export function playVideo(id: string) {
   const video = videos.get(id);
+  if (video && !online()) return patch(here(), { error: whyOffline() });
   if (video) play(video);
 }
 
@@ -431,6 +450,7 @@ export async function searchMore(what: "media" | "images") {
 /** A picture of something that was found, for the search engine: sealed, it can load none itself. */
 export async function picture(url: string): Promise<Blob> {
   if (!pictures.has(url)) throw new Error("That picture isn't in what was found.");
+  if (!online()) throw new Error(whyOffline());
   const res = await fetch(`/api/web?picture=${encodeURIComponent(url)}`, { headers: { "x-arcanus": "web" } });
   if (!res.ok) throw new Error(`The picture didn't come (${res.status}).`);
   return res.blob();

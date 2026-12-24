@@ -2,6 +2,7 @@
 // saves it: a download cut short (Qwen3 is 570 MB) started again from zero, and a failed save was only logged, so the
 // model downloaded again on every visit. Here a file is saved in parts as it arrives, into the cache Transformers.js
 // already uses, so what it kept before is still found, and a cut download continues from its last part.
+import { fetchOut, online } from "./net.ts";
 import { MODELS_PATH } from "./served.ts";
 
 const CACHE = "transformers-cache";
@@ -50,7 +51,7 @@ async function ask(urls: string[], from: number, signal: AbortSignal) {
   let failure: unknown;
   for (const url of urls) {
     try {
-      const res = await fetch(url, { signal, headers: from ? { Range: `bytes=${from}-` } : {} });
+      const res = await fetchOut(url, { signal, headers: from ? { Range: `bytes=${from}-` } : {} });
       if (res.ok || res.status === 416) return res;
       void res.body?.cancel();
       if (res.status !== 404) failure = new Error(`HTTP ${res.status} downloading the model`);
@@ -124,7 +125,7 @@ export async function keep(urls: string[], onBytes: (loaded: number, total: numb
         return true;
       } catch (err) {
         if ((err as Error).name === "QuotaExceededError") throw new Error("There isn't room on this device for this model");
-        if (++failed > 8 || !navigator.onLine) throw err;
+        if (++failed > 8 || !online()) throw err;
         await new Promise((resolve) => setTimeout(resolve, Math.min(failed, 5) * 2000));
       } finally {
         clearTimeout(stall);

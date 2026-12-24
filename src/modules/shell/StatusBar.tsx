@@ -10,9 +10,11 @@ import { MAP } from "@/modules/location";
 import { useOnline } from "@/modules/offline";
 import { agenda, dateOf, planner, sayRule, showPlanner } from "@/modules/planner";
 import { voice } from "@/modules/voice";
+import { offlineMode } from "@/shared/net";
 import { credits, pane, shownAt } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
+import { openSettings } from "./Settings";
 
 const MODEL_STATE = { idle: "waiting", loading: "loading", ready: "ready", error: "didn't load" } as const;
 
@@ -96,10 +98,15 @@ export function StatusBar() {
       <NextUp />
       <span className="status-gap" />
       <MapCredits />
-      <span className="status-item" title={online ? "Online: only the pages and searches you ask for leave this device" : "Offline: everything but the web still works"}>
+      <button
+        type="button"
+        className="status-item status-net"
+        title={`${online ? "Online: only the pages and searches you ask for leave this device" : offlineMode() ? "Offline mode is on: Arcanus keeps to this device" : "No network: everything but the web still works"}. Open the Offline settings`}
+        onClick={() => openSettings("offline")}
+      >
         {online ? <Wifi size={12} aria-hidden /> : <WifiOff size={12} aria-hidden />}
-        {online ? "Online" : "Offline"}
-      </span>
+        {online ? "Online" : offlineMode() ? "Offline mode" : "Offline"}
+      </button>
       {user ? <span className="status-item">{user}</span> : null}
     </footer>
   );

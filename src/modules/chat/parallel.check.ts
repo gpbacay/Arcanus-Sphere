@@ -9,8 +9,8 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const out = mkdtempSync(join(tmpdir(), "arcanus-chat-"));
-const built: Record<string, string> = { "@/shared/store": "store", "./store": "chats", "./boot": "boot" };
-for (const [from, to] of [["./conversation.ts", "conversation"], ["./store.ts", "chats"], ["../../shared/store.ts", "store"], ["../../shared/boot.ts", "boot"]]) {
+const built: Record<string, string> = { "@/shared/store": "store", "./store": "chats", "./boot": "boot", "@/shared/net": "net", "./net": "net" };
+for (const [from, to] of [["./conversation.ts", "conversation"], ["./store.ts", "chats"], ["../../shared/store.ts", "store"], ["../../shared/boot.ts", "boot"], ["../../shared/net.ts", "net"]]) {
   const js = ts.transpileModule(readFileSync(new URL(from, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   writeFileSync(join(out, `${to}.mjs`), js.replace(/\bfrom\s+["']([^"']+)["']/g, (_, spec) => `from "./${built[spec] ?? "stubs"}.mjs"`));
 }

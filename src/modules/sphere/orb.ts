@@ -33,7 +33,7 @@ export type Orb = {
 
 export type OrbInputs = {
   /** The voice analyser while Arcanus speaks, else null. */
-  analyser?: () => AnalyserNode | null;
+  analyser?: () => Pick<AnalyserNode, "getByteFrequencyData"> | null;
   /** 0..1: how busy Arcanus is while there is no audio yet (thinking). */
   boost?: () => number;
   /** 0..1: Arcanus is listening (its microphone is open and nothing is being answered). */

@@ -38,6 +38,7 @@ import { engine, findTyped, openFound, pc, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, picture, pickTab, player, playVideo, readLive, reload, SEARCH, searchMore, setStage, step, watchLive, type Stage } from "@/modules/web";
 import { located, openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { bars, below, dropBar, focusBar, offerBar, standsIn } from "@/shared/bar";
+import { mapTile, online, watchNet } from "@/shared/net";
 import { cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
@@ -90,12 +91,12 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: (artifact: string) 
   plan: { stores: planStores, read: planTopic, only: PLANNER },
   // The way drawn on the world map: from, to, the line, and the short label. Null until a distance is asked.
   trip: { stores: [trip], read: () => ({ current: trip.state.current }) },
-  // This device's position (modules/location), and the place it is in or near.
+  // This device's position (modules/location), the place it is in or near, and whether the map is on its own (offline).
   gps: {
-    stores: [gps],
+    stores: [gps, { subscribe: watchNet }],
     read: async () => {
       const { fix, status, error, prompting } = gps.state;
-      return { fix, status, error, prompting, place: fix ? placeName(await nearPlace(fix)) : null };
+      return { fix, status, error, prompting, offline: !online(), place: fix ? placeName(await nearPlace(fix)) : null };
     },
   },
 };
@@ -222,7 +223,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "ar.view": onGesture(() => showAr(true)),
   fetch: async (url: string) => {
     if (!FETCHABLE.some((ok) => ok.test(String(url)))) throw new Error(`${url} can't be fetched from an artifact.`);
-    const res = await fetch(String(url));
+    const res = await (/^https:/.test(url) ? mapTile(url) : fetch(String(url)));
     if (!res.ok) throw new Error(`${url}: ${res.status}`);
     return res.arrayBuffer();
   },

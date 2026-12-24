@@ -26,7 +26,7 @@ export type State = View & { pinned: Pinned | null; dock: boolean; bottom: strin
 export const DOCKED = ["terminal"];
 
 // The Artifacts with the open files (center), the chat over the AR Engine, the terminal under the editor, and the
-// File System (right) from the start; a phone shows the chat alone (app/page.tsx).
+// File System (right) from the start; a phone shows the chat alone (app/Arcanus.tsx).
 export const pane = new Store<State>({
   narrow: false, // read below, once there is a window
   left: null,

@@ -1,6 +1,6 @@
 "use client";
 
-// Agents, a view of the File System (app/page.tsx hands it in): every conversation is an agent, and a role from
+// Agents, a view of the File System (app/Arcanus.tsx hands it in): every conversation is an agent, and a role from
 // .arcanus/AGENTS.md makes it one of the team. Here the team is put to work (/agents), a role gets a conversation of
 // its own, and the agents' conversations are opened. The roles themselves are edited in AGENTS.md.
 import { Bot, FilePen, MessageSquarePlus, Play } from "lucide-react";

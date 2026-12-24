@@ -25,10 +25,10 @@ export async function enter(creating: boolean, body: { username: string; passwor
   return "";
 }
 
-/** Sign out. The page loads again, so nothing of this account is left in memory for the next one. */
+/** Sign out, to the landing page. It is loaded anew, so nothing of this account is left in memory for the next one. */
 export function signOut() {
   writeSession(null);
-  location.reload();
+  location.replace("/");
 }
 
 /** Save the name and gender, and a new password when one is given. Resolves to what went wrong, or "". */

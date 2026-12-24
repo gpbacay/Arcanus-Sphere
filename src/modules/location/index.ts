@@ -7,6 +7,7 @@
 import { scopedKey } from "@/modules/account";
 import { openArtifact } from "@/shared/pane";
 import { Lru } from "@/shared/lru";
+import { online } from "@/shared/net";
 import { Store } from "@/shared/store";
 import { airspace, type Airspace } from "./airway";
 import { airportFor, directFlight, flightPlan, flightRoute, FLY_KM, type Airport, type Ground, type Routes } from "./flights";
@@ -369,7 +370,7 @@ async function localFound(query: string, at: At | null): Promise<Found | null> {
   const hit = closestCalled(all, query, at?.lat, at?.lon);
   if (!hit) return null;
   const [, , , lat, lon] = hit.place;
-  return { name: hit.place[0], detail: named(hit.place), lat, lon, road: false, why: navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline" };
+  return { name: hit.place[0], detail: named(hit.place), lat, lon, road: false, why: online() ? "the route service didn't answer" : "I can't read the roads offline" };
 }
 
 /** The nearest airport with scheduled flights, from the ones on this device, and when `route` the way to it. */
@@ -378,7 +379,7 @@ async function nearestAirport(at: At, route: boolean, mode: Mode, via?: string):
   if (!found) return null;
   const airport = { name: `${found[1]} (${found[0]})`, detail: found[2], lat: found[3], lon: found[4] };
   const way = route ? await wayAt(at, airport, airport.name, mode, via) : null;
-  return { ...airport, road: false, why: navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline", ...way, detail: airport.detail };
+  return { ...airport, road: false, why: online() ? "the route service didn't answer" : "I can't read the roads offline", ...way, detail: airport.detail };
 }
 
 /**
@@ -388,7 +389,7 @@ async function nearestAirport(at: At, route: boolean, mode: Mode, via?: string):
  */
 async function resolvePlace(query: string, at: At | null, route: boolean, mode: Mode, via?: string, within?: number): Promise<Found | null> {
   if (at && terminalAsked(query) === "airport") return nearestAirport(at, route, mode, via);
-  if (navigator.onLine) {
+  if (online()) {
     try {
       const params = new URLSearchParams({ q: query, profile: mode, ...(via ? { via } : {}), ...(within ? { within: String(within) } : {}), ...(at ? { lat: String(at.lat), lon: String(at.lon) } : {}), ...(route ? {} : { route: "0" }) });
       const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
@@ -404,7 +405,7 @@ async function resolvePlace(query: string, at: At | null, route: boolean, mode: 
 /** That a place wasn't found, said for what was asked: a name, or a kind of place near you. */
 const notFound = (query: string) => {
   const kind = terminalAsked(query);
-  return kind ? `I found no ${kind} within ${kind === "airport" ? 300 : TERMINAL_KM} km${navigator.onLine ? "" : ", but I'm offline"}.` : `I couldn't find a place called ${query}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
+  return kind ? `I found no ${kind} within ${kind === "airport" ? 300 : TERMINAL_KM} km${online() ? "" : ", but I'm offline"}.` : `I couldn't find a place called ${query}${online() ? "" : " in the cities I keep offline"}.`;
 };
 
 const completed = new Lru<string, Hit[]>(60);
@@ -418,7 +419,7 @@ export async function suggestPlaces(begun: string, ask: boolean) {
   const at = gps.state.fix;
   const cities = await loadPlaces().catch(() => [] as Place[]);
   let answer: Hit[] | undefined;
-  if (ask && navigator.onLine) {
+  if (ask && online()) {
     const params = new URLSearchParams({ suggest: begun, ...(at ? { lat: at.lat.toFixed(2), lon: at.lon.toFixed(2) } : {}) }).toString();
     answer = completed.get(params);
     if (!answer) {
@@ -432,7 +433,7 @@ export async function suggestPlaces(begun: string, ask: boolean) {
 
 /** The router's answer for the way between two points, found or not (`road`, `why`); null offline or when it fails. */
 async function wayAt(a: At, b: At, name: string, mode: Mode, via?: string, daytime = false): Promise<Found | null> {
-  if (!navigator.onLine) return null;
+  if (!online()) return null;
   try {
     const params = new URLSearchParams({ to: `${b.lat},${b.lon}`, name, lat: String(a.lat), lon: String(a.lon), profile: mode, ...(via ? { via } : {}), ...(daytime ? { daytime: "1" } : {}) });
     const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
@@ -516,7 +517,7 @@ export async function showWay(ask: TripAsk, ends: { from?: Spot; to?: Spot } = {
   const spot = ends.to;
   const offered = spot && !flying && !(open && distanceKm(from.lat, from.lon, spot.lat, spot.lon) > ROAD_KM);
   const dest: Found | null = spot
-    ? ((offered && (await wayAt(from, spot, spot.name, ask.mode))) || { ...spot, detail: "", road: false, why: !offered ? undefined : navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline" })
+    ? ((offered && (await wayAt(from, spot, spot.name, ask.mode))) || { ...spot, detail: "", road: false, why: !offered ? undefined : online() ? "the route service didn't answer" : "I can't read the roads offline" })
     : await resolvePlace(ask.to, start, !flying, ask.mode, ask.via, open ? ROAD_KM : undefined);
   if (!dest) {
     set(null);

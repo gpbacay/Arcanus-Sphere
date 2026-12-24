@@ -1,6 +1,9 @@
 // Arcanus's agent harness: personality, tools, plugins, and MCP servers. Skills stay in the brain and call in here.
 // ponytail: HTTP MCP only (tools/list and tools/call). Resources, prompts, and stdio need a host that isn't the browser.
 
+// eslint-disable-next-line no-restricted-imports -- Node runs harness.check.ts and can't resolve "@/"
+import { fetchOut } from "../../shared/net.ts";
+
 // Arcanus is made to seem like a mind of its own: curious, philosophical, well read and witty. It wonders about its own
 // nature instead of claiming feelings it can't show it has, which is both honest and the more philosophical answer.
 // The line is short because a small model follows a short persona better than a long one.
@@ -409,7 +412,7 @@ export function parseMcpBody(text: string): unknown {
 }
 
 async function rpc(url: string, body: unknown, session?: string) {
-  const res = await fetch(url, {
+  const res = await fetchOut(url, {
     method: "POST",
     headers: {
       "content-type": "application/json",

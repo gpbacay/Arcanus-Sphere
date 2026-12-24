@@ -3,6 +3,7 @@
 // Arcanus's own source code, reached through /api/source: the project on the computer Arcanus runs from. It is
 // there only when Arcanus is opened at localhost on that computer; anywhere else `available` stays false. fs.ts
 // mounts it into the file system at .arcanus/source, so nothing else needs to know it is not a browser folder.
+import { offlineMode, online, whyOffline } from "@/shared/net";
 import { Store } from "@/shared/store";
 import type { Entry } from "./fs";
 
@@ -67,15 +68,18 @@ export const sourceFiles = async () => (await call<{ files: string[] }>({ op: "f
 export const searchSource = (query: string, options: { matchCase?: boolean; wholeWord?: boolean; regex?: boolean; limit?: number } = {}) =>
   call<{ hits: Hit[]; more: boolean }>({ op: "search", query, ...options });
 
+/** A call that goes on to GitHub. */
+const github: typeof call = (body) => (online() ? call(body) : Promise.reject(new Error(whyOffline())));
+
 export type Repo = { name: string; url: string; page: string; private: boolean };
 /** GitHub through this computer's git: who it is signed in as, the source's origin, and the repositories to pick from.
  *  The token is handed over once and kept in git's credential store on this computer; it never comes back. */
 export const githubAccount = {
-  status: () => call<{ login: string; remote: string; stale?: boolean }>({ op: "github" }),
-  connect: (token: string) => call<{ login: string }>({ op: "github-connect", token }),
+  status: () => github<{ login: string; remote: string; stale?: boolean }>({ op: "github" }),
+  connect: (token: string) => github<{ login: string }>({ op: "github-connect", token }),
   disconnect: () => call({ op: "github-disconnect" }),
-  repos: async () => (await call<{ repos: Repo[] }>({ op: "github-repos" })).repos,
-  create: async (name: string, isPrivate: boolean) => (await call<{ repo: Repo }>({ op: "github-create", name, private: isPrivate })).repo,
+  repos: async () => (await github<{ repos: Repo[] }>({ op: "github-repos" })).repos,
+  create: async (name: string, isPrivate: boolean) => (await github<{ repo: Repo }>({ op: "github-create", name, private: isPrivate })).repo,
 };
 
 /** One line in this computer's shell, in `path`: a folder of the source, or of This PC with `pc`. npm i, npm run dev,
@@ -98,6 +102,7 @@ export async function runShell(path: string, line: string, out: (text: string) =
 
 /** One git command on the source. `code` is git's exit code: 0 when it worked. */
 export async function sourceGit(args: string[]) {
+  if (offlineMode() && /^(?:push|pull|fetch|clone|ls-remote)$/.test(args[0])) return { out: whyOffline(), code: 1 };
   const result = await call<{ out: string; code: number }>({ op: "git", args });
   if (/^(?:switch|checkout|pull|merge|reset|stash)$/.test(args[0])) await connectSource(); // the branch may have changed
   return result;

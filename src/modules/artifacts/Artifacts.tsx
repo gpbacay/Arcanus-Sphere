@@ -1,7 +1,7 @@
 "use client";
 
 // The Artifacts pane: the window's center, a tab for the chat, each artifact, and Settings while it is open. An artifact is
-// either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (app/page.tsx hands it in): the Graph
+// either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (app/Arcanus.tsx hands it in): the Graph
 // Engine, the code editor, whose files are tabs of its own (workspace/Center.tsx), and AR, whose camera can't work sealed. The sphere, the search engine and the world map are files, so their
 // code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. The Graph Engine is
 // both: its 3D graph is built in, and the Graph of Thought beside it is a file. A file runs

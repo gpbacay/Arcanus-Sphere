@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { llm } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
+import { offlineMode } from "@/shared/net";
 import { voice } from "@/modules/voice";
 import { bars } from "@/shared/bar";
 import { barFor, CHAT, chatBuiltIn, chatDocks, chatShown, closePane, pane, usePlace } from "@/shared/pane";
@@ -96,7 +97,7 @@ function useStatus(mood: Mood) {
         : model === "ready"
           ? online ? "Active" : "Offline"
           : model === "error"
-            ? online ? "SmolLM2 didn't load · time, math and facts still work" : "Offline · connect once so the models can download"
+            ? online ? "SmolLM2 didn't load · time, math and facts still work" : offlineMode() ? "Offline mode · turn it off once so the models can download" : "Offline · connect once so the models can download"
             : online ? "Loading models · you can send now" : "Offline · loading models from this device";
   return { text: text + note, live: mood === "thinking" || mood === "speaking" || (mood === "ready" && model === "ready") };
 }

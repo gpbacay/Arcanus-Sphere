@@ -11,7 +11,7 @@ export { body, useBody, type SphereState } from "./body";
 export const ArView = dynamic(() => import("./ArView"), { ssr: false });
 export type { ArSession } from "./ArView";
 
-/** View in AR, one of the Artifacts pane's pages (app/page.tsx): the way to the AR page. Its QR code is its own chunk. */
+/** View in AR, one of the Artifacts pane's pages (app/Arcanus.tsx): the way to the AR page. Its QR code is its own chunk. */
 export const ArLink = dynamic(() => import("./ArLink"), { ssr: false });
 
 export { WORLD_ID, validExperienceId } from "./experience";

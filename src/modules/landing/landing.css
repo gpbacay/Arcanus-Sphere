@@ -1,0 +1,851 @@
+/*
+ * THE LANDING PAGE ("/", for whoever isn't signed in). Its parts and their order are Court Connect's; its look is Arcanus's own, by the rules at
+ *   the top of app/globals.css, and in its tokens: nothing here names a colour of its own but the sphere's gold.
+ * THESIS: Arcanus's own night. The ground and the cyan are the app's; the page moves over a sky of its own, a wash of that
+ *   cyan drifting slowly under a print grain (the texture is after Google Antigravity's pages, the colours are not), and
+ *   the gold sphere comes up in it behind the app.
+ * RULES, the app's, for everything that stands on that sky: flat, a boundary is a step of tone or a 1px line, no shadow or
+ *   blur; --primary only for the main action and focus; the sphere is the one thing that glows and moves by itself.
+ * SURFACES: the bar is the app's top bar (--surface-container); cards are --surface-container-low, opaque, so words never
+ *   sit on the texture in small type. The page ends on its name and nothing else.
+ */
+
+/* The app locks the window and scrolls inside its panes; this page scrolls. */
+html:has(.landing) {
+  height: auto;
+  overflow: visible;
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+html:has(.landing) body {
+  height: auto;
+  overflow: visible;
+}
+
+/* Someone signed in: Arcanus is on its way (shared/signed-in.ts), and this page isn't shown first. */
+html[data-signed-in] .landing {
+  display: none;
+}
+
+.landing {
+  --edge: clamp(16px, 5vw, 72px);
+  --inset: 12px; /* 28px corners round 16px ones: concentric (rule 3) */
+
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  color: var(--on-surface);
+  font: 400 17px/1.5 var(--font-ui);
+
+  h1,
+  h2 {
+    font-weight: 500;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: clamp(1.875rem, 3.8vw, 2.875rem);
+    line-height: 1.1;
+    letter-spacing: -0.015em;
+  }
+  h3 {
+    font-size: 1.1875rem;
+    line-height: 1.35;
+    font-weight: 600;
+  }
+  p {
+    color: var(--on-surface-variant);
+    text-wrap: pretty;
+  }
+  ol,
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  /* The app's buttons (.btn, .btn-primary), at a page's size, and fully round here. */
+  .btn {
+    border-radius: var(--shape-full);
+    height: 40px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .btn-primary {
+    margin-left: 0;
+    padding: 0 20px;
+    font-weight: 600;
+  }
+}
+
+.lp-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 60;
+  padding: 10px 16px;
+  border-radius: var(--shape-full);
+  background: var(--primary);
+  color: var(--on-primary);
+  transform: translateY(-200%);
+}
+.lp-skip:focus {
+  transform: none;
+}
+
+.lp-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* —— The bar: the app's. —— */
+.lp-top {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 3vw, 36px);
+  min-height: 60px;
+  padding: 8px clamp(16px, 2.2vw, 32px);
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container);
+
+  > a {
+    display: flex; /* or the line it sits on lifts the mark off the middle */
+  }
+  nav {
+    display: flex;
+    gap: 2px;
+  }
+  nav a {
+    padding: 8px 14px;
+    border-radius: var(--shape-full);
+    color: var(--on-surface-variant);
+    font: var(--label-large);
+    transition: background var(--t-short) var(--ease);
+  }
+  nav a:hover {
+    background: var(--fill-1);
+    color: var(--on-surface);
+  }
+}
+.lp-enter {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* —— The sky: fixed, so the page moves over it. Each patch of the wash is a layer of its own that only ever moves and
+   grows, which the graphics chip does without drawing anything again; no two take the same time, so the sky never repeats
+   itself. The grain over them stays put, and keeps so wide a dark gradient from showing its steps.
+   Words lie straight on this, so its brightest moment has a limit: --on-surface keeps 4.5:1 on it wherever the patches
+   meet. Brighten a --wash and measure again; quieter text belongs on a card. —— */
+.lp-sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(102deg, var(--surface-container-lowest) 0 24%, color-mix(in srgb, var(--on-primary) 70%, var(--surface-container-lowest)) 100%);
+
+  > i {
+    position: absolute;
+    translate: -50% -50%;
+    background: radial-gradient(closest-side, var(--wash), transparent);
+    animation: lp-drift-1 26s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  > i:nth-child(1) {
+    --wash: color-mix(in srgb, var(--primary-container) 80%, transparent);
+    left: 50%;
+    top: 42%;
+    width: 62vmax;
+    height: 150vmax;
+  }
+  > i:nth-child(2) {
+    --wash: color-mix(in srgb, var(--primary-container) 96%, transparent);
+    left: 86%;
+    top: 74%;
+    width: 118vmax;
+    height: 94vmax;
+    animation-name: lp-drift-2;
+    animation-duration: 34s;
+  }
+  > i:nth-child(3) {
+    --wash: color-mix(in srgb, var(--primary) 20%, transparent);
+    left: 102%;
+    top: -4%;
+    width: 90vmax;
+    height: 66vmax;
+    animation-name: lp-drift-3;
+    animation-duration: 29s;
+  }
+  > i:nth-child(4) {
+    --wash: color-mix(in srgb, var(--primary) 13%, transparent);
+    left: -4%;
+    top: 104%;
+    width: 86vmax;
+    height: 70vmax;
+    animation-name: lp-drift-4;
+    animation-duration: 23s;
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: 0.08;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 2.6 0 0 0 -.95'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+@keyframes lp-drift-1 {
+  from {
+    transform: translate(-17vw, 4vh) rotate(-9deg);
+  }
+  to {
+    transform: translate(15vw, -8vh) rotate(12deg) scale(1.12);
+  }
+}
+@keyframes lp-drift-2 {
+  from {
+    transform: translate(9vw, 6vh) scale(0.94);
+  }
+  to {
+    transform: translate(-24vw, -20vh) scale(1.14);
+  }
+}
+@keyframes lp-drift-3 {
+  from {
+    transform: translate(4vw, -4vh) scale(0.92);
+  }
+  to {
+    transform: translate(-15vw, 13vh) scale(1.18);
+  }
+}
+@keyframes lp-drift-4 {
+  from {
+    transform: translate(-3vw, 6vh);
+  }
+  to {
+    transform: translate(20vw, -14vh) scale(1.25);
+  }
+}
+
+/* —— First view —— */
+.lp-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(48px, 8.5vh, 104px) var(--edge) 0;
+  text-align: center;
+
+  h1 {
+    max-width: 16ch;
+    font-size: clamp(2.625rem, 6.4vw, 4.875rem);
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+  }
+  h1 span {
+    display: block;
+  }
+}
+.landing .lp-lead {
+  color: var(--on-surface);
+  max-width: 58ch;
+  margin-top: 22px;
+  font-size: clamp(1.0625rem, 1.5vw, 1.1875rem);
+}
+.lp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 30px;
+}
+.landing .lp-actions .btn {
+  height: 48px;
+  padding: 0 26px;
+  font-size: 16px;
+}
+/* The models: one panel, told from the sky by its tone alone, and four places in it to press. No line round anything: what
+   can be pressed says so with its arrow, and answers the pointer with a fill. */
+.lp-parts {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  width: min(100%, 940px);
+  margin-top: 40px;
+  padding: var(--inset);
+  border-radius: var(--shape-xl);
+  background: var(--surface-container-low);
+  text-align: left;
+
+  h2 {
+    padding-left: 16px;
+    color: var(--on-surface-variant);
+    font: var(--label-large);
+    letter-spacing: 0;
+  }
+  > .btn {
+    height: 36px;
+    padding: 0 14px;
+    border-color: transparent;
+  }
+  ul {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 6px;
+  }
+  li a {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 14px;
+    align-items: center;
+    height: 100%;
+    padding: 14px 14px 14px 16px;
+    border-radius: var(--shape-lg);
+    color: var(--on-surface-variant);
+    font-size: 15px;
+    line-height: 1.35;
+    transition: background var(--t-short) var(--ease);
+  }
+  li a:hover {
+    background: var(--fill-1);
+  }
+  li a:active {
+    background: var(--fill-2);
+  }
+  strong {
+    display: block;
+    color: var(--on-surface);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  li svg:last-child {
+    align-self: start;
+    margin-top: 3px;
+    opacity: 0.6;
+    transition: opacity var(--t-short) var(--ease), transform var(--t-medium) var(--ease);
+  }
+  li a:is(:hover, :focus-visible) svg:last-child {
+    opacity: 1;
+    transform: translate(2px, -2px);
+  }
+}
+
+/* The app, and the sphere coming up behind it: its crown and shoulders clear the window's edges, and it is gone before
+   the window ends, so no dots run under the words that follow. */
+.lp-window {
+  position: relative;
+  width: min(100%, 1120px);
+  margin-top: clamp(84px, 10.5vw, 156px);
+
+  > img {
+    position: relative;
+    width: 100%;
+    border: 1px solid var(--outline-variant);
+    border-radius: clamp(12px, 1.6vw, 16px);
+    background: var(--surface-container-lowest);
+  }
+}
+.lp-rise {
+  position: absolute;
+  left: 50%;
+  top: clamp(-190px, -13vw, -80px);
+  width: 118%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  mask-image: linear-gradient(#000 38%, transparent 60%);
+  pointer-events: none;
+}
+
+.lp-section {
+  max-width: 1408px;
+  margin: 0 auto;
+  padding: clamp(88px, 10vw, 148px) var(--edge) 0;
+
+  > h2 {
+    margin: 0 0 clamp(28px, 3.6vw, 48px);
+  }
+}
+
+/* —— The rooms: uneven rows, so no two in a row are the same width twice running. —— */
+.lp-rooms {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(12px, 1.5vw, 20px);
+
+  > li {
+    grid-column: span 6;
+    display: flex;
+    flex-direction: column;
+    padding: var(--inset) var(--inset) 24px;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-xl);
+    background: var(--surface-container-low);
+  }
+  > li[data-span="8"] {
+    grid-column: span 8;
+  }
+  > li[data-span="4"] {
+    grid-column: span 4;
+  }
+  h3 {
+    margin: 20px 10px 0;
+  }
+  p {
+    max-width: 62ch;
+    margin: 4px 10px 0;
+    font-size: 16px;
+  }
+}
+.lp-room-view {
+  flex: 1 1 auto;
+  min-height: 300px;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--shape-lg);
+  background: var(--surface-container-lowest);
+
+  > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top left;
+  }
+}
+.lp-rooms > li[data-span="8"] .lp-room-view {
+  aspect-ratio: 1600 / 840;
+}
+.lp-rooms > li[data-span="6"] .lp-room-view {
+  aspect-ratio: 1200 / 760;
+}
+
+/* —— A reply, step by step, beside the orb that makes it. The AR Engine's stage fills the panel, and fades out under the
+   words. No line round it or between the steps: the lit one is a step of tone. —— */
+.lp-reply {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: var(--shape-xl);
+  background: #000; /* the AR Engine's stage (sphere/OrbStage.tsx) */
+}
+.lp-orb {
+  position: absolute;
+  inset: 0;
+
+  .orb-stage,
+  > img {
+    position: absolute;
+    inset: 0;
+    mask-image: linear-gradient(90deg, #000 40%, transparent 66%);
+  }
+  > img {
+    width: 52%;
+    height: 100%;
+    object-fit: cover;
+    mask-image: linear-gradient(90deg, #000 70%, transparent);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    animation: lp-in 900ms var(--ease) both;
+  }
+}
+@media (pointer: fine) {
+  .lp-orb canvas {
+    cursor: grab;
+  }
+  .lp-orb canvas:active {
+    cursor: grabbing;
+  }
+}
+@keyframes lp-in {
+  from {
+    opacity: 0;
+  }
+}
+/* As the app's status bar says it: a dot in the state's colour, and the word in Plex Mono. */
+.lp-doing {
+  position: absolute;
+  left: 28px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 400 13px/1 var(--font-mono);
+  pointer-events: none;
+
+  i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--think);
+  }
+  &[data-doing="speaking"] i {
+    background: var(--speak);
+  }
+}
+.lp-steps {
+  position: relative;
+  grid-column: 2;
+  padding: clamp(32px, 4.4vw, 64px) clamp(20px, 3vw, 44px) clamp(28px, 4vw, 56px) 0;
+  pointer-events: none; /* between the steps, the drag is the orb's */
+
+  h2 {
+    padding-left: 20px;
+  }
+  ol {
+    display: grid;
+    gap: 4px;
+    margin-top: 24px;
+  }
+  li {
+    position: relative;
+    padding: 14px 20px 16px;
+    border-radius: var(--shape-lg);
+    pointer-events: auto;
+    transition: background var(--t-long) var(--ease);
+  }
+  li[data-on] {
+    background: color-mix(in srgb, var(--on-surface) 11%, transparent);
+  }
+  button {
+    color: var(--on-surface-variant);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: color var(--t-long) var(--ease);
+  }
+  li[data-on] button {
+    color: var(--on-surface);
+  }
+  /* The whole step is the button. */
+  button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--shape-lg);
+  }
+  button:focus-visible {
+    outline: none;
+  }
+  button:focus-visible::after {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+  li p {
+    max-width: 58ch;
+    margin-top: 2px;
+    font-size: 16px;
+  }
+}
+
+/* —— With a connection, and with none: two of the app's settings boxes. —— */
+.lp-guides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(12px, 1.5vw, 20px);
+
+  > section {
+    padding: clamp(22px, 3.2vw, 44px);
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-xl);
+    background: var(--surface-container-low);
+  }
+  > section > svg {
+    color: var(--on-surface-variant);
+  }
+  h3 {
+    margin-top: 16px;
+    font-size: clamp(1.3125rem, 2.1vw, 1.5625rem);
+    font-weight: 500;
+  }
+  ol {
+    margin-top: 20px;
+  }
+  li {
+    padding: 16px 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+  li:last-child {
+    padding-bottom: 0;
+  }
+  h4 {
+    font-weight: 600;
+  }
+  p {
+    max-width: 48ch;
+    font-size: 16px;
+  }
+}
+
+/* —— Questions: a box of rows, as in Settings. —— */
+.lp-faq {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 28px clamp(24px, 6vw, 96px);
+  align-items: start;
+
+  > h2 {
+    margin: 0;
+  }
+  > div {
+    overflow: clip;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--shape-xl);
+    background: var(--surface-container-low);
+  }
+  details + details {
+    border-top: 1px solid var(--outline-variant);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 18px 24px;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    list-style: none;
+    transition: background var(--t-short) var(--ease);
+  }
+  summary:hover {
+    background: var(--fill-1);
+  }
+  summary:focus-visible {
+    outline-offset: -4px;
+    border-radius: var(--shape-xl);
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary svg {
+    flex: none;
+    color: var(--on-surface-variant);
+    transition: transform var(--t-long) var(--ease);
+  }
+  details[open] summary svg {
+    transform: rotate(45deg);
+  }
+  details p {
+    max-width: 66ch;
+    padding: 0 64px 22px 24px;
+  }
+}
+
+/* —— The end: the page's links, its name as wide as the page, and who made it. —— */
+.lp-foot {
+  --wide: min(84vw, 1720px);
+  width: var(--wide);
+  margin: clamp(120px, 17vw, 260px) auto 0;
+
+  nav {
+    display: flex;
+    justify-content: flex-end;
+    gap: clamp(40px, 11vw, 200px);
+    padding-right: 6%;
+  }
+  h2 {
+    font: var(--label-large);
+    font-size: 15px;
+    letter-spacing: 0;
+  }
+  ul {
+    margin-top: 14px;
+  }
+  p {
+    color: var(--on-surface);
+  }
+  a {
+    display: inline-block;
+    padding: 4px 0;
+    font-size: 15px;
+  }
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+/* "Arcanus" is 3.525 times as wide as its type size, set like this: the size that makes it the page's width. */
+.lp-word {
+  margin: clamp(28px, 4.5vw, 76px) 0 clamp(36px, 5vw, 84px);
+  font-weight: 600;
+  font-size: calc(var(--wide) / 3.54);
+  line-height: 0.76;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.lp-legal {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 4px 24px;
+  padding: 18px 0 22px;
+  border-top: 1px solid color-mix(in srgb, var(--on-surface) 18%, transparent);
+  font-size: 14px;
+
+  a {
+    padding: 0;
+    font-size: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  > p:last-child {
+    text-align: right;
+  }
+}
+/* Back to the top: a round of the app's tone, the arrow leaning the way it goes. */
+.lp-foot .lp-up {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  transition: background var(--t-short) var(--ease);
+
+  svg {
+    transition: transform var(--t-medium) var(--ease);
+  }
+  &:hover {
+    background: var(--surface-container-highest);
+  }
+  &:hover svg {
+    transform: translateY(-3px);
+  }
+}
+
+/* —— Narrower —— */
+@media (max-width: 900px) {
+  .landing {
+    font-size: 16.5px;
+  }
+  .lp-top nav {
+    display: none;
+  }
+  .lp-rooms > li,
+  .lp-rooms > li[data-span] {
+    grid-column: 1 / -1;
+  }
+  .lp-rooms > li[data-span] .lp-room-view {
+    min-height: 0;
+    aspect-ratio: 1200 / 800;
+  }
+  .lp-reply {
+    grid-template-columns: 1fr;
+  }
+  .lp-steps {
+    grid-column: 1;
+    padding: 12px 8px 12px;
+
+    h2 {
+      padding-left: 14px;
+    }
+    li {
+      padding: 12px 14px 14px;
+    }
+  }
+  .lp-doing {
+    left: 22px;
+    bottom: 14px;
+  }
+  .lp-orb {
+    position: relative;
+    inset: auto;
+    height: min(96vw, 460px);
+
+    .orb-stage,
+    > img {
+      width: 100%;
+      mask-image: linear-gradient(#000 72%, transparent);
+    }
+  }
+  .lp-guides,
+  .lp-faq {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 620px) {
+  .lp-legal {
+    grid-template-columns: 1fr auto;
+
+    > p {
+      grid-column: 1;
+    }
+    > p:last-child {
+      text-align: left;
+    }
+    .lp-up {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
+  }
+  .lp-foot {
+    --wide: calc(100vw - 32px);
+
+    nav {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 32px 56px;
+      padding-right: 0;
+    }
+  }
+  .lp-parts ul {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lp-parts li a {
+    gap: 12px;
+    padding: 12px;
+  }
+  .landing .lp-top .btn {
+    padding: 0 14px;
+  }
+  /* The whole window would be too small to read: its middle, the sphere and the conversation, at a size that shows it. */
+  .lp-window {
+    margin-top: 72px;
+
+    > img {
+      height: 118vw;
+      object-fit: cover;
+      object-position: 42% 50%;
+    }
+  }
+  .lp-rise {
+    top: -58px;
+    width: 128%;
+  }
+  .lp-faq details p {
+    padding-right: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.landing) {
+    scroll-behavior: auto;
+  }
+  .landing * {
+    transition: none !important;
+  }
+  .lp-sky > i {
+    animation: none;
+  }
+}

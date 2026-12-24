@@ -1,6 +1,7 @@
 // The shared kernel's state primitive. Every module keeps state that lives outside React (engine load progress,
 // conversations, the reply being written) in a Store, and components read it with useStore().
 import { useSyncExternalStore } from "react";
+import { tellWorker } from "./net";
 
 export class Store<T> {
   private listeners = new Set<() => void>();
@@ -61,6 +62,7 @@ export const errorText = (err: unknown) => (err instanceof Error ? err.message :
 export function startWorker(store: Store<LoadState>, make: () => Worker, onMessage: (data: { type: string; [k: string]: unknown }) => void) {
   return new Promise<Worker>((resolve, reject) => {
     const worker = make();
+    const untell = tellWorker(worker);
     store.set({ ...IDLE, status: "loading", error: undefined });
     // Transformers reports every download chunk. Posting each one re-renders the boot log and freezes the tab.
     let posted = 0;
@@ -78,12 +80,14 @@ export function startWorker(store: Store<LoadState>, make: () => Worker, onMessa
         resolve(worker);
       } else if (data.type === "error" && data.id == null) {
         store.set({ status: "error", error: errorText(data.message) });
+        untell();
         worker.terminate();
         reject(new Error(String(data.message)));
       } else onMessage(data);
     };
     worker.onerror = (event) => {
       store.set({ status: "error", error: event.message || "The worker crashed." });
+      untell();
       worker.terminate();
       reject(new Error(event.message));
     };

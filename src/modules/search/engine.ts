@@ -10,6 +10,7 @@ import { searchIntent } from "@/modules/brain";
 import { aboutOpen } from "@/modules/harness";
 import { clearView, go, toTarget } from "@/modules/web";
 import { ide, searchFiles, type FileResults, type FindOptions } from "@/modules/workspace";
+import { online } from "@/shared/net";
 import { pane, shownAt } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import { isFileName } from "./command";
@@ -94,7 +95,7 @@ export async function runSearch(query = engine.state.query) {
   };
   const wanted = !local && (intent?.where === "web" || (await nowhere()));
   if (q !== engine.state.query.trim()) return;
-  const web: WebWhy = !wanted ? "not needed" : !navigator.onLine ? "offline" : intent?.where === "web" ? "arc1" : "no files";
+  const web: WebWhy = !wanted ? "not needed" : !online() ? "offline" : intent?.where === "web" ? "arc1" : "no files";
   engine.set({ intent: intent && { where: intent.where, by: intent.by }, web });
   if (web === "arc1" || web === "no files") void go(`search:${q}`).catch(() => undefined);
   else clearView();

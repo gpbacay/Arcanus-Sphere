@@ -72,7 +72,7 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
     let current = true;
     void hydrateChats().then(() => current && greet(ENGINES)); // the boot message goes into a conversation
     void offlineReady().then(() => bootInTurn(ENGINES, () => current));
-    // As in the studio (app/page.tsx): once SmolLM2 has loaded, the detectors the mic needs load too, so the first tap
+    // As in the studio (app/Arcanus.tsx): once SmolLM2 has loaded, the detectors the mic needs load too, so the first tap
     // on the mic listens at once instead of loading them first.
     const prepare = () => engineSettled(llmEngine) && (listen.prepare(), true);
     const unwatch = prepare() ? () => undefined : llmEngine.state.subscribe(() => prepare() && unwatch());

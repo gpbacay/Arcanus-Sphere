@@ -13,6 +13,7 @@ import {
   type Tensor,
 } from "@huggingface/transformers";
 import { keepWeights } from "@/shared/model-store";
+import { offlineMode } from "@/shared/net";
 import { MODELS_PATH, ORT_PATH } from "@/shared/served";
 import { crop, earlier, onCpu, ReplyPenalty, shared, type Past } from "./kv";
 
@@ -35,6 +36,7 @@ function load() {
     const onnx = env.backends.onnx as { wasm?: { numThreads?: number; wasmPaths?: string } };
     if (onnx.wasm) onnx.wasm.wasmPaths = ORT_PATH;
     env.allowLocalModels = true;
+    env.allowRemoteModels = !offlineMode(); // what this device keeps is read all the same
     env.localModelPath = MODELS_PATH;
     const name = self.name || "HuggingFaceTB/SmolLM2-135M-Instruct";
     const gpu = name.includes("Qwen3");

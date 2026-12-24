@@ -6,6 +6,7 @@
 // shares SmolLM2's GPU. The encoder stays full precision: an 8-bit encoder mishears.
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from "@huggingface/transformers";
 import { keepWeights } from "@/shared/model-store";
+import { offlineMode } from "@/shared/net";
 import { MODELS_PATH, ORT_PATH } from "@/shared/served";
 
 const MODEL = "onnx-community/moonshine-tiny-ONNX";
@@ -22,6 +23,7 @@ function load() {
     const onnx = env.backends.onnx as { wasm?: { numThreads?: number; wasmPaths?: string } };
     if (onnx.wasm) onnx.wasm.wasmPaths = ORT_PATH;
     env.allowLocalModels = true;
+    env.allowRemoteModels = !offlineMode(); // what this device keeps is read all the same
     env.localModelPath = MODELS_PATH;
     if (onnx.wasm) onnx.wasm.numThreads = 1; // leave the other cores to the sphere, Silero, and Paradee
     const files = new Map<string, { loaded: number; total: number }>();

@@ -5903,7 +5903,8 @@ button.md-wiki:hover {
   min-width: 0;
   max-width: 320px;
 }
-.status-next:hover {
+.status-next:hover,
+.status-net:hover {
   color: var(--on-surface);
 }
 .status-next svg {

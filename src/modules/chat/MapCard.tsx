@@ -3,8 +3,10 @@
 // The world map in small, under a reply that used it: the place or the way it showed, on the same OpenStreetMap tiles.
 // Pressed, it opens the world map on that. A picture, not a second map: MapLibre and its worker stay in the artifact.
 import { Maximize2 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { openCard, stillMap, wayNote, type Leg, type MapCard as Card } from "@/modules/location";
+import { useOnline } from "@/modules/offline";
+import { mapTile } from "@/shared/net";
 
 // Drawn at one size and centered: a narrower card shows its middle, where the padding keeps every point.
 const BOX = { width: 420, height: 148, pad: [94, 36] as [number, number] };
@@ -38,6 +40,29 @@ function words({ way, you }: Card): [title: string, note: string] {
   return [name, you && name !== "Your location" ? `Your location · ${where}` : where];
 }
 
+/** One square of the still map. Offline, the copy kept when that place was last looked at, or nothing: the way is drawn
+ *  over the plain card then. */
+function Tile({ url, style }: { url: string; style: CSSProperties }) {
+  const online = useOnline();
+  const [kept, setKept] = useState("");
+  useEffect(() => {
+    if (online) return;
+    let made = "", live = true;
+    void mapTile(url)
+      .then((res) => res.blob())
+      .then((blob) => live && setKept((made = URL.createObjectURL(blob))), () => undefined);
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+      setKept("");
+    };
+  }, [online, url]);
+  const src = online ? url : kept;
+  // With CORS, so the service worker can keep it. Keyed, so one that failed is tried anew.
+  // eslint-disable-next-line @next/next/no-img-element
+  return src ? <img key={src} src={src} alt="" crossOrigin="anonymous" loading="lazy" draggable={false} style={style} onError={(e) => (e.currentTarget.hidden = true)} /> : null;
+}
+
 export function MapCard({ card }: { card: Card }) {
   const { way, you } = card;
   const { tiles, lines } = useMemo(() => {
@@ -53,9 +78,7 @@ export function MapCard({ card }: { card: Card }) {
       <span className="chat-card-view" aria-hidden>
         <span className="map-card-still" style={{ width: BOX.width, height: BOX.height }}>
           {tiles.map((t) => (
-            // With CORS, so the service worker can keep it: a place seen here still shows offline, as on the map.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={`${t.left},${t.top}`} src={`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`} alt="" crossOrigin="anonymous" loading="lazy" draggable={false} style={{ left: t.left, top: t.top }} onError={(e) => (e.currentTarget.hidden = true)} />
+            <Tile key={`${t.left},${t.top}`} url={`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`} style={{ left: t.left, top: t.top }} />
           ))}
           {way ? (
             <svg width={BOX.width} height={BOX.height}>

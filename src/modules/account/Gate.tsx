@@ -18,7 +18,7 @@ export function Gate({ children }: { children: ReactNode }) {
 
 function SignIn() {
   const id = useId();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => location.pathname === "/signup"); // only ever drawn in the browser: Gate waits for `ready`
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender | null>(null); // null: not chosen yet

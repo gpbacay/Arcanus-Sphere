@@ -6,7 +6,7 @@
 import { Waypoints } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { Gate } from "@/modules/account";
+import { account, Gate, signOut } from "@/modules/account";
 import { Artifacts, Dock, type ArtifactPage } from "@/modules/artifacts";
 import { brainEngine } from "@/modules/brain";
 import { Agents, cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
@@ -22,6 +22,7 @@ import { voice, voiceEngine } from "@/modules/voice";
 import { Player } from "@/modules/web";
 import { EDITOR_PAGE, FileSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
+import { onReconnect } from "@/shared/net";
 import { AR_ENGINE, EDITOR, editorInArtifacts, pane, phoneLayout, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
 import { showStage } from "@/shared/stage";
@@ -45,13 +46,23 @@ const PAGES: ArtifactPage[] = [
   SETTINGS_PAGE,
 ];
 
-export default function Page() {
+/** Arcanus, behind its sign-in form: at "/" for someone signed in (Door.tsx), at /login and /signup for someone coming in. */
+export default function Arcanus() {
+  const { user, ready } = useStore(account);
+  useEffect(() => {
+    if (!ready) return;
+    if (user) {
+      document.title = "Arcanus AI";
+      if (location.pathname !== "/") history.replaceState(null, "", "/"); // in: a reload opens Arcanus, not the form
+    } else if (location.pathname === "/") signOut(); // the session's account is gone: the landing page
+  }, [user, ready]);
   useEffect(() => {
     voice.restore();
     restorePower();
     // The models are the same for every account, so the two large ones start loading behind the sign-in form
     // (through the service worker, so they are kept for offline use): by the time you are in, they are further along.
-    if (power.state.on) void offlineReady().then(() => bootInTurn([voiceEngine, llmEngine]));
+    // Switched off, it still becomes ready for offline use: only the models wait.
+    void offlineReady().then(() => power.state.on && bootInTurn([voiceEngine, llmEngine]));
     // A click anywhere, signing in included, lets the boot greeting be spoken.
     const unlock = () => voice.unlock();
     window.addEventListener("pointerdown", unlock);
@@ -108,11 +119,14 @@ function Home() {
     else greet(ENGINES);
     let current = true;
     void offlineReady().then(() => bootInTurn(ENGINES, () => current));
+    // A model that couldn't download offline is asked for again once the internet is back: no reload needed.
+    const settle = onReconnect(() => bootInTurn(ENGINES, () => current));
     // Once the language model has loaded, the detectors the microphone needs load too, so the first tap is ready.
     const prepare = () => engineSettled(llmEngine) && (listen.prepare(), true);
     const unwatch = prepare() ? () => undefined : llmEngine.state.subscribe(() => prepare() && unwatch());
     return () => {
       current = false;
+      settle();
       unwatch();
       cancelGreet();
     };

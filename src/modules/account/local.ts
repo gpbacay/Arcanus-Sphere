@@ -6,6 +6,8 @@
 // This keeps accounts apart on a shared device. It does not encrypt anything: someone with this browser's developer
 // tools can read every account's data. ponytail: derive a key from the password and encrypt each scope if that matters.
 import { argon2Verify, argon2id } from "hash-wasm";
+// eslint-disable-next-line no-restricted-imports -- Node runs local.check.ts and can't resolve "@/"
+import { SESSION_KEY } from "../../shared/signed-in.ts";
 
 /** How the user wants to be addressed: Arcanus says "Sir" or "Ma'am" (harness titleFor). "" is not said. */
 export type Gender = "male" | "female" | "";
@@ -18,7 +20,6 @@ export type User = { id: string; username: string; name: string; gender: Gender 
 type Account = User & { hash: string };
 
 const ACCOUNTS_KEY = "arcanus_accounts_v1";
-const SESSION_KEY = "arcanus_session_v1";
 
 /** The account everything saved before accounts existed belongs to: it keeps the old storage keys and the old home. */
 const OWNER = "owner";

@@ -4,21 +4,24 @@
 // it takes passwords and keys. The categories stand down the left where the pane is wide and in a row above where it is
 // not, a phone included (globals.css, .settings), and the open one's settings are rows in boxes.
 // To add a category, append it to SECTIONS; to add a setting, a Group or a Toggle in its category.
-import { Cpu, Info, LogOut, Settings as SettingsIcon, SlidersHorizontal, User, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { Cpu, Info, LogOut, Settings as SettingsIcon, SlidersHorizontal, User, WifiOff, type LucideIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } from "@/modules/account";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { canAskQwen, chosenModel, CLAUDE_MODELS, cloudModel, cloudSaved, cloudSettings, llm, llmEngine, MODELS, OPENAI_BASES, phoneQwen, runsQwen, saveCloud, setModelSize, setPhoneQwen, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
+import { appKept, useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
 import { graphNames, hideGraphNames } from "@/modules/workspace";
+import { offlineMode, setOfflineMode, watchNet } from "@/shared/net";
 import { openArtifact, SETTINGS } from "@/shared/pane";
 import { loadingText, Store, useStore, type LoadState } from "@/shared/store";
 
-type SectionId = "preferences" | "models" | "account" | "about";
+type SectionId = "preferences" | "models" | "offline" | "account" | "about";
 const SECTIONS: { id: SectionId; label: string; note: string; icon: LucideIcon; view: ComponentType }[] = [
   { id: "preferences", label: "Preferences", note: "How Arcanus sounds, and what it shows on this device.", icon: SlidersHorizontal, view: Preferences },
   { id: "models", label: "Models", note: "What writes the replies, and where it runs.", icon: Cpu, view: Models },
+  { id: "offline", label: "Offline", note: "Using Arcanus without the internet.", icon: WifiOff, view: Offline },
   { id: "account", label: "Account", note: "Your name, your password and this device.", icon: User, view: Account },
   { id: "about", label: "About", note: "What Arcanus is, and what each part of it does.", icon: Info, view: About },
 ];
@@ -288,6 +291,70 @@ function CloudModel() {
         ) : null}
       </form>
     </Group>
+  );
+}
+
+// ------------------------------------------------------------------ offline
+
+/** Whether Arcanus may use the internet, and what this device holds for when there is none. */
+function Offline() {
+  const mode = useSyncExternalStore(watchNet, offlineMode, () => false);
+  const online = useOnline();
+  const app = useStore(appKept);
+  const models: [string, LoadState][] = [
+    ["Language model", useStore(llm.state)],
+    ["Voice", useStore(voice.state)],
+    ["Speech to text", useStore(listen.state)],
+  ];
+  const [space, setSpace] = useState("Reading…");
+  const settled = models.map(([, state]) => state.status).join();
+  useEffect(() => {
+    let live = true;
+    const read = async () => {
+      const { usage = 0 } = (await navigator.storage?.estimate?.()) ?? {};
+      const persisted = await navigator.storage?.persisted?.();
+      return `${usage >= 1e9 ? `${(usage / 1e9).toFixed(1)} GB` : `${Math.round(usage / 1e6)} MB`} · ${persisted ? "kept until you clear this site's data" : "the browser may clear it if the disk fills up"}`;
+    };
+    read().then((text) => live && setSpace(text), () => live && setSpace("The browser doesn't say"));
+    return () => void (live = false);
+  }, [app.have, settled]);
+  const waits = online ? "" : mode ? " · turn Offline mode off once to download it" : " · connect once to download it";
+  const said = (state: LoadState) =>
+    state.off
+      ? "Off"
+      : state.status === "ready"
+        ? "On this device"
+        : state.status === "loading"
+          ? state.downloading
+            ? `Downloading${state.total ? ` · ${Math.floor((state.loaded / state.total) * 100)}%` : ""}`
+            : "Loading"
+          : state.status === "error"
+            ? `Didn't load${waits}`
+            : `Not here yet · waiting its turn${waits}`;
+  const itself =
+    app.off === "dev"
+      ? "Kept only by the built app (npm run build, then npm start)"
+      : app.off
+        ? "This browser can't keep it"
+        : !app.total
+          ? "Checking…"
+          : app.have === app.total
+            ? "On this device · opens with no network"
+            : `Saving · ${app.have} of ${app.total} files${online ? "" : " · connect to finish"}`;
+  return (
+    <>
+      <Group>
+        <Toggle
+          title="Offline mode"
+          note="Arcanus stays off the internet, even when there is a network: no web pages, map downloads, cloud model, MCP servers or GitHub. Web pages open in the search engine close."
+          on={mode}
+          set={setOfflineMode}
+        />
+      </Group>
+      <Group title="On this device" note="With all of these here, Arcanus opens and answers with no internet at all.">
+        <Facts rows={[["Arcanus", itself], ...models.map(([name, state]): Row => [name, said(state)]), ["Space used", space]]} />
+      </Group>
+    </>
   );
 }
 

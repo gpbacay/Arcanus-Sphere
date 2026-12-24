@@ -13,6 +13,7 @@ import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lastShown, located, lore,
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { allFound, engine, findFiles, findPc, foundCommand, openFound, noteSought, pcSearch, showQuery, type FoundCommand, type Found, type PcAsk } from "@/modules/search";
 import { plannerAction, plannerCommand, type PlanCard } from "@/modules/planner";
+import { offlineMode, online } from "@/shared/net";
 import { openArtifact, openPane, showWork } from "@/shared/pane";
 import { challenge, plainText, type Page, type Result } from "@/shared/html";
 import { spokenLine } from "@/modules/voice";
@@ -435,9 +436,9 @@ export const SKILLS: Skill[] = [
       }
       const notes = selfNotes(text);
       // "Do you work offline": what it can do, and whether it is online now.
-      const live = /\b(?:online|offline|internet|connection|wi-?fi)\b/i.test(text) ? [connectionNote(navigator.onLine)] : [];
+      const live = /\b(?:online|offline|internet|connection|wi-?fi)\b/i.test(text) ? [connectionNote(online(), offlineMode())] : [];
       if (!notes.length && !live.length) return null;
-      const step = { label: "Recalled from memory", results: [...notes.map((k) => k.title), ...(live.length ? [navigator.onLine ? "online now" : "offline now"] : [])] };
+      const step = { label: "Recalled from memory", results: [...notes.map((k) => k.title), ...(live.length ? [online() ? "online now" : offlineMode() ? "offline mode" : "offline now"] : [])] };
       // Who it is stays a fixed introduction. Anything else, including who made it, is written by SmolLM2.
       if (/\b(who are you|what are you|introduce yourself|about yourself)\b/i.test(text)) return { step, reply: introduction };
       return { step, facts: [...live, ...notes.map((k) => k.content)] };
@@ -445,10 +446,10 @@ export const SKILLS: Skill[] = [
   },
   {
     ...route("connection"),
-    // Not what the browser assumes (navigator.onLine is only "a network is plugged in"): it reaches the internet now,
+    // Not what the browser assumes (online() is only "a network is plugged in"): it reaches the internet now,
     // and says how it went, in words fixed here rather than the language model's.
     async run() {
-      if (!navigator.onLine) return { step: { label: "Offline", description: "This device has no network" }, reply: connectionNote(false) };
+      if (!online()) return { step: { label: "Offline", description: offlineMode() ? "Offline mode is on" : "This device has no network" }, reply: connectionNote(false, offlineMode()) };
       const t0 = performance.now();
       const why = await fetch("https://en.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json&origin=*", { cache: "no-store", signal: AbortSignal.timeout(6000) }).then(
         (res) => (res.ok ? "" : `it answered ${res.status}`),
@@ -630,11 +631,11 @@ export const SKILLS: Skill[] = [
       const by = arc?.name === call.name ? "ARC 1" : "the command";
       if (call.name === "search_web") setSubject(call.arguments.query); // "who founded it" next searches it again
       // Offline, a web search becomes a search of my own files: the search engine's other half, always there.
-      if (call.name === "search_web" && !navigator.onLine) {
+      if (call.name === "search_web" && !online()) {
         const query = call.arguments.query?.trim() || text;
         const found = await findInFiles(query, "Offline, so I searched my files");
         if (found.found) return { step: found.step, reply: `I'm offline, so I searched my files instead. ${found.reply}` };
-        return { step: found.step, facts: [connectionNote(false)] };
+        return { step: found.step, reply: connectionNote(false, offlineMode()) }; // said as it is: the language model may not be here yet
       }
       try {
         if (call.name === "open_browser" && call.sites && call.sites.length > 1) return await openSites(call.sites, by, text, guard);
@@ -711,8 +712,8 @@ export const SKILLS: Skill[] = [
           open: openFirst(brief ? undefined : top[0]),
         };
       } catch (err) {
-        // Offline, the reason is the connection, and Arcanus says so in its own words.
-        if (!navigator.onLine) return { step: { label: "Offline", description: `The web needs a connection · ${errorText(err)}` }, facts: [connectionNote(false)] };
+        // Offline, the reason is the connection.
+        if (!online()) return { step: { label: "Offline", description: `The web needs a connection · ${errorText(err)}` }, reply: connectionNote(false, offlineMode()) };
         return { step: { label: "Web", description: errorText(err) }, reply: `I couldn't reach that: ${errorText(err)}` };
       }
     },

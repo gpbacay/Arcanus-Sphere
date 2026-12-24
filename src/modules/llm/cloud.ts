@@ -8,6 +8,7 @@
 // - OpenAI-compatible: ChatGPT, and any service speaking the same Chat Completions API (Gemini, OpenRouter, Groq,
 //   Ollama on this computer), by its base URL.
 import { scopedKey } from "@/modules/account";
+import { isLocal, online } from "@/shared/net";
 import { Store } from "@/shared/store";
 import type { Turn, Written } from "./client";
 
@@ -44,9 +45,10 @@ export function saveCloud(c: Cloud) {
   cloudSaved.set({ times: cloudSaved.state.times + 1 });
 }
 
-/** A cloud model is chosen and has what it needs: a key for Claude, a base URL for the rest (Ollama takes no key). */
+/** A cloud model is chosen, has what it needs (a key for Claude, a base URL for the rest: Ollama takes no key) and can be
+ *  reached: offline, the model on this device writes at once, unless yours runs on this computer or its network. */
 export function cloudOn(c = cloudSettings()) {
-  return c.provider !== "off" && Boolean(c.model) && (c.provider === "anthropic" ? Boolean(c.key) : Boolean(c.base));
+  return c.provider !== "off" && Boolean(c.model) && (c.provider === "anthropic" ? Boolean(c.key) && online() : Boolean(c.base) && (online() || isLocal(c.base)));
 }
 
 /** The cloud model that writes the replies, or "" when the one on this device does. */

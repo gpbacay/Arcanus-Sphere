@@ -9,9 +9,9 @@ import ts from "typescript";
 
 // client.ts imports through "@/", which Node can't resolve: it and what it needs are built side by side in a temp folder.
 const out = mkdtempSync(join(tmpdir(), "arcanus-llm-"));
-for (const [from, to] of [["./client.ts", "client"], ["../../shared/store.ts", "store"], ["../../shared/boot.ts", "boot"], ["../../shared/lru.ts", "lru"]]) {
+for (const [from, to] of [["./client.ts", "client"], ["../../shared/store.ts", "store"], ["../../shared/boot.ts", "boot"], ["../../shared/lru.ts", "lru"], ["../../shared/net.ts", "net"]]) {
   const js = ts.transpileModule(readFileSync(new URL(from, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  writeFileSync(join(out, `${to}.mjs`), js.replace(/(["'])(?:@\/shared\/|\.\/)(store|boot|lru|cloud)\1/g, '"./$2.mjs"'));
+  writeFileSync(join(out, `${to}.mjs`), js.replace(/(["'])(?:@\/shared\/|\.\/)(store|boot|lru|net|cloud)\1/g, '"./$2.mjs"'));
 }
 writeFileSync(join(out, "cloud.mjs"), "export const cloudOn = () => false, cloudSettings = () => ({}), cloudWrite = null;");
 

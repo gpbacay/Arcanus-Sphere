@@ -4,6 +4,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import { phonemize } from "phonemizer";
 import { Lru } from "@/shared/lru";
+import { fetchOut } from "@/shared/net";
 import { MODELS_PATH, ORT_PATH } from "@/shared/served";
 import { toMisaki } from "./misaki";
 
@@ -40,7 +41,7 @@ async function cached(file: string) {
   let response = await cache.match(url);
   if (!response) {
     response = await fetch(`${MODELS_PATH}${REPO}/${file}`).catch(() => undefined);
-    if (!response?.ok) response = await fetch(url);
+    if (!response?.ok) response = await fetchOut(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     await cache.put(url, response.clone());
   }

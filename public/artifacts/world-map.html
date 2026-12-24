@@ -10,7 +10,7 @@
   served by OpenFreeMap. Tiles you have looked at are kept by Arcanus's service worker, so those places still show offline.
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
-    arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, place }
+    arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, offline, place }
     arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
     arcanus.on("bar", (b) => …)    b: { on, below, ask }: on, the chat's own bar is drawn over the search field here and does
                                    its work; below: the px under it that its answer takes; ask: { n, kind: "find" | "clear", text, hit? }, what it wants of this page
@@ -1428,7 +1428,7 @@
 
   function drawState() {
     const { fix, status: gps, error, prompting, place } = g;
-    const note = !navigator.onLine
+    const note = (g.offline ?? !navigator.onLine)
       ? "Offline · places you viewed before still show"
       : fix?.manual
         ? `Pinned by you${place ? ` · ${place}` : ""}`
