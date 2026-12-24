@@ -41,7 +41,7 @@ import {
   type TripAsk,
 } from "./geo";
 
-export { coordinates, placeName, stillMap, wayNote, type Fix, type Leg, type Near } from "./geo";
+export { coordinates, formatKm, placeName, stillMap, wayNote, type Fix, type Leg, type Near } from "./geo";
 
 /** The world map's tab: its file in .arcanus/artifacts/. */
 export const MAP = "world-map.html";

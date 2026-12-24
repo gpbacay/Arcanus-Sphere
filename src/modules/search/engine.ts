@@ -43,6 +43,8 @@ export function findTyped() {
   pausing = setTimeout(() => void findPc({ query: q, place: "", by: "name" }, options, true), 350);
 }
 const isAddress = (q: string) => !toTarget(q).startsWith("search:");
+/** Enter opens it in the browser. "resume.pdf" reads as an address too, and is a file's name. */
+export const opensAddress = (q: string) => isAddress(q.trim()) && !isFileName(q, true);
 /** What this computer was last searched for whole. The page sends it back as if typed when a search sets the box. */
 let ranFor = "";
 const searchKey = () => `${engine.state.query.trim()} ${JSON.stringify(engine.state.options)}`;
@@ -72,8 +74,7 @@ export async function findFiles(query = engine.state.query) {
 export async function runSearch(query = engine.state.query) {
   const q = query.trim();
   if (!q) return;
-  // An address opens in the browser. "resume.pdf" reads as one, and is a file's name.
-  if (isAddress(q) && !isFileName(q, true)) {
+  if (opensAddress(q)) {
     engine.set({ files: null, intent: null, web: null });
     return void go(q).catch(() => undefined);
   }

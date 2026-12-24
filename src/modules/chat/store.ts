@@ -68,6 +68,12 @@ export const chatStore = new Store({
 type State = typeof chatStore.state;
 export const selectCurrent = (s: State) => s.chats.find((c) => c.id === s.currentId) ?? null;
 export const currentChat = () => selectCurrent(chatStore.state);
+const ASKED = 120_000; // ms: how long a question of Arcanus's waits for its answer
+/** Arcanus has just asked you something ("When?"), so the next words are likely the answer. */
+export function awaitsAnswer() {
+  const last = currentChat()?.messages.at(-1);
+  return !!last && last.role === "assistant" && !last.kind && Date.now() - last.at < ASKED && /\?["”’)]?\s*$/.test(last.text);
+}
 
 const UNTITLED = "Untitled";
 const blankChat = (): Chat => ({ id: crypto.randomUUID(), title: UNTITLED, messages: [] });

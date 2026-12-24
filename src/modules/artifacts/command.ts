@@ -26,6 +26,12 @@ const KNOWN: Record<string, string> = {
   planner: "planner-engine.html",
   "graph engine": "knowledge-graph",
   "knowledge graph": "knowledge-graph",
+  "code editor": "editor",
+};
+/** The two that are pages built into Arcanus, not files: opened, but not edited, renamed or removed. */
+export const builtInPage = (name: string) => {
+  const id = KNOWN[name.trim().toLowerCase()];
+  return id === "knowledge-graph" ? { id, title: "Graph Engine" } : id === "editor" ? { id, title: "Code editor" } : null;
 };
 
 const VERBS: [RegExp, ArtifactCommand["kind"]][] = [

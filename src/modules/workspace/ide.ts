@@ -3,7 +3,7 @@
 // What the File System has open: the folder being browsed, the files open in the editor as tabs, and which panels are
 // open beside them. Kept outside React so the chat's commands (/open, /source) and Arcanus's own skills can open a
 // file in the editor, and so open tabs survive closing the pane.
-import { closeDock, openArtifact, openDock, openPane, filesDrawEditor, pane, type State } from "@/shared/pane";
+import { closeDock, EDITOR, editorInArtifacts, openArtifact, openDock, openPane, pane } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import { read, remove, SOURCE, write } from "./fs";
 import { splitInto } from "./split";
@@ -27,7 +27,7 @@ export const ide = new Store({
   view: "files" as OsView,
   dir: "",
   tabs: [] as Tab[],
-  /** The path of the tab being edited, or "" while the folder is shown. */
+  /** The path of the tab being edited, or "" with none open. */
   active: "",
   /** The tab shown in the right group, and the group a file opened from the explorer or the chat goes into. */
   activeRight: "",
@@ -65,10 +65,8 @@ ide.subscribe(() => {
   if (!travelling) ide.set({ back: [...back, from].slice(-50), forward: [] });
 });
 
-/** The editor is an Artifacts tab whenever the File System is not drawing it. Closing the File System leaves it there. */
-export const centerAway = (s: State = pane.state) => !filesDrawEditor(s);
-/** Bring the center into view: the Artifacts' Editor tab, while it is away from the File System. */
-export const showCenter = () => centerAway() && openArtifact("editor");
+/** Bring the center into view: the code editor's tab, unless the File System is drawing it. */
+export const showCenter = () => editorInArtifacts(pane.state) && openArtifact(EDITOR);
 
 /** Go Back (-1) or Forward (1) a folder. Narrow, the folder list comes back over the editor. */
 export function travel(step: -1 | 1) {
@@ -178,9 +176,9 @@ export function showFile(at: string) {
   void openFile(path).catch(() => openDir(folder));
 }
 
-/** Show a folder in the File System. */
+/** Show a folder in the File System. The code editor keeps the file it shows. */
 export function openDir(dir: string) {
-  ide.set({ dir: tidy(dir), active: "", view: "files" });
+  ide.set({ dir: tidy(dir), view: "files" });
   openPane("files");
 }
 

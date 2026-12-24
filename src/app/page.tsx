@@ -22,7 +22,7 @@ import { voice, voiceEngine } from "@/modules/voice";
 import { Player } from "@/modules/web";
 import { EDITOR_PAGE, FileSystem, workspaceReady } from "@/modules/workspace";
 import { Boundary } from "@/shared/boundary";
-import { AR_ENGINE, editorInArtifacts, pane, phoneLayout, shownAt } from "@/shared/pane";
+import { AR_ENGINE, EDITOR, editorInArtifacts, pane, phoneLayout, shownAt } from "@/shared/pane";
 import { power, restorePower } from "@/shared/power";
 import { showStage } from "@/shared/stage";
 import { bootInTurn, engineSettled, useStore } from "@/shared/store";
@@ -32,7 +32,7 @@ const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
 
 // The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the AR Engine, the search engine,
 // the world map). The Graph Engine is app code, a WebGL scene of the open files with the thoughts round them, and draws
-// the Graph of Thought, a file, beside it (Artifacts.tsx); View in AR is app code too (`ar` below), drawn beside the AR Engine, since the camera can't work in a sealed frame.
+// the Graph of Thought, a file, beside it (Artifacts.tsx). So is the code editor, whose files are tabs of its own; View in AR is app code too (`ar` below), drawn beside the AR Engine, since the camera can't work in a sealed frame.
 // Settings has its tab only while it is open.
 // To add a page, append it here: it gets a tab, and openArtifact(id) shows it.
 const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").then((m) => m.KnowledgeGraph), {
@@ -41,6 +41,7 @@ const KnowledgeGraph = dynamic(() => import("@/modules/workspace/NoteGraph").the
 });
 const PAGES: ArtifactPage[] = [
   { id: "knowledge-graph", label: "Graph Engine", icon: Waypoints, view: <KnowledgeGraph /> }, // the id stays: saved layouts name it
+  EDITOR_PAGE,
   SETTINGS_PAGE,
 ];
 
@@ -69,7 +70,7 @@ let resumeSpent = false;
 /** Arcanus for the signed-in account: its conversations and its files are read here, never before. */
 function Home() {
   const on = useStore(power, (s) => s.on);
-  const away = useStore(pane, (s) => editorInArtifacts(s));
+  const editor = useStore(pane, editorInArtifacts);
   const [hydrated, setHydrated] = useState(false); // the boot message goes into a conversation, so it waits for them
 
   useEffect(() => {
@@ -117,8 +118,8 @@ function Home() {
     };
   }, [on, hydrated]);
 
-  // The workbench: the sidebar, the Artifacts in the center with the chat and the open files among their tabs (the chat
-  // floats over the sphere, and beside the map, the Graph Engine, the search engine and the code editor), the File System (files, version control, git graph, agents) on the right, a status bar below.
+  // The workbench: the sidebar, the Artifacts in the center with the chat among their tabs (it floats over the sphere too, is
+  // a column of the code editor, and the search bar of the map, the Graph Engine and the search engine), the File System (files, version control, git graph, agents) on the right, a status bar below.
   return (
     <main className="app-shell">
       <Body />
@@ -127,8 +128,8 @@ function Home() {
         <ChatPanel />
       </Boundary>
       <Boundary fallback={null}>
-        {/* The editor's files are Artifacts tabs while the File System isn't drawing them, and stay after that pane closes. */}
-        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} />
+        {/* The code editor is an artifact while the File System isn't drawing it itself. */}
+        <Artifacts pages={editor ? PAGES : PAGES.filter((p) => p.id !== EDITOR)} ar={<ArLink />} />
         <FileSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
       <NothingOpen />

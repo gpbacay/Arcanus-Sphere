@@ -12,7 +12,7 @@ import { ide } from "./ide";
 import { inGraph } from "./notes";
 import { source, sourceGit } from "./source";
 
-const iconOf = (name: string): LucideIcon =>
+export const iconOf = (name: string): LucideIcon =>
   /\.(?:[cm]?[jt]sx?|css|s[ac]ss|html?|py|sh|rs|go|java|c|cpp|h)$/i.test(name)
     ? FileCode
     : /\.json5?$/i.test(name)

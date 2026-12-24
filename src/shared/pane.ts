@@ -1,12 +1,12 @@
 // The window's layout: three sections, left, center and right, each showing one page (the Artifacts or the File
 // System) or none. The Artifacts page is tabbed: `artifact` is the tab it shows, and the chat is one of its tabs, which
-// also floats over the AR Engine, the map, the Graph Engine, the search engine and the code editor while it is open (`chat`). Any page fits any section, and any page can be closed: with the center empty, a side's page fills it until the center has one again. A side section can be expanded over the center; the center's page then moves to the other side, and that
+// is also built into the AR Engine, floating over it, and is a column of the code editor while it is open (`chat`). Any page fits any section, and any page can be closed: with the center empty, a side's page fills it until the center has one again. A side section can be expanded over the center; the center's page then moves to the other side, and that
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { Store, useStore } from "./store";
-import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, chatTabbed, closed, GRAPH, offChat, onlyChat, filesDrawEditor, picked, placed, sectionOf, SETTINGS, settingsClosed, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
+import { AR_ENGINE, CHAT, chatClosed, chatOpened, chatShown, chatTabbed, closed, EDITOR, editorInArtifacts, GRAPH, hasBar, hasChat, offChat, onlyChat, picked, placed, sectionOf, SETTINGS, settingsClosed, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
 
-export { AR_ENGINE, CHAT, chatAside, chatClears, chatFloats, chatShown, dockInArtifacts, editorInArtifacts, GRAPH, filesDrawEditor, runningArtifact, sectionOf, SECTIONS, SETTINGS, shownAt, THOUGHTS } from "./sections";
+export { AR_ENGINE, barFor, CHAT, chatBuiltIn, chatDocks, chatShown, EDITOR, editorInArtifacts, GRAPH, runningArtifact, sectionOf, SECTIONS, SETTINGS, shownAt, THOUGHTS } from "./sections";
 export type { Docked, Page, Section, Side } from "./sections";
 
 /** A page that can be closed: every page. */
@@ -18,7 +18,7 @@ const ARTIFACT_KEY = "arcanus.artifact";
 
 /** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph", "chat", "settings" or "editor"); "" is the AR Engine's.
  *  `artifactBack`: the last tab that isn't the editor, the chat or Settings, so closing the editor's place doesn't land on the first tab.
- *  `dock`: the bottom panel is open (at the foot of the center, sections.ts: dockInArtifacts), `bottom` the tab it shows. */
+ *  `dock`: the bottom panel is open (at the foot of the code editor), `bottom` the tab it shows. */
 export type State = View & { pinned: Pinned | null; dock: boolean; bottom: string; arOpen: boolean };
 
 /** The artifacts in the bottom panel, not the top strip: the terminal (a page built into Arcanus: it runs the shell,
@@ -90,26 +90,23 @@ export function openArtifact(artifact: string) {
   openPane("artifacts");
 }
 
-/** Show the artifact Arcanus answers with, as long as the chat you are reading stays in view: behind it where it floats,
- *  and not at all from its own tab, or over it. The reply's card or links open it there. */
+/** Show the artifact Arcanus answers with, as long as the reply you are reading stays in view: with the chat where it is
+ *  drawn there too, or with the reply under its bar (hasBar), and not at all from the chat's own tab, or over it. The reply's card or
+ *  links open it there. */
 export function showWork(artifact: string) {
   const s = pane.state;
   if (!(phone() ? s.front === CHAT : chatShown(s))) openArtifact(artifact);
-  else if (s.artifact !== CHAT && chatFloats(artifact, phone())) pickArtifact(artifact);
+  else if (s.artifact !== CHAT && (hasChat(artifact, phone()) || (!phone() && hasBar(artifact)))) pickArtifact(artifact);
 }
 
-/** Open the bottom panel on a tab (the one it had, unless told). It goes with the editor: unless the File System is
- *  drawing it or the Artifacts' Editor tab is open, the File System opens expanded to hold both. */
+/** Open the bottom panel on a tab (the one it had, unless told). It goes with the code editor, which is shown for it. */
 export function openDock(bottom = pane.state.bottom) {
   pane.set({ dock: true, bottom });
-  const s = pane.state;
-  if (filesDrawEditor(s) || (s.artifact === "editor" && shownAt(s, "artifacts"))) return;
-  openPane("files");
-  const side = shownAt(pane.state, "files");
-  if (side === "left" || side === "right") pane.set({ expanded: side });
+  if (editorInArtifacts(pane.state)) openArtifact(EDITOR);
 }
 export const closeDock = () => pane.set({ dock: false });
-export const toggleDock = () => (pane.state.dock ? closeDock() : openDock());
+/** It is on screen: open, and the code editor is there to have it. */
+export const dockShown = (s: State) => s.dock && (!editorInArtifacts(s) || (s.artifact === EDITOR && !!shownAt(s, "artifacts") && (!s.narrow || s.front === "artifacts")));
 
 /** The tab from the last visit. Called once the page is up: sessionStorage isn't there while the server draws. */
 export function restoreArtifactTab() {
@@ -124,7 +121,20 @@ export function restoreArtifactTab() {
 /** Move a page to a section. The page there takes its place, so nothing is closed. */
 export const movePane = (page: Docked, to: Section) => pane.set(shifted(pane.state, page, to));
 
-export const toggleExpand = (side: Side) => pane.set({ expanded: pane.state.expanded === side ? null : side });
+/** The artifact shown in the code editor's place while the expanded File System draws the editor; null when it wasn't open. */
+let inItsPlace: string | null = null;
+/** Expand a side over the center, or put it back. The code editor open before it is open again after, with the file you
+ *  were on, unless you chose another artifact meanwhile. */
+export function toggleExpand(side: Side) {
+  const s = pane.state;
+  if (s.expanded !== side) {
+    if (editorInArtifacts(s)) inItsPlace = s.artifact === EDITOR ? s.artifactBack || AR_ENGINE : null;
+    return pane.set({ expanded: side });
+  }
+  pane.set({ expanded: null });
+  if (inItsPlace !== null && pane.state.artifact === inItsPlace && editorInArtifacts(pane.state)) pickArtifact(EDITOR);
+  inItsPlace = null;
+}
 
 /** A phone: the chat in front with the orb (the AR Engine) open behind it, which the phone shows above the chat.
  *  Every other page is put away: there a page takes the whole screen. */
@@ -147,12 +157,13 @@ if (typeof window !== "undefined") {
   });
 }
 
-/** How much of the Artifacts' page the chat floating over it covers, in px from each edge, so the page keeps its own
+/** How much of the AR Engine's page the chat floating over it covers, in px from each edge, so the page keeps its own
  *  controls clear of it. */
 export const cover = new Store({ left: 0, right: 0, bottom: 0 });
 
-/** The map's search is offering places. On a phone its list opens where the chat lies over the map, so the chat steps back. */
-export const choosing = new Store({ on: false });
+/** What says where the chat's column stands: its message box. None while that is an artifact's search field (shared/bar.ts):
+ *  there is no column then. */
+export const chatEdge = () => document.querySelector<HTMLElement>(".panel[data-at]:not([data-bar]) > .composer");
 
 /** What the world map must credit for what it draws (its tiles' makers), as text and links in a row. */
 export type Credit = { text: string; href?: string };

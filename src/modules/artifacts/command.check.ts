@@ -1,7 +1,7 @@
 // Run: node src/modules/artifacts/command.check.ts   (Node 22.18+ strips the types)
 // The messages that ask Arcanus to manage its artifacts, and which artifact a name means.
 import assert from "node:assert/strict";
-import { artifactCommand, matchArtifact } from "./command.ts";
+import { artifactCommand, builtInPage, matchArtifact } from "./command.ts";
 
 const cases: [string, unknown][] = [
   ["list your artifacts", { kind: "list" }],
@@ -27,6 +27,7 @@ const cases: [string, unknown][] = [
   ["hide the planner", { kind: "disable", name: "planner" }],
   ["open the knowledge graph", { kind: "open", name: "knowledge graph" }],
   ["open the graph engine", { kind: "open", name: "graph engine" }],
+  ["open the code editor", { kind: "open", name: "code editor" }],
   ["rename the clock artifact to Big Clock", { kind: "rename", name: "clock", to: "Big Clock" }],
   ["edit the sphere", { kind: "edit", name: "sphere" }],
   ["open the 3D viewer", { kind: "open", name: "3D viewer" }],
@@ -51,4 +52,5 @@ assert.equal(matchArtifact("Pomodoro", items)?.name, "pomodoro-timer.html");
 assert.equal(matchArtifact("pomodoro-timer.html", items)?.name, "pomodoro-timer.html");
 assert.equal(matchArtifact("clock", items), undefined);
 assert.equal(matchArtifact("orb", [...items, { name: "sphere.html", title: "Sphere" }])?.name, "sphere.html");
+assert.deepEqual(["Graph Engine", "code editor", "world map", "constructor"].map((name) => builtInPage(name)?.id), ["knowledge-graph", "editor", undefined, undefined]);
 console.log("artifact command ok");

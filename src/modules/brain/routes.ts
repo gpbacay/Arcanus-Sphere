@@ -27,14 +27,14 @@ import { isSite, playAsk } from "../web/navigate.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: workspace/command.ts is pure
 import { makeCommand, sourceCommand } from "../workspace/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: artifacts/command.ts is pure
-import { artifactCommand, matchArtifact, type ArtifactCommand } from "../artifacts/command.ts";
+import { artifactCommand, builtInPage, matchArtifact, type ArtifactCommand } from "../artifacts/command.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: search/command.ts is pure
 import { foundCommand, pcSearch } from "../search/command.ts";
 
 // eslint-disable-next-line no-restricted-imports -- as above: planner/command.ts is pure
 import { plannerCommand, type PlannerCommand } from "../planner/command.ts";
 
-export { artifactCommand, matchArtifact, type ArtifactCommand };
+export { artifactCommand, builtInPage, matchArtifact, type ArtifactCommand };
 
 /** What the trace says of a planner command: why it was taken before the vote. */
 const PLANNING: Record<PlannerCommand["kind"], string> = {

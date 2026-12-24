@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Paperclip, Search } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canListen, listen } from "@/modules/listen";
 import { chosenModel, cloudModel, cloudSaved, llm, llmEngine, MODELS, runsQwen, setModelSize, type ModelSize } from "@/modules/llm";
 import { voice } from "@/modules/voice";
 import { fileCatalog, fileNames, ide, shortPath, workspace } from "@/modules/workspace";
-import { pane, pin, runningArtifact } from "@/shared/pane";
+import { bars, COMPOSER_ID, showInBar, type Bar } from "@/shared/bar";
+import { barFor, pane, pin, runningArtifact } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { Store, useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
+import { markRead } from "./Answer";
+import { asks, rowsFor, type Row } from "./asks";
+import { BAR_LIST, BarList, HINT, rowId, SHORT_HINT, useHits } from "./Bar";
 import { COMMANDS, attach, detach, held, queued, send, stop, talk, unqueue, useBusyHere } from "./conversation";
 import { mentionQuery, rankFiles, withMention } from "./mention";
 import { heardLine, Icon } from "./parts";
-import { MAX, chatStore, setReplyTo } from "./store";
-
-export const COMPOSER_ID = "arcanus-composer";
+import { MAX, awaitsAnswer, chatStore, setReplyTo } from "./store";
 
 /** What is typed and not sent. Kept here, so it is still there when the chat moves between its panel and the Graph Engine. */
 const drafting = new Store({ text: "" });
@@ -64,8 +67,10 @@ function ModelPick() {
   );
 }
 
-/** `children`: a row over the message box, as wide as it is (the way back from a delete). */
-export function Composer({ children }: { children?: ReactNode }) {
+/** `children`: a row over the message box, as wide as it is (the way back from a delete). `bar`: it is an artifact's search
+ *  field, too (Bar.tsx): one line, with what the words find under it, and `children` there (the answer). `short`: that line is a short one.
+ *  `docked`: in the code editor's column, laid out as Cursor's: the model at the left, the rest at the right. `hint`: what the empty field says. */
+export function Composer({ children, bar = null, short = false, docked = false, hint = "Message Arcanus, @ a file, or / for commands" }: { children?: ReactNode; bar?: Bar | null; short?: boolean; docked?: boolean; hint?: string }) {
   const replyTo = useStore(chatStore, (s) => s.replyTo);
   const voiceOn = !useStore(voice.state, (s) => s.off);
   const talking = useStore(listen.state, (s) => s.on);
@@ -99,6 +104,20 @@ export function Composer({ children }: { children?: ReactNode }) {
   const open = openKey ? openKey.split("\0") : [];
   const hits = choosingFile && listed.ready ? rankFiles([...new Set([...open, ...listed.paths])], query ?? "", open) : null;
   const filePick = Math.min(active, Math.max((hits?.length ?? 1) - 1, 0));
+  // As a search field. At rest it shows what the artifact does (the place, the words searched for), which is there to change
+  // once you are in it. `touched`: you typed since you came to it, or took a row, so the list is about your words.
+  const finder = bar?.finder;
+  const [focused, setFocused] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [answers, setAnswers] = useState(false); // typed right after Arcanus asked something
+  const still = useRef(false);
+  const plain = !!bar && !/^\//.test(draft) && !choosingFile;
+  const found = useHits(finder, draft, plain && focused && touched, still);
+  const rows = plain ? rowsFor(draft, found, { own: !!finder?.own, said: files.length > 0 || !!replyTo || answers }) : [];
+  const rowPick = Math.min(active, Math.max(rows.length - 1, 0));
+  const listing = rows.length > 0 && focused && touched;
+  const shows = bar && !focused && !talking ? draft || bar.text : draft;
+
   const covers = (label: string) => !!pinned && !pinned.href && (pinned.label === label || pinned.label.endsWith(`/${label}`) || label.endsWith(`/${pinned.label}`));
 
   useEffect(() => {
@@ -108,19 +127,65 @@ export function Composer({ children }: { children?: ReactNode }) {
   // The list scrolls, so keep the row the arrow keys picked in view.
   useEffect(() => {
     document.querySelector('.commands [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [pick, filePick]);
+  }, [pick, filePick, rowPick]);
 
   function field() {
     const el = document.getElementById(COMPOSER_ID);
     return el instanceof HTMLTextAreaElement ? el : null;
   }
 
-  function submit(text = draft) {
-    if (!send(text)) return;
+  function empty() {
     setDraft("");
     setCursor(0);
+    setActive(0);
+    setTouched(false);
+    still.current = false;
     const el = field();
     if (el) el.style.height = "auto";
+  }
+
+  function submit(text = draft) {
+    if (send(text)) empty();
+  }
+
+  /** Do what a row of the bar says: say the words to Arcanus, or go to what they find. The field then shows that. */
+  function take(row: Row | undefined) {
+    if (!row || !finder) return;
+    if (row.kind === "ask") return submit();
+    const hit = row.kind === "hit" ? row.hit : undefined;
+    const text = draft.trim();
+    showInBar(barFor(pane.state), { text: hit?.label ?? text, filled: true });
+    markRead(); // what is found has the place of the last answer
+    empty();
+    field()?.blur(); // the page has the room, and a phone's keyboard goes
+    finder.go(text, hit);
+  }
+
+  /** Enter and the button: the row picked, or the message. */
+  const go = () => (rows.length ? take(rows[rowPick]) : submit());
+
+  /** Step through a list of `count` with the arrow keys. */
+  function arrow(e: React.KeyboardEvent, at: number, count: number) {
+    e.preventDefault();
+    if (count) setActive((at + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
+  }
+
+  /** Into the bar: what it shows is yours to change, all of it picked, so typing starts anew. */
+  function enter(el: HTMLTextAreaElement) {
+    setFocused(true);
+    const text = bar && bars.state[barFor(pane.state)]?.text; // as it is now: × clears it and comes here before this is drawn again
+    if (!text || draft) return;
+    setDraft(text);
+    setCursor(text.length);
+    requestAnimationFrame(() => el.select());
+  }
+  /** Out of it: words you didn't change are the page's again, not a message half written. */
+  function leave() {
+    setFocused(false);
+    setTouched(false);
+    setActive(0);
+    still.current = false;
+    if (bar && draft.trim() === bar.text.trim()) setDraft("");
   }
 
   /** "+": an "@" at the caret, which opens the file list, as typing it does. */
@@ -162,18 +227,25 @@ export function Composer({ children }: { children?: ReactNode }) {
     front && !quiet.includes(front) && !files.includes(front) && !covers(front) ? (
       <Reading key={`\0front${front}`} label={shortPath(front)} title={front} onClose={() => detach(front, ...(running && front.endsWith(`/${running}`) ? [running] : []))} />
     ) : null,
-    running && !front.endsWith(`/${running}`) && !quiet.includes(running) && !covers(running) && !files.some((path) => path.endsWith(`/${running}`)) ? (
+    // Not in its own search field: the bar is that page's, which says as much.
+    running && !bar && !front.endsWith(`/${running}`) && !quiet.includes(running) && !covers(running) && !files.some((path) => path.endsWith(`/${running}`)) ? (
       <Reading key={`\0running${running}`} label={running} title={running} onClose={() => detach(running)} />
     ) : null,
   ].filter(Boolean);
+  const attachButton = (
+    <button type="button" className="icon-btn" aria-label="Attach a file" title="Attach a file (@)" onClick={mentionFile}>
+      {docked ? <Paperclip size={16} aria-hidden /> : <Icon name="plus" />}
+    </button>
+  );
 
   return (
     <form
       className="composer"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        go();
       }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && leave()}
     >
       {children}
       {/* Sent while Arcanus was still answering: each goes in turn, or is taken back. */}
@@ -251,29 +323,41 @@ export function Composer({ children }: { children?: ReactNode }) {
             </button>
           ))}
         </div>
+      ) : listing ? (
+        <BarList rows={rows} active={rowPick} text={draft} finder={finder!} onPoint={setActive} onPick={take} />
       ) : null}
       <div className="composer-box" data-command={draft.startsWith("/") || undefined}>
         {reading.length ? <div className="file-pills">{reading}</div> : null}
+        {bar ? <Search className="bar-glass" size={16} aria-hidden /> : null}
         <textarea
           id={COMPOSER_ID}
-          value={draft}
+          value={shows}
           maxLength={MAX}
           rows={1}
-          placeholder={!on ? "Arcanus is off · type /run to start it" : heard || "Message Arcanus, @ a file, or / for commands"}
-          aria-label="Message Arcanus, attach a file with @, or type a command"
+          spellCheck={bar ? false : undefined} // names of places and files
+          placeholder={heard || (bar ? (short ? SHORT_HINT : HINT) : !on ? "Arcanus is off · type /run to start it" : hint)}
+          aria-label={bar ? `${HINT}, attach a file with @, or type a command` : "Message Arcanus, attach a file with @, or type a command"}
+          {...(bar ? { role: "combobox", "aria-autocomplete": "list", "aria-expanded": listing, "aria-controls": BAR_LIST, "aria-activedescendant": listing ? rowId(rowPick) : undefined } : {})}
+          onFocus={(e) => enter(e.currentTarget)}
           onChange={(e) => {
             setDraft(e.target.value);
             setCursor(e.target.selectionStart ?? e.target.value.length);
             setActive(0);
             setMentionClosed(false);
+            setTouched(true);
+            still.current = false;
+            if (bar) {
+              setAnswers(awaitsAnswer());
+              if (!/^\/|@/.test(e.target.value) && !asks(e.target.value)) bar.finder.typed?.(e.target.value);
+            }
             e.target.style.height = "auto";
             e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
           }}
           onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return; // Enter ends a word being composed, not the message
             if (choosingFile && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-              e.preventDefault();
-              if (hits?.length) setActive((filePick + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
+              arrow(e, filePick, hits?.length ?? 0);
             } else if (choosingFile && hits?.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
               e.preventDefault();
               takeFile(hits[filePick]);
@@ -283,29 +367,60 @@ export function Composer({ children }: { children?: ReactNode }) {
               e.preventDefault();
               setMentionClosed(true);
             } else if (matches.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-              e.preventDefault();
-              setActive((pick + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+              arrow(e, pick, matches.length);
             } else if (matches.length && e.key === "Tab") {
               e.preventDefault();
               setDraft(matches[pick].name);
             } else if (matches.length && e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit(matches[pick].name);
+            } else if (listing && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              still.current = true;
+              arrow(e, rowPick, rows.length);
+            } else if (listing && e.key === "Escape") {
+              e.preventDefault(); // closes the list; a second one leaves the field as it was
+              setTouched(false);
+              setActive(0);
             } else if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              submit();
+              go();
             } else if (e.key === "Escape" && replyTo) setReplyTo(null);
+            else if (e.key === "Escape" && bar) {
+              markRead();
+              empty();
+              e.currentTarget.blur();
+            }
           }}
         />
-        {/* Under the field: a file and the model on the left; the count, the voice toggle and send on the right. */}
-        <div className="composer-bar">
-          <button type="button" className="icon-btn" aria-label="Attach a file" title="Attach a file (@)" onClick={mentionFile}>
-            <Icon name="plus" />
-          </button>
+        {/* Under the field: a file and the model on the left; the count, the voice toggle and send on the right. In the bar
+            they are on the field's own line, after the way to clear it. */}
+        <div
+          className="composer-bar"
+          // Pressing a button in the bar leaves the cursor in the field: out of it the rows close and the buttons shift, under the press.
+          onMouseDown={(e) => bar && !(e.target as Element).closest(".model-pick") && e.preventDefault()}
+        >
+          {bar && (shows || bar.filled) ? (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Clear"
+              title="Clear"
+              onClick={() => {
+                empty();
+                showInBar(barFor(pane.state), { text: "", filled: false });
+                bar.finder.clear();
+                field()?.focus();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          ) : null}
+          {docked ? null : attachButton}
           <ModelPick />
           <span className="count" data-warn={draft.length > MAX - 200}>
             {draft.length > MAX * 0.8 ? `${draft.length}/${MAX}` : null}
           </span>
+          {docked ? attachButton : null}
           <button
             type="button"
             className="icon-btn"
@@ -324,9 +439,15 @@ export function Composer({ children }: { children?: ReactNode }) {
           ) : null}
           {/* One button, three jobs: stop a reply, send what is typed, or (nothing typed) start or end live voice chat. */}
           {draft.trim() ? (
-            <button type="submit" className="send" aria-label="Send" title="Send (Enter)">
-              <Icon name="send" />
-            </button>
+            rows.length && rows[rowPick].kind !== "ask" ? (
+              <button type="submit" className="send" aria-label="Search" title="Search (Enter)">
+                <Search size={16} aria-hidden />
+              </button>
+            ) : (
+              <button type="submit" className="send" aria-label="Send" title="Send (Enter)">
+                <Icon name="send" />
+              </button>
+            )
           ) : busy && !talking ? (
             <button type="button" className="send" data-stop aria-label="Stop" title="Stop" onClick={stop}>
               <Icon name="stop" />

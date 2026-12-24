@@ -2,11 +2,10 @@
 export { FileSystem } from "./FileSystem";
 export { TerminalActions, TerminalBody } from "./TerminalView";
 export { EDITOR_PAGE } from "./Center";
-export { centerAway } from "./ide";
 export { FILE_COMMANDS, fileCommand, sourceAction } from "./terminal";
 export { fileCatalog, fileNames, searchFiles, shortPath, type FileResults } from "./search";
 export type { FileHit, FindOptions, LineHit, PcHit } from "./find";
-export { closeFile, ide, openFile, show as showTab, showFile } from "./ide";
+export { ide, openFile, showFile } from "./ide";
 export { graphNames, hideGraphNames, linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
 export { claimsFileWork, lastMade, lastShown, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";

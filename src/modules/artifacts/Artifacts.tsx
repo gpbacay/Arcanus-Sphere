@@ -1,43 +1,49 @@
 "use client";
 
-// The Artifacts pane: the window's center, a tab for the chat, each artifact, each file open in the editor, and Settings while it is open. An artifact is
-// either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (AR: app/page.tsx hands it in; the
-// camera can't work sealed). The sphere, the search engine and the world map are files, so their
+// The Artifacts pane: the window's center, a tab for the chat, each artifact, and Settings while it is open. An artifact is
+// either a file, any .html page in .arcanus/artifacts/, or a page built into Arcanus (app/page.tsx hands it in): the Graph
+// Engine, the code editor, whose files are tabs of its own (workspace/Center.tsx), and AR, whose camera can't work sealed. The sphere, the search engine and the world map are files, so their
 // code is Arcanus's own to read and rewrite, and a page dropped beside them becomes a tab the same way. The Graph Engine is
 // both: its 3D graph is built in, and the Graph of Thought beside it is a file. A file runs
 // sealed in a frame (seal.ts) and reaches Arcanus only through the bridge (bridge.ts).
-import { CalendarCheck, AppWindow, CodeXml, EllipsisVertical, FileCode, MapPin, MessageSquare, Orbit, PanelLeft, RotateCcw, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, closeFile, ide, openFile, restoreArtifact, showTab, workspace, type Artifact } from "@/modules/workspace";
+import { ArrowLeft, ArrowRight, CalendarCheck, AppWindow, CodeXml, EllipsisVertical, MapPin, MessageSquare, Orbit, PanelLeft, PanelRight, RotateCcw, Search, TriangleAlert, Undo2, X, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, ide, openFile, restoreArtifact, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { choosing, AR_ENGINE, CHAT, chatAside, chatClears, chatFloats, closeSettings, cover, dockInArtifacts, DOCKED, GRAPH, pane, showAr, showThoughts, pickArtifact, pressChatTab, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
+import { AR_ENGINE, CHAT, chatBuiltIn, chatDocks, chatEdge, closePane, closeSettings, cover, DOCKED, EDITOR, GRAPH, openPane, pane, showAr, showThoughts, pickArtifact, pressChatTab, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
+import { arranged, movedTo, nudged } from "@/shared/tab-order";
 import { PaneControls } from "@/shared/ui/pane-controls";
 import { PopMenu, type PopItem } from "@/shared/ui/pop-menu";
+import { tabId, TabStrip, type StripTab } from "@/shared/ui/tab-strip";
 import { connect } from "./bridge";
 import { Dock } from "./Dock";
 import { seal } from "./seal";
+import { keepTabOrder, restoreTabOrder, tabOrder } from "./tabOrder";
 
 /** A page built into Arcanus, shown as an artifact. `view` is the page itself: its header, then its body. */
-export type ArtifactPage = { id: string; label: string; icon: LucideIcon; view: ReactNode };
-/** `key`: unique in the strip. A file open in the editor is a tab of the editor page (id "editor"), with its `path`. */
-type Tab = Omit<ArtifactPage, "view"> & { key: string; hint?: string; view?: ReactNode; file?: Artifact; path?: string; dirty?: boolean; close?: () => void };
+export type ArtifactPage = { id: string; label: string; hint?: string; icon: LucideIcon; view: ReactNode };
+/** Its key is the artifact: a file's name, or a page's id. */
+type Tab = StripTab & { view?: ReactNode; file?: Artifact };
+
+/** The width under which the code editor has no room for its chat beside the code: the chat goes under it. */
+const TIGHT = 660;
 
 const ICONS: Record<string, LucideIcon> = { "sphere.html": Orbit, "search-engine.html": Search, "world-map.html": MapPin, "planner-engine.html": CalendarCheck };
 /** The chat's tab. The chat itself is drawn over this pane (chat/ChatPanel.tsx), so what you were typing outlives a change of tab. */
-const CHAT_TAB: Tab = { key: CHAT, id: CHAT, label: "Chat", hint: "talk with Arcanus", icon: MessageSquare };
+const CHAT_TAB: Tab = { key: CHAT, label: "Chat", title: "Chat: talk with Arcanus", panel: "chat-panel", icon: MessageSquare };
 const shipped = (file: Artifact) => BUILT_IN_ARTIFACTS.includes(file.name);
 
+const named = (label: string, hint?: string) => ({ label, title: hint ? `${label}: ${hint}` : label, panel: "artifact-panel" });
 /** A file's tab: named by its <title>, explained by its <meta name="description">. */
 const fileTab = (file: Artifact): Tab => ({
   key: file.name,
-  id: file.name,
-  label: artifactTitle(file),
-  hint: file.text.match(/<meta\s+name="description"\s+content="([^"]*)"/i)?.[1],
+  ...named(artifactTitle(file), file.text.match(/<meta\s+name="description"\s+content="([^"]*)"/i)?.[1]),
   icon: ICONS[file.name] ?? AppWindow,
   file,
 });
+const pageTab = ({ id, label, hint, icon, view }: ArtifactPage): Tab => ({ key: id, ...named(label, hint), icon, view });
 
 /** The Artifacts, in whichever section they were put. Rendered only while open, so a closed pane costs nothing. */
 /** `ar`: View in AR, drawn beside the AR Engine when it asks (its camera and QR code can't work sealed). */
@@ -57,6 +63,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   const [ready, setReady] = useState(false);
   useEffect(() => {
     restoreArtifactTab();
+    restoreTabOrder();
     setReady(true);
   }, []);
   useEffect(() => {
@@ -71,93 +78,87 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   // An artifact just made or turned on is chosen before its file is read: until then, the choice stands.
   const current = ready && files !== null && readAt === version;
 
-  // The files open in the editor's first group, one line each ("*" first when unsaved), and the one it shows.
-  const open = useStore(ide, (s) => s.tabs.filter((t) => t.in.includes(0)).map((t) => (t.text !== t.saved ? "*" : "") + t.path).join("\n"));
-  const editing = useStore(ide, (s) => s.active);
+  const unsaved = useStore(ide, (s) => s.tabs.some((t) => t.text !== t.saved)); // a dot on the code editor's tab
   const settingsOpen = useStore(pane, (s) => !!s.settings);
-  const dockOpen = useStore(pane, (s) => s.dock && dockInArtifacts(s));
-  // The chat comes first, then what Arcanus ships, then its built-in pages, then the artifacts you or Arcanus added, then the open
-  // files (the editor page is a tab per file, and none while no file is open), then Settings, while it is open.
+  const dockOpen = useStore(pane, (s) => s.dock);
+  // The chat comes first, then what Arcanus ships, then its built-in pages, then the artifacts you or Arcanus added, then
+  // Settings, while it is open: until you drag one somewhere else.
   const mine = (files ?? []).filter((f) => !DOCKED.includes(f.name) && f.name !== THOUGHTS).map(fileTab);
-  const built: Tab[] = pages.filter((p) => p.id !== "editor" && p.id !== SETTINGS).map((p) => ({ ...p, key: p.id }));
-  const editor = pages.find((p) => p.id === "editor");
-  const opened: Tab[] =
-    editor && open
-      ? open.split("\n").map((line) => {
-          const path = line.replace(/^\*/, "");
-          return { key: `file:${path}`, id: "editor", label: path.split("/").pop() ?? path, icon: FileCode, view: editor.view, path, dirty: line.startsWith("*"), close: () => closeFile(path, 0) };
-        })
-      : [];
-  const settings: Tab[] = settingsOpen ? pages.filter((p) => p.id === SETTINGS).map((p) => ({ ...p, key: p.id, close: closeSettings })) : [];
+  const built: Tab[] = pages.filter((p) => p.id !== SETTINGS).map((p) => ({ ...pageTab(p), dirty: p.id === EDITOR && unsaved }));
+  const settings: Tab[] = settingsOpen ? pages.filter((p) => p.id === SETTINGS).map((p) => ({ ...pageTab(p), close: closeSettings })) : [];
   // The shipped ones in the order Arcanus ships them (the AR Engine first), not the order the folder lists them in.
-  const ships = mine.filter((t) => shipped(t.file!)).sort((a, b) => BUILT_IN_ARTIFACTS.indexOf(a.id) - BUILT_IN_ARTIFACTS.indexOf(b.id));
-  const tabs: Tab[] = [CHAT_TAB, ...ships, ...built, ...mine.filter((t) => !shipped(t.file!)), ...opened, ...settings];
+  const ships = mine.filter((t) => shipped(t.file!)).sort((a, b) => BUILT_IN_ARTIFACTS.indexOf(a.key) - BUILT_IN_ARTIFACTS.indexOf(b.key));
+  const laid: Tab[] = [CHAT_TAB, ...ships, ...built, ...mine.filter((t) => !shipped(t.file!)), ...settings];
+  const dragged = useStore(tabOrder, (s) => s.keys);
+  const order = arranged(laid.map((t) => t.key), dragged);
+  const tabs = order.map((key) => laid.find((t) => t.key === key)!);
   // Until the files are read the first artifact isn't known, so nothing is shown in its place.
   // A tab that left (the editor, once the File System draws it) returns to the previous artifact, not the first tab.
-  const pick = (id: string) => (id === "editor" ? (opened.find((t) => t.path === editing) ?? opened[0]) : tabs.find((t) => t.id === id));
-  const active = pick(chosen) ?? pick(back) ?? (ready && files ? tabs[1] : undefined);
-  const ids = tabs.map((t) => t.id).join("\n");
+  const pick = (id: string) => tabs.find((t) => t.key === id);
+  const active = pick(chosen) ?? pick(back) ?? (ready && files ? laid[1] : undefined);
+  const ids = laid.map((t) => t.key).join("\n");
   useEffect(() => {
     if (!current || !chosen || ids.split("\n").includes(chosen)) return;
     const fallback = pane.state.artifactBack;
     if (fallback && ids.split("\n").includes(fallback)) pickArtifact(fallback);
   }, [current, chosen, ids]);
   // The first tab can be on screen before a click stores it. The reply's context reads that stored id.
-  const shown = active?.id ?? "";
+  const shown = active?.key ?? "";
   useEffect(() => {
     if (current && shown && shown !== pane.state.artifact) pickArtifact(shown);
   }, [current, shown]);
-  // The open tab is in view in the strip, its close button too: a file's or Settings' is at the far end, past a phone's edge.
-  const strip = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    void strip.current?.querySelector(".art-file[data-on], .art-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active?.key, front]);
   const file = active?.file;
   // The Graph of Thought, beside the Graph Engine's 3D graph. None while it is turned off.
   const thoughtsOpen = useStore(pane, (s) => s.thoughts);
   const thoughtsMin = useStore(pane, (s) => s.thoughts && s.thoughtsMin); // only its bar shows: the − in it (graph-of-thought.html)
-  const list = active?.id === GRAPH ? files?.find((f) => f.name === THOUGHTS) : undefined;
-  // The chat floats over some artifacts (globals.css, data-float), at the right of all but the AR Engine (data-aside). The
-  // page inside is told how much of it that covers, measured from where the composer is drawn: across the foot on a phone,
-  // else down one side. The search engine and the code editor, its terminal too, keep clear of it (data-clear): they are
-  // drawn in the room left, all of the pane once the chat is minimized to a box in its corner.
+  const list = shown === GRAPH ? files?.find((f) => f.name === THOUGHTS) : undefined;
+  // The chat is a column of the code editor at its right, as wide as you dragged it (globals.css, data-dock), or under the
+  // code where the pane is narrow (data-tight). A phone has it as a page of its own.
   const narrow = useStore(pane, (s) => s.narrow);
-  const floats = !!active && chatFloats(active.id, narrow);
-  const clears = floats && chatClears(active.id);
-  const covered = useStore(cover, (s) => s.right);
-  const coveredFoot = useStore(cover, (s) => s.bottom);
-  const finding = useStore(choosing, (s) => s.on);
-  const main = useRef<HTMLDivElement>(null);
+  const docks = !narrow && chatDocks(shown);
+  const chatOpen = useStore(pane, (s) => s.chat);
   const whole = useRef<HTMLElement>(null);
+  const [tight, setTight] = useState(false);
   useEffect(() => {
-    const el = clears ? whole.current : main.current;
+    const el = whole.current;
+    if (!docks || !el) return;
+    const observer = new ResizeObserver(() => setTight(el.clientWidth < TIGHT));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [docks]);
+  // Over the AR Engine it floats (data-float). The page inside is told how much of it that covers, measured from where the
+  // composer is drawn: across the foot on a phone, else down one side. As an artifact's search field (shared/bar.ts) the
+  // composer covers nothing: the page has the place for it.
+  const floats = !!active && chatBuiltIn(shown);
+  const main = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = main.current;
     if (!el) return;
     let live = true; // the tab this measures for: the frames it asked for still come after another is chosen
     const measure = () => {
       if (!live) return;
       const page = el.getBoundingClientRect();
-      const composer = document.querySelector(".panel[data-at] > .composer");
-      const chat = composer && getComputedStyle(composer).visibility !== "hidden" ? composer.getBoundingClientRect() : null;
+      const edge = chatEdge();
+      const chat = edge && getComputedStyle(edge).visibility !== "hidden" ? edge.getBoundingClientRect() : null;
       const over = !!chat?.width && chat.left < page.right - 1 && chat.right > page.left + 1 && chat.top < page.bottom && chat.bottom > page.top;
       const across = over && chat.width > page.width * 0.8;
-      const panel = composer?.parentElement;
-      const aside = over && !across && !(clears && panel?.hasAttribute("data-min"));
+      const aside = over && !across;
       const onLeft = aside && chat.left + chat.right < page.left + page.right;
       const next = {
         left: onLeft ? Math.round(chat!.right - page.left) : 0,
         right: aside && !onLeft ? Math.round(page.right - chat!.left) : 0,
-        // Clear of all of it: its header and messages stand on the composer there.
-        bottom: across ? Math.round(page.bottom - (clears ? panel!.querySelector(".panel-head")! : composer!).getBoundingClientRect().top) : 0,
+        bottom: across ? Math.round(page.bottom - chat.top) : 0,
       };
       const now = cover.state;
       if (next.left !== now.left || next.right !== now.right || next.bottom !== now.bottom) cover.set(next);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    const composer = document.querySelector(".panel > .composer");
+    const panel = document.querySelector(".panel");
+    const composer = panel?.querySelector(":scope > .composer");
     if (composer) observer.observe(composer);
-    const folded = new MutationObserver(measure); // minimized, or opened again
-    if (composer) folded.observe(composer.parentElement!, { attributes: true, attributeFilter: ["data-min"] });
+    const folded = new MutationObserver(measure); // minimized or opened again, or the composer gone to the page's search field and back
+    if (panel) folded.observe(panel, { attributes: true, attributeFilter: ["data-min", "data-bar"] });
     // A page moved, closed or brought to the front can move the chat without resizing either: once it has drawn.
     const off = pane.subscribe(() => requestAnimationFrame(() => requestAnimationFrame(measure)));
     return () => {
@@ -166,27 +167,16 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
       folded.disconnect();
       off();
     };
-  }, [active?.id, clears]);
-  const dock = dockOpen && active?.id === "editor"; // the terminal goes with the editor, not with every artifact
+  }, [shown]);
+  const dock = dockOpen && shown === EDITOR; // the terminal goes with the editor, not with every artifact
 
-  const choose = (tab: Tab) => {
-    if (tab.id === CHAT) return pressChatTab();
-    if (tab.path) showTab(0, tab.path);
-    pickArtifact(tab.id);
-  };
-  const tabId = (tab: Tab) => `artifact-tab-${tab.key.replace(/\s/g, "_")}`; // an artifact's is its file name, as before
-
-  function arrows(e: KeyboardEvent) {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step || !active) return;
-    const next = tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length];
-    choose(next);
-    // After the artifact has mounted: one that takes the focus as it opens (the search box) would end the arrowing there.
-    requestAnimationFrame(() => document.getElementById(tabId(next))?.focus());
-  }
+  const choose = (tab: Tab) => (tab.key === CHAT ? pressChatTab() : pickArtifact(tab.key));
+  const rearrange = (next: string[]) => next !== order && keepTabOrder(next);
+  const nudge = (key: string, step: -1 | 1) => rearrange(nudged(order, key, step));
+  const place = active ? order.indexOf(active.key) : -1;
 
   const page = file ?? list;
-  const menu: PopItem[] = page
+  const pageMenu: PopItem[] = page
     ? [
         ...(page.path ? [{ label: list ? "Edit the thought list's code" : "Edit its code", icon: CodeXml, run: () => openFile(page.path).catch(() => undefined) }] : []),
         ...(shipped(page)
@@ -200,57 +190,35 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
           : []),
       ]
     : [];
+  const menu: PopItem[] = active
+    ? [
+        ...pageMenu,
+        { label: "Move tab left", icon: ArrowLeft, disabled: place === 0, run: () => nudge(active.key, -1) },
+        { label: "Move tab right", icon: ArrowRight, disabled: place === order.length - 1, run: () => nudge(active.key, 1) },
+        ...(dragged.length ? [{ label: "Reset the tabs' order", icon: Undo2, run: () => keepTabOrder([]) }] : []),
+      ]
+    : [];
 
   return (
-    <section ref={whole} style={clears ? ({ "--cover-right": `${covered}px`, "--cover-bottom": `${coveredFoot}px` } as CSSProperties) : undefined} className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-clear={clears || undefined} data-choosing={finding || undefined} data-map={file?.name === MAP || undefined} data-aside={(!!active && chatAside(active.id)) || undefined} data-chat={active?.id === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
+    <section ref={whole} className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-dock={(docks && chatOpen) || undefined} data-tight={(docks && tight) || undefined} data-map={file?.name === MAP || undefined} data-chat={shown === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
-        <div ref={strip} className="art-tabs" role="tablist" aria-label="Artifacts" onKeyDown={arrows}>
-          {tabs.map((tab) => {
-            const { key, label, hint, path, dirty, close, icon: Icon } = tab;
-            const on = tab === active;
-            const button = (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                id={tabId(tab)}
-                className="art-tab"
-                aria-selected={on}
-                aria-controls={tab.id === CHAT ? "chat-panel" : "artifact-panel"}
-                aria-label={dirty ? `${label}, unsaved changes` : label}
-                title={path ?? (hint ? `${label}: ${hint}` : label)}
-                tabIndex={on ? 0 : -1}
-                onClick={() => choose(tab)}
-              >
-                <Icon size={15} aria-hidden />
-                <span>{label}</span>
-                {dirty ? <i className="tab-dirty" aria-hidden /> : null}
-              </button>
-            );
-            // A file's tab closes, and Settings'; an artifact is turned off from the chat instead.
-            return close ? (
-              <div key={key} className="art-file" role="presentation" data-on={on || undefined}>
-                {button}
-                <button type="button" className="art-close" aria-label={`Close ${label}`} title="Close" onClick={close}>
-                  <X size={12} />
-                </button>
-              </div>
-            ) : (
-              button
-            );
-          })}
-        </div>
+        <TabStrip name="artifact" label="Artifacts" tabs={tabs} active={active} front={front} choose={choose} move={(key, before) => rearrange(movedTo(order, key, before))} />
         <div className="art-controls">
           {list ? (
             <button type="button" className="icon-btn" aria-label="Thoughts" aria-pressed={thoughtsOpen && !thoughtsMin} title={thoughtsOpen && !thoughtsMin ? "Hide the thoughts" : "Show the thoughts"} onClick={() => (thoughtsOpen && !thoughtsMin ? pane.set({ thoughts: false }) : showThoughts())}>
               <PanelLeft size={15} />
             </button>
           ) : null}
-          {menu.length ? <PopMenu label={`${active!.label} options`} title="Options" trigger={<EllipsisVertical size={15} />} items={menu} /> : null}
+          {docks ? (
+            <button type="button" className="icon-btn" aria-label="Chat beside the code" aria-pressed={chatOpen} title={chatOpen ? "Hide the chat" : "Show the chat"} onClick={() => (chatOpen ? closePane(CHAT) : openPane(CHAT))}>
+              <PanelRight size={15} />
+            </button>
+          ) : null}
+          {active ? <PopMenu label={`${active.label} options`} title="Options" trigger={<EllipsisVertical size={15} />} items={menu} /> : null}
           <PaneControls page="artifacts" title="Artifacts" />
         </div>
       </header>
-      <div className="art-panel" role="tabpanel" id="artifact-panel" aria-labelledby={active ? tabId(active) : undefined} hidden={active?.id === CHAT}>
+      <div className="art-panel" role="tabpanel" id="artifact-panel" aria-labelledby={active ? tabId("artifact", active.key) : undefined} hidden={shown === CHAT}>
         {file ? (
           // A row, so View in AR opens beside the AR Engine and the scene narrows to make room, without reloading it.
           <div className="art-split">
@@ -266,20 +234,19 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
               </aside>
             ) : null}
           </div>
-        ) : active?.id === GRAPH ? (
-          // The thoughts, the graph, and the chat over the graph's right; the thoughts under the graph where there is no room
-          // for that (globals.css).
-          <div className="graph-room" ref={main} style={{ "--cover-right": `${covered}px` } as CSSProperties}>
+        ) : shown === GRAPH ? (
+          // The thoughts and the graph; the thoughts under it where there is no room for both (globals.css).
+          <div className="graph-room" ref={main}>
             <div className="art-split">
               {list && thoughtsOpen ? (
                 <aside className="thought-drawer" aria-label="Graph of Thought" data-min={thoughtsMin || undefined}>
                   <Frame file={list} label={artifactTitle(list)} fill={!thoughtsMin} />
                 </aside>
               ) : null}
-              <div className="art-main">{active.view}</div>
+              <div className="art-main">{active?.view}</div>
             </div>
           </div>
-        ) : active?.id === SETTINGS ? null : (
+        ) : shown === SETTINGS ? null : (
           active?.view
         )}
         {/* Settings stays while its tab does, so what you typed there outlives a look at another tab. */}
@@ -289,7 +256,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
           </div>
         ))}
       </div>
-      {/* The bottom panel (the terminal), at the foot of the Editor tab: the File System draws it while it draws the
+      {/* The bottom panel (the terminal), at the foot of the code editor: the File System draws it while it draws the
           editor itself. */}
       {dock ? <Dock /> : null}
     </section>

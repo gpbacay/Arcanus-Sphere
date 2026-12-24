@@ -1900,7 +1900,7 @@ img.site-icon {
 }
 
 /* —— Artifacts: one pane, a tab for each artifact (modules/artifacts). The row of tabs is the pane's own header: the
-   open tab is named, the others are their icons until the pane is wide enough to name them all, and the pane's
+   open tab is named, the others are their icons when the pane is too narrow to name them all, and the pane's
    controls (move, expand, close) sit at its end. Under it each artifact lays out its own header and body. —— */
 .art-head {
   container-type: inline-size;
@@ -1915,10 +1915,69 @@ img.site-icon {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
+  user-select: none;
+}
+/* A tab's place in the strip: the tab, and the × of one that closes. It is what you drag (shared/ui/tab-strip.tsx). A short line parts
+   it from the next, but not beside the open one, whose own tone does. */
+.art-slot {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  transition: background var(--t-short) var(--ease), opacity var(--t-short) var(--ease);
+}
+.art-slot + .art-slot::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 1px;
+  height: 16px;
+  background: var(--outline-variant);
+  transform: translateY(-50%);
+}
+.art-slot[data-on]::before,
+.art-slot[data-on] + .art-slot::before {
+  background: transparent;
+}
+.art-slot:hover {
+  background: var(--fill-1);
+}
+.art-slot[data-on] {
+  background: var(--surface-container-highest);
+}
+.art-slot[data-dragging] {
+  opacity: var(--disabled);
+}
+.art-tabs[data-moving],
+.art-tabs[data-moving] :is(.art-tab, .sub-tab) {
+  cursor: grabbing;
+}
+/* Where the tab in hand lands: a line at that side of the one it is over. */
+.art-slot[data-drop]::before,
+.art-slot + .art-slot[data-drop]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  bottom: 4px;
+  left: -1px;
+  width: 2px;
+  height: auto;
+  border-radius: 1px;
+  background: var(--primary);
+  transform: none;
+}
+.art-slot[data-drop="after"]::before,
+.art-slot + .art-slot[data-drop="after"]::before {
+  right: 0;
+  left: auto;
 }
 /* An M3 primary tab: 40px, label-medium, the open one marked by a 3px primary bar with a rounded top. */
-.art-tab {
+.art-tab,
+.sub-tab {
   position: relative;
   display: inline-flex;
   flex: none;
@@ -1930,17 +1989,23 @@ img.site-icon {
   font: var(--label-medium);
   color: var(--on-surface-variant);
   white-space: nowrap;
-  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+  transition: color var(--t-short) var(--ease);
 }
-.art-tab:hover {
-  background: var(--fill-1);
+:is(.art-tab, .sub-tab) svg {
+  flex: none;
+}
+/* A long name is cut short; the whole of it is in the tab's tooltip. */
+:is(.art-tab, .sub-tab) span {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.art-slot:hover :is(.art-tab, .sub-tab),
+:is(.art-tab, .sub-tab)[aria-selected="true"] {
   color: var(--on-surface);
 }
-.art-tab[aria-selected="true"] {
-  color: var(--on-surface);
-}
-.art-tab[aria-selected="true"]::after,
-.art-file[data-on]::after {
+/* The bar spans the tab and its close button. */
+.art-slot[data-on]::after {
   content: "";
   position: absolute;
   right: 12px;
@@ -1949,23 +2014,55 @@ img.site-icon {
   height: 3px;
   border-radius: 3px 3px 0 0;
   background: var(--primary);
+  pointer-events: none;
 }
-.art-tab:focus-visible {
+:is(.art-tab, .sub-tab):focus-visible {
   outline-offset: -2px;
 }
-.art-tab:not([aria-selected="true"]) span {
+/* No room for every name (shared/ui/tab-strip.tsx measures it): the open tab keeps its own. */
+.art-tabs[data-icons] .art-tab:not([aria-selected="true"]) span {
   display: none;
 }
-@container (min-width: 600px) {
-  .art-tab:not([aria-selected="true"]) span {
-    display: inline;
-  }
+/* A strip inside an artifact (the code editor's files, the conversations open in its chat), as Cursor's: lower, on a darker
+   tone, and the open tab takes the tone of what is under it instead of a bar. Its tabs keep their names. */
+.art-tabs[data-small] {
+  align-self: stretch;
 }
-/* With an open file's tab in the strip there are too many words for a 600 to 900px strip: the open tab keeps its name. */
-@container (max-width: 899px) {
-  .art-tabs:has(.art-file) .art-tab:not([aria-selected="true"]) span {
-    display: none;
-  }
+.sub-tab {
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+}
+.sub-tab span {
+  max-width: 150px;
+}
+.sub-tab small {
+  font: var(--label-small);
+  opacity: 0.7;
+}
+.art-tabs[data-small] .art-slot {
+  border-right: 1px solid var(--outline-variant);
+}
+.art-tabs[data-small] .art-slot:not([data-drop])::before,
+.art-tabs[data-small] .art-slot::after {
+  content: none;
+}
+.art-tabs[data-small] .art-slot[data-on] {
+  background: var(--surface); /* over the line under the strip (.ed-head), so the tab and what it holds are one piece */
+}
+/* Split in two, the side in use has the brighter tab: the next file opens there. */
+.fs-group:not([data-focused], :only-child) .sub-tab[aria-selected="true"] {
+  color: var(--on-surface-variant);
+}
+/* A reply is being written in it. */
+.tab-live {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: pulse 1.2s ease-in-out infinite;
 }
 .art-controls {
   display: flex;
@@ -2138,8 +2235,7 @@ img.site-icon {
   font: var(--body-small);
   color: var(--on-surface-variant);
 }
-.pane-bar,
-.pane-actions {
+.pane-bar {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -2152,14 +2248,7 @@ img.site-icon {
   flex-wrap: wrap;
   border-bottom: 1px solid var(--outline-variant);
 }
-.pane-actions {
-  border-top: 1px solid var(--outline-variant);
-}
-.pane-actions .pane-sub {
-  min-width: 0;
-}
-.pane-bar .btn,
-.pane-actions .btn {
+.pane-bar .btn {
   gap: 6px;
 }
 .pane-body {
@@ -2312,7 +2401,9 @@ img.site-icon {
   position: fixed;
   inset: auto;
   margin: 0;
-  width: 176px;
+  width: max-content;
+  min-width: 176px;
+  max-width: min(280px, calc(100vw - 16px)); /* a longer row wraps */
   overflow: visible;
 }
 .pop-menu .menu-item {
@@ -2499,6 +2590,7 @@ img.site-icon {
 }
 /* No file open, with the room for one: what goes there, in the middle of it. Every page closed is the same (NothingOpen). */
 .fs-start,
+.ed-start,
 .nothing-open {
   display: flex;
   flex: 1;
@@ -2512,7 +2604,7 @@ img.site-icon {
   overflow: auto;
   background: var(--surface-container-lowest);
 }
-:is(.fs-start, .nothing-open) > :is(h2, h3) {
+:is(.fs-start, .ed-start, .nothing-open) > :is(h2, h3) {
   margin: 0;
   font: var(--title-large);
   color: var(--on-surface);
@@ -2540,16 +2632,58 @@ img.site-icon {
 .fs-group + .fs-group {
   border-left: 1px solid var(--outline-variant);
 }
-/* Split, only the group in use marks its tab with the primary bar: that is where the next file opens. */
-.fs-group:not([data-focused]):not(:only-child) .tab[data-active]::after {
-  background: var(--outline);
-}
 .fs-group > .editor {
   flex: 1;
   min-height: 0;
 }
-.tab svg {
+/* The row at the head of a group, and of the chat beside it: its tabs, then what to do with the open one. */
+.ed-head,
+.panel > .panel-head.chat-strip {
+  display: flex;
   flex: none;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  min-height: var(--sub-h);
+  padding: 0;
+  border: 0;
+  background: var(--surface-container-low);
+  box-shadow: inset 0 -1px 0 var(--outline-variant);
+}
+.ed-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 4px;
+}
+/* Where the open file is. */
+.ed-path {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--on-surface-variant);
+  font: var(--label-small);
+  white-space: nowrap;
+}
+.ed-path svg {
+  flex: none;
+  opacity: 0.7;
+}
+.ed-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ed-path span:last-child {
+  flex: none;
+  color: var(--on-surface);
 }
 @container (max-width: 520px) {
   .fs-body,
@@ -2824,72 +2958,6 @@ img.site-icon {
   opacity: 1;
 }
 
-/* An editor's tabs are M3 primary tabs: 40px, label-medium, the open one marked by a 3px primary bar with a rounded top. */
-.tabs {
-  display: flex;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--outline-variant);
-  background: var(--surface-container);
-  scrollbar-width: none;
-  user-select: none;
-}
-.tab {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  min-height: 40px;
-  max-width: 200px;
-  padding-right: 4px;
-  color: var(--on-surface-variant);
-  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
-}
-.tab:hover {
-  background: var(--fill-1);
-  color: var(--on-surface);
-}
-.tab[data-active] {
-  color: var(--on-surface);
-}
-.tab[data-active]::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: 0;
-  left: 12px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--primary);
-  pointer-events: none;
-}
-.tab [role="tab"] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  align-self: stretch;
-  min-width: 0;
-  padding: 0 4px 0 16px;
-  font: var(--label-medium);
-}
-.tab .icon-btn {
-  width: 24px;
-  height: 24px;
-}
-.tab [draggable="true"] {
-  cursor: grab;
-}
-.tab[data-dragging] {
-  opacity: var(--disabled);
-}
-.tab[data-dragging] [draggable="true"] {
-  cursor: grabbing;
-}
-.tab[data-drop="before"] {
-  box-shadow: inset 2px 0 0 var(--primary);
-}
-.tab[data-drop="after"] {
-  box-shadow: inset -2px 0 0 var(--primary);
-}
 .tab-dirty {
   flex: none;
   width: 6px;
@@ -2903,10 +2971,6 @@ img.site-icon {
   min-height: 200px;
   overflow: hidden;
   background: var(--surface);
-}
-.editor .code:focus-within {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
 }
 
 /* Version control beside the terminal: the branch and its sync, then sections that fold (Changes, Git Graph, GitHub). */
@@ -3232,11 +3296,7 @@ body:has(.grip:active) iframe {
 .diff [data-line="hunk"] {
   color: var(--secondary);
 }
-.editor .pane-actions {
-  margin: 8px -12px -10px;
-}
 .icon-btn-primary {
-  margin-left: auto;
   background: var(--primary);
   color: var(--on-primary);
 }
@@ -4185,20 +4245,16 @@ button.md-wiki:hover {
 }
 
 /* The Graph Engine: the thoughts as a list at the left, then a bar with the search and under it the files round their root
-   with the same thoughts round them (NoteGraph.tsx draws both in WebGL). Orange is a file, blue is a thought, in both. The
-   chat floats over the right of the graph as it does over the map (data-aside, below): --cover-right is how much of it that
-   covers (Artifacts.tsx). The room is measured without that, and the graph runs on under the chat. */
+   with the same thoughts round them (NoteGraph.tsx draws both in WebGL). Orange is a file, blue is a thought, in both. */
 .graph-room {
   display: flex;
   flex: 1;
   min-height: 0;
-  padding-right: var(--cover-right);
   container: graph-room / inline-size;
 }
 .graph-room > .art-split {
   position: relative;
   min-width: 0;
-  margin-right: calc(-1 * var(--cover-right));
 }
 .thought-drawer {
   --drawer-w: clamp(360px, 28%, 420px); /* 360px: the list's own bar fits */
@@ -4230,7 +4286,6 @@ button.md-wiki:hover {
   }
   .thought-drawer {
     flex: 0 0 48%;
-    margin-right: var(--cover-right);
     border-top: 1px solid var(--outline-variant);
   }
   .thought-drawer[data-min] {
@@ -4288,11 +4343,14 @@ button.md-wiki:hover {
   z-index: 5;
   flex: 1;
   min-width: 0;
-  max-width: calc(100% - var(--cover-right)); /* what it finds drops down beside the chat, not under it */
   margin-right: 4px;
 }
 .graph-search + .icon-btn {
   margin-left: auto;
+}
+/* The chat's bar stands over it (.panel[data-bar]): the field keeps the place. */
+.graph-search[data-barred] > * {
+  visibility: hidden;
 }
 .graph-search > svg {
   position: absolute;
@@ -4317,10 +4375,6 @@ button.md-wiki:hover {
 }
 .graph-search input::placeholder {
   color: var(--on-surface-variant);
-}
-.graph-search input:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 0;
 }
 .graph-search ul {
   position: absolute;
@@ -4389,13 +4443,13 @@ button.md-wiki:hover {
   position: absolute;
   z-index: 4;
   top: 8px;
-  right: calc(var(--cover-right) + 8px);
+  right: 8px;
   left: 8px;
   display: flex;
   align-items: center;
   gap: 4px;
   width: fit-content;
-  max-width: calc(100% - var(--cover-right) - 16px);
+  max-width: calc(100% - 16px);
   min-height: 36px;
   margin: 0 auto;
   padding: 0 4px 0 16px;
@@ -4430,6 +4484,7 @@ button.md-wiki:hover {
 /* Every node's name, just under it: placed by the 3D view as it turns, fainter round the back. Neutral text, so it
    reads over the scene's own colours; a tight dark outline keeps it readable over lines; no glow. */
 .note-graph-labels {
+  isolation: isolate; /* the names lie over one another by depth (NoteGraph.tsx), but not over the chat's bar and its list */
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -4468,7 +4523,7 @@ button.md-wiki:hover {
 .graph-key {
   position: absolute;
   z-index: 4;
-  right: calc(var(--cover-right) + 8px);
+  right: 8px;
   bottom: 8px;
   left: 12px;
   display: flex;
@@ -4710,6 +4765,7 @@ button.md-wiki:hover {
   /* The rows at the head of a pane, the same in the File System and in the artifacts (seal.ts hands them in), so the lines
      run straight across panes side by side. Both hold their own bottom line. */
   --strip-h: 40px; /* a strip of tabs or menus: the chat starts under the Artifacts' */
+  --sub-h: 36px; /* a strip inside an artifact: the code editor's files, and its chat's conversations */
   --toolbar-h: 60px; /* the toolbar under it: the address, the search bar, the Planner's fields */
 }
 .app-shell {
@@ -4718,6 +4774,7 @@ button.md-wiki:hover {
   --share: calc((100vw - var(--side-w)) * 0.6); /* a side section leaves the center the rest */
   --left-w: clamp(260px, var(--left-set, clamp(280px, 24vw, 380px)), var(--share));
   --right-w: clamp(260px, var(--right-set, clamp(260px, 22vw, 360px)), var(--share));
+  --dock-w: clamp(300px, var(--chat-set, clamp(320px, 36%, 420px)), 100% - 360px); /* the chat in the code editor, a share of that pane */
   display: grid;
   grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
   grid-template-rows: var(--top-h) minmax(0, 1fr) var(--foot-h);
@@ -4757,6 +4814,28 @@ button.md-wiki:hover {
 }
 .edge[data-edge="right"] {
   grid-column: 3;
+}
+/* The code editor's chat is in the same section as the code: the line is that far from the section's end. */
+.edge[data-edge="chat"] {
+  right: var(--dock-w);
+  grid-column: 2;
+  justify-self: end;
+  margin-top: var(--strip-h);
+}
+.edge[data-edge="chat"][data-at="left"] {
+  grid-column: 1;
+}
+.edge[data-edge="chat"][data-at="right"] {
+  grid-column: 3;
+}
+.app-shell:has(> .artifacts-pane[data-wide][data-at="left"]) > .edge[data-edge="chat"] {
+  grid-column: 1 / 3;
+}
+.app-shell:has(> .artifacts-pane[data-wide][data-at="right"]) > .edge[data-edge="chat"] {
+  grid-column: 2 / 4;
+}
+.app-shell:has(> .artifacts-pane[data-tight]) > .edge[data-edge="chat"] {
+  display: none;
 }
 
 /* The left sidebar. A popover element, so the phone can open it as a drawer (at the foot of this file); here it is
@@ -5150,11 +5229,12 @@ button.md-wiki:hover {
   }
 }
 
-/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine,
-   the map, the Graph Engine, the search engine and the code editor it floats while it is open: its header, messages and
-   composer take clicks, and the page can be dragged between them. Behind any other tab it waits, hidden. */
+/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine it
+   floats: its header, messages and composer take clicks, and the page can be dragged between them. In the code editor it is
+   a column (data-dock, below). On the map, the search engine and the Graph Engine only its message box is drawn, as their search field
+   (data-bar, below). Behind any other tab it waits, hidden. */
 @media (min-width: 768px) {
-  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat]))) > .panel[data-at] {
+  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat], [data-dock]))) > .panel[data-at]:not([data-bar]) {
     display: none;
   }
   .app-shell:has(> .artifacts-pane[data-at][data-chat]) > .panel {
@@ -5196,121 +5276,414 @@ button.md-wiki:hover {
     border-radius: var(--shape-lg);
     background: var(--surface-container);
   }
-  /* The map is bright and busy, and the Graph Engine full of names: there the chat's words are on cards. It stands at the
-     right, as wide as leaves the page (the map's search and directions, the thoughts and the graph) 640px beside it; in a
-     small pane they share what there is. */
-  .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel {
-    --chat-w: min(440px, max(min(360px, 45%), 100% - 660px));
-    --msg-shadow: none;
-    --msg-backing: color-mix(in srgb, var(--surface-container-low) 90%, transparent);
-    --msg-user-bg: var(--surface-container-high);
-    --msg-pad: 10px 14px;
-    --msg-trace-pad: 4px 12px;
-    --msg-actions-pad: 0 8px;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > * {
-    align-self: flex-end;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > .panel-head {
-    margin-inline: 8px;
-  }
-  /* The Graph Engine has a bar across its top (.graph-bar, 48px): the chat starts under it. */
-  .app-shell:has(> .artifacts-pane[data-at][data-aside]:not([data-map], [data-clear])) > .panel {
-    margin-top: calc(var(--strip-h) + 56px);
-  }
-  /* The search engine and the code editor are words, which can't run on under the chat: they are drawn in the room it
-     leaves (Artifacts.tsx measures it), the terminal under the editor too. */
-  .artifacts-pane[data-clear] {
-    padding-bottom: var(--cover-bottom);
-  }
-  .artifacts-pane[data-clear] > .art-panel > *,
-  .artifacts-pane[data-clear] > .dock {
-    margin-right: var(--cover-right);
-  }
-  /* Minimized there, it is a box in the corner, its header on its composer, and the page has the whole pane. */
-  .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel[data-min] > .panel-head {
-    margin-top: auto;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel[data-min] > .composer {
-    margin-top: 0;
-  }
 }
 /* The chat floating in a narrow pane. The AR Engine's toolbar is a row across its top there (sphere.html, up to 767px; two
-   rows under 366px), so the chat's header starts under it, as on a phone. Beside the map's search there is no room for a
-   chat you can write in: it takes the pane's width, under the search, and steps back while the search offers places. */
+   rows under 366px), so the chat's header starts under it, as on a phone. */
 @media (min-width: 768px) {
   .panel {
     container: chat / inline-size;
   }
   @container chat (max-width: 768px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-aside])) > .panel > .panel-head {
+    .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
       margin-top: 48px;
     }
   }
   @container chat (max-width: 366px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-aside])) > .panel > .panel-head {
+    .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
       margin-top: 80px;
     }
   }
-  @container chat (max-width: 440px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > :is(.thread, .composer) {
-      max-width: 100%;
-    }
-    .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > .panel-head {
-      max-width: calc(100% - 16px);
-    }
-    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .panel-head {
-      margin-top: 56px;
-    }
-    .app-shell:has(> .artifacts-pane[data-choosing]) > .panel > * {
-      visibility: hidden;
-    }
-  }
-  /* With the chat there too, the code gives way before the editor's own buttons do. */
-  .app-shell > .artifacts-pane[data-at][data-clear] .fs-center .editor > .code {
-    min-height: 48px;
-  }
-  /* Beside the search engine or the code editor, too narrow a pane for two: the page above, the chat under it. */
-  @container chat (max-width: 640px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel > .panel-head {
-      max-width: calc(100% - 16px);
-      margin-top: auto;
-    }
-    .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel > :is(.thread, .composer) {
-      max-width: 100%;
-    }
-    .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel > .thread {
-      flex: 0 0 40%;
-    }
-  }
 }
-/* The chat across the whole map: its messages stop short of the map's own buttons, down the right side. */
-@media (max-width: 767px) {
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-map]) > .panel > .thread {
-    padding-right: 60px;
-  }
-}
+/* —— The chat in the code editor, as Cursor's: a column at its right from the strip to the foot, on the code's own tone. Its
+   conversations are tabs, in line with the files'; a new one has the message box at the top, with the last ones under it, and
+   the first message sends it to the foot. The code and the terminal have the room it leaves (--dock-w); in a pane too narrow
+   for both, it goes under them (data-tight). —— */
 @media (min-width: 768px) {
-  @container chat (max-width: 440px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .thread {
-      padding-right: 60px;
-    }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel {
+    --msg-trace-w: 100%;
+    z-index: 2;
+    justify-self: end;
+    width: var(--dock-w);
+    margin-top: var(--strip-h);
+    border: 0;
+    border-left: 1px solid var(--outline-variant);
+    background: var(--surface);
+  }
+  .artifacts-pane[data-dock]:not([data-tight]) > .art-panel > *,
+  .artifacts-pane[data-dock]:not([data-tight]) > .dock {
+    margin-right: var(--dock-w);
+  }
+  .app-shell:has(> .artifacts-pane[data-dock][data-tight]) > .panel {
+    align-self: end;
+    justify-self: stretch;
+    width: auto;
+    height: 46%;
+    margin-top: 0;
+    border-top: 1px solid var(--outline-variant);
+    border-left: 0;
+  }
+  .artifacts-pane[data-dock][data-tight]::after {
+    content: "";
+    flex: 0 0 46%;
+  }
+  .artifacts-pane[data-dock][data-tight] > .dock {
+    max-height: 24%;
+  }
+  .artifacts-pane[data-dock] .fs-center .editor > .code {
+    min-height: 48px; /* the code gives way before the terminal's own buttons do */
+  }
+
+  /* What you said is a card across the column, what Arcanus says is plain text under it, from the top down. */
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel > .thread {
+    gap: 16px;
+    padding: 16px 12px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px);
+    mask-image: linear-gradient(to bottom, transparent, #000 12px);
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel > .thread > :first-child {
+    margin-top: 0;
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .msg[data-role="user"] {
+    align-self: stretch;
+    width: auto;
+    max-width: 100%;
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .msg[data-role="user"] .msg-bubble {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-high);
+  }
+
+  /* The message box: a line round it, a shade brighter while you are in it, and its tools in it. */
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-box {
+    padding: 5px;
+    border: 1px solid var(--outline-variant);
+    background: var(--surface-container-low);
+    transition: border-color var(--t-short) var(--ease);
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-box:focus-within {
+    border-color: color-mix(in srgb, var(--on-surface) 36%, transparent);
+    box-shadow: none;
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > :is(.icon-btn:not(.model-pick), .send) {
+    width: 28px;
+    height: 28px;
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .model-pick {
+    height: 28px;
+    background: var(--fill-1);
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .model-pick:hover {
+    background: var(--fill-2);
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .send {
+    margin-left: 4px;
+  }
+  /* Talking to it is the one solid button, until there is something to send. */
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .send:not([type="submit"], [data-stop], [data-recording]) {
+    background: var(--on-surface);
+    color: var(--surface);
+  }
+  .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .send[type="submit"] svg {
+    transform: rotate(-90deg); /* up, into the conversation */
+  }
+
+  /* A new conversation: the box at the top, with room to write in, and what it offers under it. */
+  .panel[data-fresh] > .composer {
+    padding-top: 12px;
+  }
+  .panel[data-fresh] > .composer textarea {
+    min-height: 84px;
+  }
+  .panel[data-fresh] .commands {
+    top: calc(100% - 8px);
+    bottom: auto;
+    max-height: min(340px, 50vh);
+    animation: none;
+  }
+  .panel[data-fresh] > .ideas {
+    flex-grow: 1;
+    overflow-y: auto;
+  }
+}
+/* The conversations you had last, under a new one's message box. */
+.recent {
+  padding: 4px 12px 12px;
+}
+.recent h3 {
+  margin: 0;
+  padding: 4px 10px;
+  font: var(--label-small);
+  color: var(--on-surface-variant);
+}
+.recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recent button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--shape-sm);
+  font: var(--body-small);
+  color: var(--on-surface);
+  text-align: left;
+  transition: background var(--t-short) var(--ease);
+}
+.recent button:hover {
+  background: var(--fill-1);
+}
+.recent time {
+  flex: none;
+  font: var(--label-small);
+  font-family: var(--font-mono);
+  color: var(--on-surface-variant);
+}
+/* —— The bar: on an artifact with a search field of its own (the search engine, the map, the Graph Engine) the chat's
+   message box is drawn in that field's place and is both (shared/bar.ts, chat/Bar.tsx). One line, as high as the field was:
+   the words, ×, a file, the model, the voice, send. --bar-x, -y, -w and -h are where the field is, in the panel. What it
+   finds, the answer to what you ask, and all that otherwise stands over the message box, drop down under it. It is all
+   there is of the chat there: the panel round it is not seen, and lets the page have the pointer. —— */
+.app-shell > .panel[data-bar] {
+  --bar-btn: 32px;
+  z-index: 20;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.app-shell > .panel[data-bar] > .ideas {
+  display: none;
+}
+.app-shell > .panel[data-bar] > .composer {
+  position: absolute;
+  z-index: 3;
+  top: var(--bar-y, 8px);
+  left: var(--bar-x, 8px);
+  gap: 4px;
+  width: var(--bar-w, 360px);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  container: bar / inline-size;
+  pointer-events: auto;
+}
+.panel[data-bar] .composer-box {
+  order: -1; /* the rows that stand over the message box elsewhere are under it here */
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: var(--bar-h);
+  padding: calc((var(--bar-h) - var(--bar-btn)) / 2) 6px;
+  border-radius: calc(var(--bar-h) / 2);
+  transition: background var(--t-short) var(--ease);
+}
+/* Under the pointer or typed in: a tone step and the caret, no line round it. */
+.panel[data-bar] .composer-box:is(:hover, :focus-within) {
+  background: var(--surface-container-highest);
+  box-shadow: none;
+}
+.panel[data-bar] .composer-bar {
+  display: contents;
+}
+.bar-glass {
+  flex: none;
+  align-self: flex-start;
+  height: var(--bar-btn);
+  margin: 0 6px 0 8px;
+  color: var(--on-surface-variant);
+}
+.panel[data-bar] .composer textarea {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 72px;
+  height: var(--bar-btn);
+  min-height: var(--bar-btn);
+  padding: calc((var(--bar-btn) - 20px) / 2) 4px;
+  line-height: 20px;
+}
+/* At rest it is one line again, whatever is typed in it. */
+.panel[data-bar] .composer:not(:focus-within) textarea {
+  height: var(--bar-btn) !important; /* over the height the field was given as it grew */
+  overflow: hidden;
+}
+.panel[data-bar] .composer-bar > .icon-btn.model-pick {
+  max-width: 116px;
+}
+.panel[data-bar] .count:empty {
+  display: none;
+}
+/* What Arcanus reads with the message: under the words, while you are in the bar. */
+.panel[data-bar] .file-pills {
+  order: 1;
+  flex: 1 0 100%;
+  padding: 4px 6px 2px;
+}
+.panel[data-bar] .composer:not(:focus-within) .file-pills {
+  display: none;
+}
+/* A narrow bar keeps its words: the model is picked in the chat's own tab, or in Settings. */
+@container bar (max-width: 399px) {
+  .panel[data-bar] .composer-bar > .icon-btn.model-pick {
+    display: none;
+  }
+}
+/* With × there too, the hint keeps its words. */
+@container bar (max-width: 519px) {
+  .panel[data-bar] .composer-bar:has(> [aria-label="Clear"]) > [title^="Attach"] {
+    display: none; /* @ does the same */
+  }
+}
+/* While you type in one that isn't wide, the words get the room of the model and the voice too, so a question stays on a
+   line or two. */
+@container bar (max-width: 519px) {
+  .panel[data-bar] .composer:has(textarea:focus:not(:placeholder-shown)) .composer-bar > :is(.model-pick, [aria-label^="Turn voice"]) {
+    display: none;
+  }
+}
+@container bar (max-width: 319px) {
+  .panel[data-bar] .composer-bar > :is([title^="Attach"], [aria-label^="Turn voice"]) {
+    display: none; /* @ attaches a file too, and the chat's tab has the voice */
+  }
+  .panel[data-bar] .composer textarea::placeholder {
+    font-size: 14px;
+  }
+}
+.panel[data-bar] .commands {
+  top: calc(100% + 6px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  max-height: min(420px, 56vh);
+  border-radius: var(--shape-lg);
+  animation: none;
+}
+/* A row of what is found: an icon, the words with what they are under them, how far away, and Enter on the one it takes. */
+.commands.bar-rows button {
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: var(--shape-md);
+  color: var(--on-surface);
+}
+.bar-rows svg {
+  flex: none;
+  color: var(--on-surface-variant);
+}
+.bar-rows [data-kind="ask"] svg:first-child {
+  color: var(--primary);
+}
+.commands.bar-rows .bar-row-words {
+  display: grid;
+  flex: 1;
+  font: var(--body-medium);
+}
+.bar-rows b {
+  font-weight: 600;
+}
+.bar-rows small {
+  font: var(--body-small);
+  color: var(--on-surface-variant);
+}
+.bar-row-far {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.bar-rows .bar-row-enter {
+  visibility: hidden;
+}
+.bar-rows [aria-selected="true"] .bar-row-enter {
+  visibility: visible;
+}
+.bar-rows [aria-selected="true"] :is(small, svg) {
+  color: inherit;
+}
+/* Over the map it floats, as the map's own search does. */
+.app-shell:has(> .artifacts-pane[data-map]) > .panel[data-bar] .composer-box {
+  box-shadow: var(--elevation-2);
+}
+/* The answer to what you asked, under the bar: what you asked with the way to the conversation and ×, then the reply, which
+   scrolls. Gone while the bar's list is open in its place; the page keeps the room for it (shared/bar.ts, below). */
+.bar-answer {
+  --msg-trace-w: 100%;
+  --code-bg: var(--surface-container);
+  order: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 640px;
+  max-height: min(340px, 42vh);
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-lg);
+  background: var(--surface-container-high);
+}
+/* Under a short bar (a phone, a narrow pane) what drops down is as wide as the pane. */
+@container bar (max-width: 319px) {
+  .panel[data-bar] .composer > :is(.bar-answer, .commands) {
+    right: auto;
+    left: calc(8px - var(--bar-x));
+    width: calc(var(--bar-room) - 16px);
+  }
+  .panel[data-bar] .composer > .bar-answer {
+    position: relative;
+  }
+}
+.composer:has(> .commands) > .bar-answer {
+  display: none;
+}
+.bar-answer > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px 0 16px;
+}
+.bar-answer > header p {
+  flex: 1;
+  font: var(--label-medium);
+  color: var(--on-surface-variant);
+}
+.bar-answer > header .icon-btn {
+  color: var(--on-surface-variant);
+}
+.bar-answer-said {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 2px 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-shell:has(> .artifacts-pane[data-map]) > .panel[data-bar] .bar-answer {
+  border-color: transparent;
+  box-shadow: var(--elevation-2);
+}
+/* The Graph Engine's note of what is picked goes to the foot meanwhile, over the key. */
+.app-shell:has(> .panel[data-bar] .bar-answer) > .artifacts-pane .graph-note {
+  top: auto;
+  bottom: 40px;
+}
+@media (hover: none) {
+  .app-shell > .panel[data-bar] {
+    --bar-btn: 40px;
   }
 }
 
-/* The Artifacts' strip: an open file's tab has its own close button and shows when it has unsaved changes. */
-.art-file {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: stretch;
-}
-.art-file .art-tab {
+/* A tab that closes has its own button for it, and a file's shows when it has unsaved changes. The × of a tab that isn't
+   the open one waits for the pointer or the keyboard, its room kept, as in VS Code. */
+.art-slot:has(.art-close) :is(.art-tab, .sub-tab) {
   padding-right: 4px;
 }
-/* The bar under an open file's tab spans the tab and its close button, so the tab's own is dropped. */
-.art-file[data-on] .art-tab::after {
-  content: none;
+.art-slot:not([data-on], :hover, :focus-within) .art-close {
+  opacity: 0;
 }
 .art-close {
   display: grid;
@@ -5326,8 +5699,13 @@ button.md-wiki:hover {
   background: var(--fill-2);
   color: var(--on-surface);
 }
-.art-tab .tab-dirty {
+:is(.art-tab, .sub-tab) .tab-dirty {
   margin-left: -2px;
+}
+.art-tabs[data-small] .art-close {
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
 }
 
 /* The File System's views, as the icons of a tab strip at its head. */
@@ -5680,10 +6058,6 @@ button.md-wiki:hover {
     background: none;
     pointer-events: none;
   }
-  /* The map's search is offering places, where the chat lies: it steps back until you have chosen. */
-  .app-shell:has(> .artifacts-pane[data-choosing]) > .panel {
-    visibility: hidden;
-  }
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > *,
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] .thread > * {
     pointer-events: auto;
@@ -5838,6 +6212,7 @@ button.md-wiki:hover {
   }
   :root {
     --strip-h: 48px;
+    --sub-h: 44px;
     --toolbar-h: 72px;
   }
   .art-head,
@@ -5866,16 +6241,13 @@ button.md-wiki:hover {
   .fs-menu > button {
     min-height: 40px;
   }
-  .tab {
-    min-height: 48px;
-  }
   .tree-more,
   .fs-nav > .icon-btn,
   .term-list .icon-btn {
     width: 40px;
     height: 40px;
   }
-  .tab .icon-btn,
+  .art-tabs[data-small] .art-close,
   .fs-status .icon-btn {
     width: 32px;
     height: 32px;
@@ -5917,7 +6289,7 @@ button.md-wiki:hover {
     width: 16px;
   }
 
-  .pane-actions .icon-btn {
+  .ed-tools .icon-btn {
     width: 40px;
     height: 40px;
   }

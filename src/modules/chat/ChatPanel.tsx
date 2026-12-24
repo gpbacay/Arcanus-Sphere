@@ -1,19 +1,23 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { llm } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
-import { CHAT, closePane, pane, usePlace } from "@/shared/pane";
+import { bars } from "@/shared/bar";
+import { barFor, CHAT, chatBuiltIn, chatDocks, chatShown, closePane, pane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
-import { OpenMenu } from "@/shared/ui/pop-menu";
+import { Answer, useKeepRead } from "./Answer";
+import { useBarPlace } from "./Bar";
+import { ChatTabs, Recent } from "./ChatTabs";
 import { Composer } from "./Composer";
-import { discard, useBusyHere } from "./conversation";
-import { RenameField, startNew, UndoBar, useFresh } from "./Conversations";
+import { useBusyHere } from "./conversation";
+import { startNew, UndoBar, useFresh } from "./Conversations";
+import { ConversationsMenu } from "./ConversationsMenu";
 import { Icon } from "./parts";
 import { Thread } from "./Thread";
-import { chatName, chatStore, listed, select, selectCurrent } from "./store";
+import { chatName, chatStore, selectCurrent } from "./store";
 import { Hello, Ideas } from "./Welcome";
 
 type Mood = "off" | "ready" | "thinking" | "speaking";
@@ -29,22 +33,37 @@ function useMood(): Mood {
 export function ChatPanel() {
   const [collapsed, setCollapsed] = useState(false);
   const mood = useMood();
-  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, floating over the AR Engine, the
-  // map, the Graph Engine, the search engine and the code editor. Behind any other tab it is hidden (globals.css), not unmounted.
-  const { at, wide, front } = usePlace("chat");
+  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, floating over the AR Engine, which
+  // it is part of, and as a column of the code editor. Behind any other tab it is hidden (globals.css), not unmounted.
+  const own = usePlace("chat");
+  const under = usePlace("artifacts");
   const tab = useStore(pane, (s) => s.artifact === CHAT);
-  const folded = collapsed && !tab;
-  const fresh = useFresh() && tab; // over an artifact the field stays at the foot, clear of them
+  const builtIn = useStore(pane, (s) => chatBuiltIn(s.artifact));
+  const docked = useStore(pane, (s) => !s.narrow && chatDocks(s.artifact));
+  const folded = collapsed && !tab && !docked;
+  const fresh = useFresh() && (tab || docked); // over the sphere the field stays at the foot, clear of it
+  // On an artifact with a search field (the map, the search engine, the Graph Engine) the message box is drawn in that field's
+  // place and is both (shared/bar.ts), with the answer under it. The header and the conversation aren't there, nor is any of
+  // it until the field's place is known.
+  const over = useStore(pane, barFor);
+  const bar = useStore(bars, (s) => s[over]) ?? null;
+  const panel = useRef<HTMLElement>(null);
+  const short = useBarPlace(panel, bar);
+  const { at, wide, front } = bar ? under : own;
+  useKeepRead(useStore(pane, (s) => (s.narrow ? s.front === CHAT : chatShown(s))) && !folded, over);
 
   // The header stays at the top and the composer at the bottom; minimizing hides only the thread between them.
-  // A new conversation has the composer in the middle: the room under it (.ideas) grows as much as the room above.
+  // A new conversation has the composer in the middle: the room under it (.ideas) grows as much as the room above. In the
+  // code editor it is at the top, with nothing above it, as in Cursor, and goes to the foot with the first message.
   // One tree for all of it, so the composer (and what you were typing) stays mounted.
   return (
-    <aside className="panel" id="chat-panel" data-min={folded || undefined} data-new={fresh || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
-      <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} />
-      {folded ? null : fresh ? <Hello /> : <Thread />}
-      <Composer>{folded ? null : <UndoBar />}</Composer>
-      <div className="ideas">{fresh ? <Ideas /> : null}</div>
+    <aside ref={panel} className="panel" id="chat-panel" data-bar={bar ? "" : undefined} data-min={folded || undefined} data-new={(fresh && tab) || undefined} data-fresh={(fresh && docked) || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
+      {over ? null : docked ? <ChatTabs /> : <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} onClose={tab || builtIn ? undefined : () => closePane(CHAT)} />}
+      {over || folded ? null : !fresh ? <Thread /> : tab ? <Hello /> : null}
+      <Composer bar={bar} short={short} docked={docked && !bar} hint={!docked ? undefined : fresh ? "Plan, build, / for commands, @ for context" : "Add a follow-up"}>
+        {bar ? <Answer over={over} /> : over || folded ? null : <UndoBar />}
+      </Composer>
+      <div className="ideas">{!fresh ? null : tab ? <Ideas /> : <Recent />}</div>
     </aside>
   );
 }
@@ -82,34 +101,11 @@ function useStatus(mood: Mood) {
   return { text: text + note, live: mood === "thinking" || mood === "speaking" || (mood === "ready" && model === "ready") };
 }
 
-/** `onToggle` missing: the chat's own tab, where there is nothing behind it to minimize it or close it for. */
-function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?: boolean; onToggle?: () => void }) {
-  const menuId = useId();
+/** `onToggle` and `onClose` missing: the chat's own tab, where there is nothing behind it to minimize it or close it for.
+ *  `onClose` alone: the AR Engine, which it is part of. */
+function Header({ mood, collapsed = false, onToggle, onClose }: { mood: Mood; collapsed?: boolean; onToggle?: () => void; onClose?: () => void }) {
   const current = useStore(chatStore, selectCurrent);
-  const chats = useStore(chatStore, (s) => s.chats);
   const status = useStatus(mood);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  // The conversation being renamed, in its own row of the menu.
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const shown = listed(chats).filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase()));
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector("input")?.focus(); // not autoFocus: that comes before the menu is on screen
-    const close = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menuOpen]);
-
-  function pick(id: string) {
-    select(id);
-    setMenuOpen(false);
-  }
-
   return (
     <header className="panel-head">
       <div className="panel-title">
@@ -117,72 +113,19 @@ function Header({ mood, collapsed = false, onToggle }: { mood: Mood; collapsed?:
         {/* Green while Arcanus can answer, grey while it is off, loading or offline; the words are its label. */}
         <span className="status-dot" data-live={status.live || undefined} role="img" aria-label={status.text} title={status.text} />
       </div>
-      <div className="panel-menu" ref={menuRef}>
-        <button type="button" className="icon-btn" aria-label="Conversations" title="Conversations" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen((v) => !v)}>
-          <Icon name="history" />
-        </button>
-        {menuOpen ? (
-          <OpenMenu id={menuId} aria-label="Conversations" anchor={(list) => list.closest<HTMLElement>(".panel-head")} onClose={() => setMenuOpen(false)} onKeyDown={(e) => e.key === "Escape" && !renaming && setMenuOpen(false)}>
-            <input className="field" value={query} placeholder="Search conversations" aria-label="Search conversations" onChange={(e) => setQuery(e.target.value)} />
-            <div className="menu-list">
-              {shown.map((chat) => (
-                // A row: the conversation, a check on the open one, then its rename and delete buttons.
-                <div key={chat.id} className="menu-row">
-                  {renaming === chat.id ? (
-                    <RenameField chat={chat} done={() => setRenaming(null)} />
-                  ) : (
-                    <button type="button" role="menuitem" className="menu-item" onClick={() => pick(chat.id)}>
-                      <span className="truncate">{chat.title}</span>
-                      {chat.id === current?.id ? <Icon name="check" size={14} /> : null}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="icon-btn"
-                    aria-label={`Rename ${chat.title}`}
-                    title="Rename"
-                    onClick={() => setRenaming(chat.id)}
-                  >
-                    <Icon name="pencil" size={14} />
-                  </button>
-                  <button type="button" role="menuitem" className="icon-btn" data-danger aria-label={`Delete ${chat.title}`} title="Delete" onClick={() => discard({ kind: "chat", id: chat.id })}>
-                    <Icon name="trash" size={14} />
-                  </button>
-                </div>
-              ))}
-              {!shown.length ? <p className="menu-empty">{query.trim() ? "No conversation matches." : "No conversations yet."}</p> : null}
-            </div>
-            <div className="menu-sep" />
-            <button type="button" role="menuitem" className="menu-item" onClick={() => (setMenuOpen(false), startNew(true))}>
-              New conversation
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item danger"
-              onClick={() => {
-                setMenuOpen(false);
-                discard({ kind: "all" });
-              }}
-            >
-              Delete every conversation
-            </button>
-          </OpenMenu>
-        ) : null}
-      </div>
+      <ConversationsMenu />
       <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => startNew(true)}>
         <Icon name="plus" />
       </button>
       {onToggle ? (
-        <>
-          <button type="button" className="icon-btn" aria-label={collapsed ? "Expand chat" : "Minimize chat"} title={collapsed ? "Expand chat" : "Minimize chat"} onClick={onToggle}>
-            <Icon name={collapsed ? "down" : "up"} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Close the chat" title="Close" onClick={() => closePane("chat")}>
-            <Icon name="close" />
-          </button>
-        </>
+        <button type="button" className="icon-btn" aria-label={collapsed ? "Expand chat" : "Minimize chat"} title={collapsed ? "Expand chat" : "Minimize chat"} onClick={onToggle}>
+          <Icon name={collapsed ? "down" : "up"} />
+        </button>
+      ) : null}
+      {onClose ? (
+        <button type="button" className="icon-btn" aria-label="Close the chat" title="Close" onClick={onClose}>
+          <Icon name="close" />
+        </button>
       ) : null}
     </header>
   );

@@ -19,7 +19,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { mind, pickThought, pointThought, type Thought } from "@/modules/mind";
-import { cover, showThoughts } from "@/shared/pane";
+import { bars, dropBar, offerBar, showInBar } from "@/shared/bar";
+import { barFor, GRAPH, pane, showThoughts } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Info } from "@/shared/ui/info";
 import { workspace } from "./fs";
@@ -409,9 +410,7 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   const fit = () => {
     const [w, h] = [mount.clientWidth, mount.clientHeight];
     if (w < 2 || h < 2) return;
-    const room = Math.max(1, w - cover.state.right); // clear of the chat, which floats over the right of the picture
-    camera.setViewOffset(w, h, (w - room) / 2, 0, w, h); // the picture's middle is the middle of that room
-    const half = Math.min(camera.fov / 2, (Math.atan((Math.tan((camera.fov * Math.PI) / 360) * room) / h) * 180) / Math.PI);
+    const half = Math.min(camera.fov / 2, (Math.atan((Math.tan((camera.fov * Math.PI) / 360) * w) / h) * 180) / Math.PI);
     const distance = REACH / Math.sin((half * Math.PI) / 180);
     whole = Math.max(distance, 1.4);
     if (turn) turn.far = whole; // still on its way to what you picked: it gets there, at the new distance
@@ -423,8 +422,6 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   };
   const resize = new ResizeObserver(fit);
   resize.observe(mount);
-  let clear = cover.state.right;
-  const uncover = cover.subscribe(() => cover.state.right !== clear && ((clear = cover.state.right), fit()));
   fit();
 
   let raf = 0;
@@ -603,7 +600,6 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     dispose() {
       cancelAnimationFrame(raf);
       resize.disconnect();
-      uncover();
       dropMeshes();
       dropBeads();
       for (const segs of [...lines, litLines, webLines, afterLines, tieLines]) segs.geometry.dispose();
@@ -662,6 +658,9 @@ export function NoteGraph({ current }: { current: string }) {
   const stage = useRef<Stage | null>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
   const labels = useRef<Labels>({ files: new Map(), thoughts: new Map() });
+  const field = useRef<HTMLDivElement>(null);
+  const offered = useStore(bars, (s) => !!s[GRAPH]);
+  const barred = useStore(pane, (s) => barFor(s) === GRAPH) && offered; // the chat's bar stands over the search and does its work
 
   useEffect(() => {
     let live = true;
@@ -760,6 +759,43 @@ export function NoteGraph({ current }: { current: string }) {
     turnTo(asked);
   }, [asked, at, turnTo]);
 
+  /** Pick a thought: the view turns to it, and the list shows it, opened if it was minimized or hidden. */
+  const openThought = (id: string) => {
+    pickThought(id);
+    showThoughts();
+  };
+  /** Go to what the search found: the view turns to it and lights it. Clicking a file or folder then opens it. */
+  const go = ({ id, kind }: Hit) => {
+    setQuery("");
+    if (kind === "thought") return openThought(id);
+    turnTo(id);
+  };
+  const letGo = () => {
+    pickThought(null);
+    setChosen(null);
+    setFound(null);
+  };
+  // The chat's bar finds the same things (shared/bar.ts), in the place of this field.
+  const search = useRef<{ find: (q: string) => Hit[]; go: (hit: Hit) => void; letGo: () => void }>({ find: () => [], go, letGo });
+  useEffect(() => {
+    search.current = { find: (q) => (graph ? find(graph, thoughts, q) : []), go, letGo };
+  });
+  useEffect(() => {
+    if (!ready) return;
+    const finder = {
+      hits: (text: string) => search.current.find(text).map((hit) => ({ id: hit.id, label: hit.label, detail: hit.where, icon: hit.kind, data: hit })),
+      go: (_text: string, hit?: { data?: unknown }) => hit && search.current.go(hit.data as Hit),
+      clear: () => search.current.letGo(),
+    };
+    offerBar(GRAPH, { finder, anchor: () => field.current, at: null, text: "", filled: false });
+    return () => dropBar(GRAPH);
+  }, [ready]);
+  const shownName = found ? name(found) : (heldThought?.content ?? "");
+  const holding = !!(found || heldThought || chosen);
+  useEffect(() => {
+    if (ready) showInBar(GRAPH, { text: shownName, filled: holding });
+  }, [ready, shownName, holding]);
+
   if (error) return <p className="pane-note" role="alert">{error}</p>;
   if (!graph) return <p className="pane-note">Reading the files…</p>;
 
@@ -770,22 +806,6 @@ export function NoteGraph({ current }: { current: string }) {
     if (!node.missing) return void openFile(id).catch((err) => setError(errorText(err)));
     const from = graph.edges.find(([, b]) => b === id)?.[0] ?? "";
     void openNote(node.name, from).catch((err) => setError(errorText(err)));
-  };
-  /** Go to what the search found: the view turns to it and lights it. Clicking a file or folder then opens it. */
-  const go = ({ id, kind }: Hit) => {
-    setQuery("");
-    if (kind === "thought") return openThought(id);
-    turnTo(id);
-  };
-  /** Pick a thought: the view turns to it, and the list shows it, opened if it was minimized or hidden. */
-  const openThought = (id: string) => {
-    pickThought(id);
-    showThoughts();
-  };
-  const letGo = () => {
-    pickThought(null);
-    setChosen(null);
-    setFound(null);
   };
   const local = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -817,7 +837,7 @@ export function NoteGraph({ current }: { current: string }) {
   return (
     <div className="note-graph">
       <div className="graph-bar">
-        <div className="graph-search">
+        <div className="graph-search" ref={field} data-barred={barred || undefined}>
           <Search size={15} aria-hidden />
           <input
             type="search"

@@ -12,6 +12,8 @@ import { linkMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
 import { Markdown } from "@/shared/ui/markdown";
 import { MAX, chatStore, selectCurrent, setEditing, setReplyTo, type Msg } from "./store";
+import { MAP } from "@/modules/location";
+import { SEARCH } from "@/modules/web";
 import { showFile } from "@/modules/workspace";
 
 const clock = (at: number) =>
@@ -142,6 +144,28 @@ function UserText({ text, files }: { text: string; files?: string[] }) {
   );
 }
 
+/** What a message says, with a card for what it used. `over`: the artifact it is read over, which is there: no card for that. */
+export function Said({ message, over = "" }: { message: Msg; over?: string }) {
+  return (
+    <>
+      {message.text ? (
+        message.role === "assistant" && message.kind !== "command" ? (
+          <div className="msg-bubble md">
+            <Markdown text={message.text} end={message.sources ? <Sources links={message.sources} /> : null} />
+          </div>
+        ) : message.role === "user" ? (
+          <UserText text={message.text} files={message.files} />
+        ) : (
+          <div className="msg-bubble">{message.text}</div>
+        )
+      ) : null}
+      {message.map && over !== MAP ? <MapCard card={message.map} /> : null}
+      {message.planner ? <PlanCard card={message.planner} /> : null}
+      {message.link && over !== SEARCH ? <LinkCard page={message.link} /> : null}
+    </>
+  );
+}
+
 function Message({ message, quote, editing, busy, canRetry, watched }: { message: Msg; quote?: Msg; editing: boolean; busy: boolean; canRetry: boolean; /** its reasoning was open while it was written */ watched: boolean }) {
   const [text, setText] = useState(message.text);
 
@@ -190,20 +214,7 @@ function Message({ message, quote, editing, busy, canRetry, watched }: { message
           <ChainOfThoughtTrace label={message.kind === "command" ? `Models · ${modelCount(message.trace)}` : undefined} ms={message.ms} steps={message.trace} defaultOpen={watched} />
         </div>
       ) : null}
-      {message.text ? (
-        message.role === "assistant" && message.kind !== "command" ? (
-          <div className="msg-bubble md">
-            <Markdown text={message.text} end={message.sources ? <Sources links={message.sources} /> : null} />
-          </div>
-        ) : message.role === "user" ? (
-          <UserText text={message.text} files={message.files} />
-        ) : (
-          <div className="msg-bubble">{message.text}</div>
-        )
-      ) : null}
-      {message.map ? <MapCard card={message.map} /> : null}
-      {message.planner ? <PlanCard card={message.planner} /> : null}
-      {message.link ? <LinkCard page={message.link} /> : null}
+      <Said message={message} />
       <div className="msg-actions">
         <time dateTime={new Date(message.at).toISOString()}>{clock(message.at)}</time>
         {message.kind === "command" ? null : (
@@ -277,7 +288,7 @@ function BootTrace({ id, saved }: { id: string; saved?: ThoughtStep[] }) {
  * The reply being written. The only part of the thread that re-renders per token. The reasoning so far is one line
  * naming what Arcanus is doing and for how long, closed unless you open it, so it never pushes the response down as it is written.
  */
-function LiveReply({ chatId, open, onOpenChange }: { chatId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function LiveReply({ chatId, open, onOpenChange }: { chatId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const reply = useStore(live, (s) => s.replies[chatId]);
   if (!reply) return null;
   return (

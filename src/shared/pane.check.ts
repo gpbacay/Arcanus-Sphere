@@ -1,54 +1,60 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, chatTabbed, closed, editorInArtifacts, GRAPH, onlyChat, EDITOR, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
+import { AR_ENGINE, barFor, CHAT, chatBuiltIn, chatClosed, chatDocks, chatOpened, chatShown, chatTabbed, closed, editorInArtifacts, GRAPH, hasBar, hasChat, onlyChat, EDITOR, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
 
 const blank = (): View => ({ narrow: false, left: null, center: "artifacts", right: "files", chat: true, thoughts: true, thoughtsMin: false, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
 
-// The chat floats over the AR Engine and the map while it is open, and is closed there without leaving them.
-let s = blank();
+// The chat is a column of the code editor while it is open, and is closed there without leaving it. Opened by its tab, the two
+// are together again; closed from its tab, it stays closed.
+let s: View = { ...blank(), artifact: EDITOR };
 assert.equal(chatShown(s), true);
 s = chatClosed(s, false);
-assert.deepEqual([chatShown(s), s.chat, s.artifact, s.center], [false, false, "", "artifacts"]);
-s = chatOpened({ ...s, artifact: "world-map.html" }, false);
-assert.deepEqual([chatShown(s), s.artifact], [true, "world-map.html"]);
+assert.deepEqual([chatShown(s), s.chat, s.artifact, s.center], [false, false, EDITOR, "artifacts"]);
+s = { ...s, ...picked(s, CHAT) };
+assert.deepEqual([chatShown(s), s.artifact], [true, CHAT]);
+s = { ...s, ...picked(s, EDITOR) };
+assert.deepEqual([chatShown(s), s.artifact], [true, EDITOR]);
+assert.equal(chatShown({ ...chatClosed(s, false), artifact: EDITOR }), false);
 
-// Closed over the map or the AR Engine, then opened by its tab: back there, the two are together again. Closed from its
-// tab, it stays closed.
-for (const under of ["world-map.html", AR_ENGINE]) {
-  s = chatClosed({ ...blank(), ...picked(blank(), under) }, false);
-  assert.equal(chatShown(s), false);
-  s = { ...s, ...picked(s, CHAT) };
-  assert.deepEqual([chatShown(s), s.artifact], [true, CHAT]);
-  s = { ...s, ...picked(s, under) };
-  assert.deepEqual([chatShown(s), s.artifact], [true, under]);
-  s = chatClosed({ ...s, ...picked(s, CHAT) }, false);
-  assert.deepEqual([chatShown(s), s.artifact], [false, under]);
+// It is built into the AR Engine: there whatever was closed elsewhere, as long as the pane is. The sidebar's button, which
+// closes it elsewhere, opens its tab from there, and comes back.
+for (const under of ["", AR_ENGINE]) {
+  s = { ...blank(), artifact: under, chat: false };
+  assert.deepEqual([chatBuiltIn(under), chatShown(s), shownAt(s, "chat")], [true, true, "center"]);
+  assert.equal(chatShown(closed(s, "artifacts")), false);
+  s = toggled(s, CHAT, false);
+  assert.deepEqual([s.artifact, chatShown(s)], [CHAT, true]);
+  s = toggled(s, CHAT, false);
+  assert.deepEqual([s.artifact, chatShown(s)], [under, true]);
 }
+assert.deepEqual([EDITOR, CHAT, GRAPH, "world-map.html"].map(chatBuiltIn), [false, false, false, false]);
 
-// Its tab pressed on the map, in the Graph Engine, the search engine or the code editor, where it stands at the right:
-// closed there, it comes back there. Open there already, or closed over the AR Engine, its own tab opens.
-for (const under of ["world-map.html", GRAPH, "search-engine.html", EDITOR]) {
-  assert.equal(chatShown({ ...blank(), artifact: under }), true);
-  s = { ...blank(), ...picked(blank(), under) };
-  s = chatTabbed(chatClosed(s, false));
-  assert.deepEqual([chatShown(s), s.artifact, s.front], [true, under, CHAT]);
-  assert.equal(chatTabbed(s).artifact, CHAT);
-}
+// Its tab pressed in the code editor, where it is docked at the right: closed there, it comes back there. Open there already,
+// or closed over the AR Engine, its own tab opens.
+assert.deepEqual([EDITOR, AR_ENGINE, CHAT, GRAPH].map(chatDocks), [true, false, false, false]);
+s = chatTabbed(chatClosed({ ...blank(), artifact: EDITOR }, false));
+assert.deepEqual([chatShown(s), s.artifact, s.front], [true, EDITOR, CHAT]);
+assert.equal(chatTabbed(s).artifact, CHAT);
 s = chatClosed({ ...blank(), ...picked(blank(), AR_ENGINE) }, false);
 assert.deepEqual([chatTabbed(s).artifact, chatTabbed(s).chat], [CHAT, true]);
 
-// In the Graph Engine the thoughts are the other side's: minimized or hidden, the chat stays, and opening or closing the
-// chat leaves them as they were.
-s = { ...blank(), artifact: GRAPH, thoughtsMin: true };
-assert.equal(chatShown(s), true);
-assert.equal(chatShown({ ...s, thoughts: false }), true);
-s = toggled(s, CHAT, false);
-assert.deepEqual([chatShown(s), s.artifact, s.thoughtsMin], [false, GRAPH, true]);
-s = toggled(s, CHAT, false);
-assert.deepEqual([chatShown(s), s.artifact, s.thoughtsMin], [true, GRAPH, true]);
+// A phone has no room beside a page: there it is drawn over the AR Engine only.
+assert.deepEqual(["", AR_ENGINE, "world-map.html", GRAPH, "search-engine.html", EDITOR].map((a) => hasChat(a, true)), [true, true, false, false, false, false]);
 
-// A phone has no room beside a page: there it floats over the AR Engine and the map only.
-assert.deepEqual(["", AR_ENGINE, "world-map.html", GRAPH, "search-engine.html", EDITOR].map((a) => chatFloats(a, true)), [true, true, true, false, false, false]);
+// The map, the search engine and the Graph Engine have only its message box, as their search field, whether the chat is open
+// or closed elsewhere: its column isn't there, so asking for the chat opens its tab, and closing that goes back.
+for (const under of ["world-map.html", "search-engine.html", GRAPH]) {
+  s = { ...blank(), ...picked(blank(), under), thoughtsMin: true };
+  assert.deepEqual([hasBar(under), barFor(s), barFor({ ...s, chat: false }), chatShown(s), hasChat(under)], [true, under, under, false, false]);
+  for (const to of [chatOpened(s, false), chatTabbed(s), chatTabbed({ ...s, chat: false }), toggled(s, CHAT, false)]) {
+    assert.deepEqual([chatShown(to), to.artifact, barFor(to), to.thoughtsMin], [true, CHAT, "", true]);
+    assert.equal(barFor(chatClosed(to, false)), under);
+  }
+  assert.equal(barFor(closed(s, "artifacts")), "");
+  // On a phone the bar is on the Artifacts' page, and the chat is a page of its own.
+  assert.deepEqual(([CHAT, "artifacts"] as const).map((front) => barFor({ ...s, narrow: true, front })), ["", under]);
+}
+assert.deepEqual([AR_ENGINE, EDITOR, CHAT, "planner-engine.html"].map((a) => barFor({ ...blank(), artifact: a })), ["", "", "", ""]);
 
 // Over any other artifact it isn't drawn: opening it chooses its own tab, and closing that goes back to the artifact.
 s = { ...blank(), ...picked(blank(), "planner-engine.html") };
@@ -87,7 +93,7 @@ assert.equal(editorInArtifacts(s), true);
 const open = blank();
 assert.equal(filesDrawEditor(open), false);
 assert.equal(editorInArtifacts(open), true);
-assert.equal(editorInArtifacts({ ...open, right: null, artifact: "search-engine.html" }), false);
+assert.equal(editorInArtifacts({ ...open, right: null, artifact: "search-engine.html" }), true); // its tab is there with no file open, and with the File System closed
 assert.equal(filesDrawEditor({ ...open, expanded: "right" }), true);
 assert.equal(editorInArtifacts({ ...open, left: "artifacts", center: "files", right: null }), false);
 assert.deepEqual([onlyChat(open).center, onlyChat(open).right, onlyChat(open).front], [null, null, CHAT]);
@@ -138,6 +144,9 @@ const phone: View = { ...blank(), right: null, artifact: AR_ENGINE, front: CHAT 
 s = placed({ ...phone, ...picked(phone, SETTINGS) }, "artifacts");
 assert.equal(s.front, "artifacts");
 assert.deepEqual([settingsClosed(s, true).front, settingsClosed(s, true).artifact], [CHAT, AR_ENGINE]);
-assert.equal(settingsClosed({ ...s, chat: false }, true).front, "artifacts");
+assert.equal(settingsClosed({ ...s, chat: false }, true).front, CHAT); // the AR Engine's own is never closed
+s = { ...phone, artifact: "planner-engine.html" };
+s = placed({ ...s, ...picked(s, SETTINGS) }, "artifacts");
+assert.deepEqual([settingsClosed(s, true).front, settingsClosed({ ...s, chat: false }, true).front], [CHAT, "artifacts"]);
 
 console.log("pane ok");

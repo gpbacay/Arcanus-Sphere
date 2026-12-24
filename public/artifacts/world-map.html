@@ -12,6 +12,9 @@
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, place }
     arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
+    arcanus.on("bar", (b) => …)    b: { on, below, ask }: on, the chat's own bar is drawn over the search field here and does
+                                   its work; below: the px under it that its answer takes; ask: { n, kind: "find" | "clear", text, hit? }, what it wants of this page
+    arcanus.call("bar.place", { x, y, width, height, text, filled } | null)   where that field is, and what it shows
     arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, stops, flight, km, minutes,
                                    note, label } or null. The pin or the way shown, whether this page or the chat asked
                                    for it: kind "road": a routed way (car, foot, bike, sea, public transport or air), its
@@ -23,7 +26,6 @@
     arcanus.call("map.search", name, place?)      pins the place found, or the very one suggested; null when there is none
     arcanus.call("map.suggest", begun, ask?)      [{ name, detail, lat, lon, km }]: what a name begun may be, from this
                                                   device at once; with ask, from the place search too
-    arcanus.call("map.choosing", open)            the suggestions are open: on a phone the chat over them steps back
     arcanus.call("map.pin", lat, lon)             drops a pin
     arcanus.call("map.route", to, mode?, from?)   the way to { name, lat, lon }; null when drawn, else why not. mode: driving,
                                                   transit, foot, cycling or flying; none, the one that makes sense
@@ -161,6 +163,14 @@
   }
   .dock > * {
     pointer-events: auto;
+  }
+  /* The chat's bar stands over the search field, a little wider for its tools: the field keeps the place for it. */
+  body.barred .dock {
+    width: min(420px, calc(100% - var(--cover-left) - var(--cover-right) - 16px));
+  }
+  body.barred .search {
+    margin-bottom: var(--below, 0px); /* its answer: the card goes under that */
+    visibility: hidden;
   }
   /* The field, and under it on the same surface what the letters typed may be. */
   .search {
@@ -1146,7 +1156,6 @@
     hints = found;
     on = -1;
     $("hints").innerHTML = found.map((h, i) => `<li role="option" id="hint-${i}" aria-selected="false">${icon("map-pin")}<div class="grow"><p>${lettered(h.name, typed)}</p><p class="sub">${esc(h.detail)}</p></div>${h.km === null ? "" : `<span class="far">${km(h.km)}</span>`}</li>`).join("");
-    if ($("hints").hidden === !!found.length) arcanus.call("map.choosing", !!found.length).catch(() => {});
     $("hints").hidden = !found.length;
     $("hints").scrollTop = 0;
     $("q").setAttribute("aria-expanded", String(!!found.length));
@@ -1470,7 +1479,37 @@
     const foot = cover.bottom + (nav ? $("trip").offsetHeight + 8 : compact && !$("card").hidden ? $("card").offsetHeight + 8 : 0);
     root.setProperty("--foot", `${foot}px`);
     document.body.classList.toggle("short", innerHeight - foot < 340); // the column of buttons, and the search over it
+    tellBar();
   }
+
+  // —— The chat's bar, in the place of the search field ——
+
+  let barred = false;
+  let done = null; // the last thing the bar asked for; null until the first word from it, which is about nothing new
+  let told = "";
+  /** Where the search field is and what it shows. None in turn-by-turn, which has no search. */
+  function tellBar() {
+    const { x, y, width } = $("q").parentElement.getBoundingClientRect();
+    const field = width ? { x, y, width, height: $("q").offsetHeight + 8, text: $("q").value, filled: !$("clear").hidden } : null;
+    if (JSON.stringify(field) === told) return;
+    told = JSON.stringify(field);
+    arcanus.call("bar.place", field).catch(() => {});
+  }
+  arcanus.on("bar", ({ on: stands, below, ask }) => {
+    document.documentElement.style.setProperty("--below", `${below || 0}px`);
+    if (stands !== barred) {
+      barred = stands;
+      document.body.classList.toggle("barred", stands);
+      if (stands) closeHints();
+      layout();
+    }
+    const fresh = done !== null && ask && ask.n !== done;
+    done = ask ? ask.n : 0;
+    if (!fresh) return;
+    if (ask.kind === "clear") return clear();
+    $("q").value = ask.text;
+    search(ask.hit);
+  });
 
   /** The circle you are somewhere in, round a reading that isn't sharp. */
   function drawReach(fix) {

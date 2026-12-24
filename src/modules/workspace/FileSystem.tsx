@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, BookPlus, Bot, Check, ChevronsDownUp, CodeXml, FilePlus, FolderPlus, FolderTree, GitBranch, GitGraph, House, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { chatLine, closePane, dockInArtifacts, openArtifact, pin, toggleDock, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
+import { chatLine, closeDock, closePane, dockShown, editorInArtifacts, openArtifact, pin, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Breadcrumb, type Crumb } from "@/shared/ui/breadcrumb";
 import { Info } from "@/shared/ui/info";
@@ -108,9 +108,9 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
   const view = views.some(([id]) => id === picked) ? picked : "files";
   /** The center has room beside the files (expanded, or in the window's center); otherwise it is an Artifacts tab. */
   const split = wide || at === "center";
-  const termOpen = useStore(pane, (s) => s.dock && s.bottom === "terminal");
+  const termOpen = useStore(pane, (s) => dockShown(s) && s.bottom === "terminal");
   const dockOpen = useStore(pane, (s) => s.dock);
-  const dockAway = useStore(pane, dockInArtifacts); // at the foot of the center instead
+  const dockAway = useStore(pane, editorInArtifacts); // at the foot of the code editor's own tab instead
   const canBack = useStore(ide, (s) => s.back.length > 0);
   const canForward = useStore(ide, (s) => s.forward.length > 0);
   const [fresh, setFresh] = useState(0); // bumped by Refresh: the folder is read again
@@ -220,7 +220,7 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
         ...views.map(([id, label]) => ({ label: label.split(":")[0], checked: view === id, run: () => ide.set({ view: id }) })),
         null,
         { label: "Graph Engine", checked: graphOn, run: () => openArtifact("knowledge-graph") },
-        { label: "Terminal", checked: termOpen, run: () => (termOpen ? toggleDock() : showTerminal()) },
+        { label: "Terminal", checked: termOpen, run: () => (termOpen ? closeDock() : showTerminal()) },
         null,
         (at === "left" || at === "right") && { label: "Expanded", checked: wide, run: () => toggleExpand(at) },
       ],
@@ -442,7 +442,7 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
           aria-label={termOpen ? "Hide the terminal" : "Show the terminal"}
           aria-pressed={termOpen}
           title={termOpen ? "Hide the terminal" : "Show the terminal"}
-          onClick={() => (termOpen ? toggleDock() : showTerminal())}
+          onClick={() => (termOpen ? closeDock() : showTerminal())}
         >
           <SquareTerminal size={13} />
         </button>

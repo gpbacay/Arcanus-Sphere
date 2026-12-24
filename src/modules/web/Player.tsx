@@ -5,7 +5,7 @@
 // place isn't on screen (scrolled away, another tab, the chat in front) it goes on playing small, in a corner.
 import { Maximize2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { cover, openArtifact, pane } from "@/shared/pane";
+import { chatEdge, cover, openArtifact, pane } from "@/shared/pane";
 import { Store, useStore } from "@/shared/store";
 import { isVideoId } from "@/shared/media";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
@@ -54,7 +54,7 @@ function Playing({ id }: { id: string }) {
       if (!seen) {
         el.removeAttribute("style");
         // The chat stands in that corner of the search engine: the small player goes beside it, not over its message box.
-        const chat = shown && !mobile ? document.querySelector(".panel[data-at] > .composer")?.getBoundingClientRect() : null;
+        const chat = shown && !mobile ? chatEdge()?.getBoundingClientRect() : null;
         if (!chat?.width) return;
         // Or over it, where the chat has the whole width.
         if (chat.left - frame!.getBoundingClientRect().left > el.offsetWidth + 8) el.style.right = `${innerWidth - chat.left + 8}px`;

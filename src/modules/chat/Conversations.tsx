@@ -2,10 +2,10 @@
 
 import { EllipsisVertical, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { COMPOSER_ID } from "@/shared/bar";
 import { CHAT, chatShown, openPane, pane, pickArtifact } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
-import { COMPOSER_ID } from "./Composer";
 import { discard, live, releaseHeld } from "./conversation";
 import { chatStore, listed, newChat, rename, select, selectCurrent, togglePin, undo, type Chat } from "./store";
 

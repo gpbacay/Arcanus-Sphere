@@ -7,12 +7,15 @@
 //
 // In the artifact (seal.ts gives every page these):
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", "live" (after arcanus.call("live.watch")),
+//                                           "bar" (the chat's bar stands in for this page's search field, shared/bar.ts),
 //                                           and "plan", which only the Planner is told, and "pc", only the search engine
 //   await arcanus.modules(name, [paths])    a library's ES modules, linked inside the page: "three" and its addons (MODULES)
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
 //     "planner.task.set" | …                 what is on the Planner (./planner.ts), for the Planner alone
 //     "video.play" | "search.picture" | …    what was found on the web or this computer, for the search engine alone (SEARCH_CALLS)
+//     "bar.place" | "bar.focus"             where this page's search field is, and the cursor in the bar that stands there:
+//                                           for the pages the bar can find things in (./finders.ts)
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
 //     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
 //                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
@@ -34,18 +37,23 @@ import { openDocument, openInstalled } from "@/modules/device";
 import { engine, findTyped, openFound, pc, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, picture, pickTab, player, playVideo, readLive, reload, SEARCH, searchMore, setStage, step, watchLive, type Stage } from "@/modules/web";
 import { located, openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
-import { choosing, cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
+import { bars, below, dropBar, focusBar, offerBar, standsIn } from "@/shared/bar";
+import { cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
+import { barAsk, FINDERS } from "./finders";
 import { linkModules } from "./modules";
 import { plannerCalls, planStores, planTopic } from "./planner";
 
 type Subscribable = { subscribe: (fn: () => void) => () => void };
 
-/** What an artifact is told, each under its name, whenever one of its stores changes. `asked`: only once it called "<name>.watch". `only`: told to that artifact alone. */
-const TOPICS: Record<string, { stores: Subscribable[]; read: () => unknown; asked?: boolean; only?: string }> = {
+/** What an artifact is told, each under its name, whenever one of its stores changes. `read` is given the artifact's file name. `asked`: only once it called "<name>.watch". `only`: told to that artifact alone. */
+const TOPICS: Record<string, { stores: Subscribable[]; read: (artifact: string) => unknown; asked?: boolean; only?: string }> = {
   // How much of the page the floating chat covers, first, so a page knows its room before it draws anything in it.
   cover: { stores: [cover], read: () => cover.state },
+  // Whether the chat's bar is up in the place of the page's own search field, how far down the answer under it reaches, and
+  // what it last asked the page to do.
+  bar: { stores: [pane, bars, below, barAsk], read: (artifact) => ({ on: standsIn(artifact), below: standsIn(artifact) ? below.state.px : 0, ask: barAsk.state.ask?.to === artifact ? barAsk.state.ask : null }) },
   // The live browser: its newest frame (a JPEG, base64) and where it is. Frames come only while someone watches.
   live: { stores: [live], read: () => live.state, asked: true },
   // Every thought, its layout (src/modules/mind/layout.ts), the one picked here or in the 3D graph, the one pointed at
@@ -202,7 +210,6 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   "map.reroute": () => reroute(),
   "map.progress": (from: number) => progress(Math.max(0, Math.trunc(Number(from)) || 0)),
   "map.clear": () => clearWay(),
-  "map.choosing": (on: boolean) => choosing.set({ on: on === true }),
   // The map's credits, in the status bar instead of over the map: text, and links to the web only.
   "map.credits": (row: Credit[]) =>
     creditMap((Array.isArray(row) ? row : []).slice(0, 20).map(({ text, href }) => ({ text: String(text).slice(0, 200), ...(href ? { href: webAddress(href) } : {}) }))),
@@ -249,6 +256,21 @@ const SEARCH_CALLS: typeof CALLS = {
 
 /** The Planner's own calls. */
 const PLANNER_CALLS = plannerCalls(onGesture);
+
+/** The calls of a page the chat's bar can stand in: where its search field is and what that shows, or null while it has none. */
+function barCalls(artifact: string): typeof CALLS {
+  const finder = FINDERS[artifact];
+  if (!finder) return {};
+  const anchor = () => document.querySelector<HTMLElement>(`.art-frame[data-artifact="${artifact}"]`); // looked up: the frame is a new one each time its tab is chosen
+  return {
+    "bar.place": (field: { x: number; y: number; width: number; height: number; text?: string; filled?: boolean } | null) => {
+      const [x, y, width, height] = [field?.x, field?.y, field?.width, field?.height].map(Number);
+      if (![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1) return dropBar(artifact);
+      offerBar(artifact, { finder, anchor, at: { x, y, width, height }, text: String(field?.text ?? "").slice(0, 200), filled: field?.filled === true });
+    },
+    "bar.focus": () => standsIn(artifact) && focusBar(),
+  };
+}
 
 // ------------------------------------------------------------------ what an artifact keeps
 
@@ -329,8 +351,8 @@ export function connect(frame: () => Window | null | undefined, artifact: string
 
   const asked = new Map<string, () => void>(); // the topics this frame asked for, and how to stop each
   const wanted = (name: string) => (!TOPICS[name].only || TOPICS[name].only === artifact) && (!TOPICS[name].asked || asked.has(name));
-  const calls = artifact === PLANNER ? { ...CALLS, ...PLANNER_CALLS } : artifact === SEARCH ? { ...CALLS, ...SEARCH_CALLS } : CALLS;
-  const sendTopic = async (name: string) => wanted(name) && post({ ...((await TOPICS[name].read()) as object), arcanus: name });
+  const calls = { ...CALLS, ...(artifact === PLANNER ? PLANNER_CALLS : artifact === SEARCH ? SEARCH_CALLS : {}), ...barCalls(artifact) };
+  const sendTopic = async (name: string) => wanted(name) && post({ ...((await TOPICS[name].read(artifact)) as object), arcanus: name });
   const sendAll = () => Object.keys(TOPICS).forEach((name) => void sendTopic(name));
   const WATCH: Record<string, () => () => void> = { live: watchLive };
 
@@ -386,7 +408,6 @@ export function connect(frame: () => Window | null | undefined, artifact: string
   return {
     sendAll,
     off() {
-      choosing.set({ on: false }); // a list open as the map goes
       offs.forEach((off) => off());
       asked.forEach((stop) => stop());
       queued.forEach((frameId) => cancelAnimationFrame(frameId));

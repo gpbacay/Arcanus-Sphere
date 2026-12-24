@@ -29,6 +29,10 @@
     arcanus.call("live.input", event), arcanus.call("live.nav", "back" | "forward" | "reload"),
     arcanus.call("live.resize", width, height, dpr), arcanus.call("live.read")
     arcanus.call("video.play", id), arcanus.call("search.more", "media" | "images"), arcanus.call("search.picture", url)
+    arcanus.on("bar", (b) => …)       b.on: the chat's own bar is drawn over the box here, and does its work and the chat's;
+                                      b.below: the px under it that its answer takes
+    arcanus.call("bar.place", { x, y, width, height, text, filled } | null)   where the box is, and what it shows
+    arcanus.call("bar.focus")         the cursor in that bar, where the box would have had it
     arcanus.call("video.stage", { x, y, width, height, top, bottom } | null)   where the player goes: a sealed page can
     hold no other site's player, so Arcanus draws it over that place (src/modules/web/Player.tsx)
   A web link pressed outside the reader (the ↗ beside a page's address) opens in a tab of your browser. The full list is in src/modules/artifacts/bridge.ts.
@@ -313,8 +317,19 @@
   .box:hover {
     background: var(--surface-container-highest);
   }
+  /* The chat's bar stands over it: the box keeps the place, and the row the room under it for an answer. */
+  body.barred .box {
+    visibility: hidden;
+  }
+  body.barred .row {
+    margin-bottom: var(--below, 0px);
+  }
+  body.barred form {
+    min-height: calc(var(--toolbar-h, 60px) + var(--below, 0px)); /* the row, in its middle, doesn't move */
+  }
+  /* You are in it: a tone step and the caret, no line round it. */
   .box:focus-within {
-    outline: 2px solid var(--primary);
+    background: var(--surface-container-highest);
   }
   .box .field,
   .box .field:focus {
@@ -1289,6 +1304,32 @@
   $("go").addEventListener("click", run);
   for (const el of document.querySelectorAll("[data-option]")) el.addEventListener("click", () => setOptions({ [el.dataset.option]: !s.options[el.dataset.option] }));
   for (const el of document.querySelectorAll("[data-glob]")) el.addEventListener("input", () => setOptions({ [el.dataset.glob]: el.value }));
+  // —— The chat's bar, in the place of the box ——
+  const box = $("query").parentElement;
+  let barred = false;
+  let told = "";
+  function tellBar() {
+    const { x, y, width, height } = box.getBoundingClientRect();
+    const field = width ? { x, y, width, height, text: s.query, filled: !!s.query.trim() } : null;
+    if (JSON.stringify(field) === told) return;
+    told = JSON.stringify(field);
+    arcanus.call("bar.place", field).catch(() => {});
+  }
+  new ResizeObserver(tellBar).observe(box);
+  /** The cursor where you type: the box, or the bar over it. */
+  const typeHere = () => (barred ? arcanus.call("bar.focus").catch(() => {}) : $("query").focus());
+  let opened = false;
+  arcanus.on("bar", ({ on, below }) => {
+    document.documentElement.style.setProperty("--below", `${below || 0}px`);
+    if (on !== barred) {
+      barred = on;
+      document.body.classList.toggle("barred", on);
+      typing = false; // what is typed is in the bar now, and comes back as the state
+    }
+    if (on && !opened) typeHere();
+    opened = true;
+  });
+
   $("filter").addEventListener("click", () => {
     const open = $("filters").hidden;
     $("filters").hidden = !open;
@@ -1710,9 +1751,10 @@
     stage();
     if (focusBox && !view && !loading) {
       focusBox = false;
-      $("query").focus();
+      typeHere();
     }
     $("body").setAttribute("aria-busy", String(!!(s.searching || loading)));
+    tellBar();
 
     $("actions").hidden = !page;
     if (page) {

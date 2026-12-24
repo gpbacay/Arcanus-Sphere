@@ -18,7 +18,7 @@ import { challenge, plainText, type Page, type Result } from "@/shared/html";
 import { spokenLine } from "@/modules/voice";
 import { errorText } from "@/shared/store";
 import { chooseTool, cityIn, schemaParameters, toolArguments } from "./arc1";
-import { artifactCommand, ASK_WEB, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, stepsIn, tripIn, type ArtifactCommand, type Route } from "./routes";
+import { artifactCommand, ASK_WEB, builtInPage, fileSearch, loreSection, matchArtifact, ORIGIN, placeAsk, ROUTES, rememberTrip, scriptAsk, stepsIn, tripIn, type ArtifactCommand, type Route } from "./routes";
 import { setSubject } from "./context";
 import { recallNotes } from "./context";
 import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } from "./tools";
@@ -174,12 +174,14 @@ async function manageArtifact(c: ArtifactCommand): Promise<Outcome> {
     };
   }
   const a = matchArtifact(c.name, all);
-  if (!a && /^(?:graph engine|knowledge graph)$/i.test(c.name)) {
+  const page = a ? null : builtInPage(c.name);
+  if (page) {
     if (c.kind === "open" || c.kind === "enable") {
-      openArtifact("knowledge-graph");
-      return { step: step("Opened an artifact", ["Graph Engine"]), reply: "Opened the Graph Engine." };
+      openArtifact(page.id);
+      return { step: step("Opened an artifact", [page.title]), reply: `Opened the ${page.title}.` };
     }
-    return { step: step("Built in", ["Graph Engine"]), reply: `The Graph Engine is built into Arcanus, so it can't be edited or removed. The list of thoughts beside it can: say "edit the graph of thought".` };
+    const thoughts = page.id === "knowledge-graph" ? ` The list of thoughts beside it can: say "edit the graph of thought".` : "";
+    return { step: step("Built in", [page.title]), reply: `The ${page.title} is built into Arcanus, so it can't be edited or removed.${thoughts}` };
   }
   if (!a) return { step: step("Looked through my artifacts", on), reply: `I have no artifact called ${c.name}. ${listed}` };
   const mine = !BUILT_IN_ARTIFACTS.includes(a.name);

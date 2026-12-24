@@ -146,7 +146,7 @@
     padding-right: 7px;
     border: 1px solid var(--outline);
     border-radius: var(--shape-sm);
-    transition: border-color var(--t-short) var(--ease);
+    transition: border-color var(--t-short) var(--ease), background var(--t-short) var(--ease);
     container-type: inline-size;
   }
   .label > .smart {
@@ -155,10 +155,10 @@
   .smart:hover {
     border-color: var(--on-surface);
   }
+  /* You are in it: a tone step and the caret; its line stays as it was. */
   .smart:focus-within {
-    border-color: var(--primary);
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
+    border-color: var(--outline);
+    background: var(--fill-1);
   }
   .smart .field,
   .smart .field:focus {
