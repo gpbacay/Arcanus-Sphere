@@ -19,7 +19,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { mind, pickThought, pointThought, type Thought } from "@/modules/mind";
-import { showThoughts } from "@/shared/pane";
+import { cover, showThoughts } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Info } from "@/shared/ui/info";
 import { workspace } from "./fs";
@@ -409,9 +409,9 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   const fit = () => {
     const [w, h] = [mount.clientWidth, mount.clientHeight];
     if (w < 2 || h < 2) return;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    const half = Math.min(camera.fov / 2, (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180) / Math.PI);
+    const room = Math.max(1, w - cover.state.right); // clear of the chat, which floats over the right of the picture
+    camera.setViewOffset(w, h, (w - room) / 2, 0, w, h); // the picture's middle is the middle of that room
+    const half = Math.min(camera.fov / 2, (Math.atan((Math.tan((camera.fov * Math.PI) / 360) * room) / h) * 180) / Math.PI);
     const distance = REACH / Math.sin((half * Math.PI) / 180);
     whole = Math.max(distance, 1.4);
     if (turn) turn.far = whole; // still on its way to what you picked: it gets there, at the new distance
@@ -423,6 +423,8 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   };
   const resize = new ResizeObserver(fit);
   resize.observe(mount);
+  let clear = cover.state.right;
+  const uncover = cover.subscribe(() => cover.state.right !== clear && ((clear = cover.state.right), fit()));
   fit();
 
   let raf = 0;
@@ -601,6 +603,7 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     dispose() {
       cancelAnimationFrame(raf);
       resize.disconnect();
+      uncover();
       dropMeshes();
       dropBeads();
       for (const segs of [...lines, litLines, webLines, afterLines, tieLines]) segs.geometry.dispose();

@@ -12,21 +12,57 @@ const siteName = (url: string) => {
 const SIGNS: Record<string, string> = { "*": "times", "×": "times", "/": "divided by", "÷": "divided by", "+": "plus", "-": "minus", "^": "to the power of", "=": "equals" };
 const sums = (text: string) => (/\d\)* = -?\d/.test(text) ? text.replace(/(?<=[\d)%]) ([*×/÷+^=-]) (?=[\d(-])/g, (_, sign: string) => ` ${SIGNS[sign]} `) : text);
 
+// A time of day as people say it: "10:00 PM" is "10 PM", 10:05 is "10 oh 5", 12:00 AM is "midnight". Left with its colon,
+// the voice stops at it and reads what follows as a number of its own: "ten, zero zero".
+const HOUR = String.raw`([01]?\d|2[0-3])`;
+const MINUTES = String.raw`(?::([0-5]\d))`;
+const HALF = String.raw`\s?([apAP])(?:\.\s?[mM]\.(?=\s+\p{Ll}|[,;:!?)])|\.?\s?[mM]\b)`; // the last dot of "3 p.m. today" ends no sentence
+const ALONE = String.raw`(?<![\p{L}\d:.,/$-])`; // not the end of a date, an amount or a longer count
+/** A time with its AM or PM, and one it runs to: read together, so nothing is put in words twice. */
+const TIME = new RegExp(`${ALONE}${HOUR}${MINUTES}?(?:${HALF})?(?:(\\s*[-–—]\\s*| (?:to|until|till|and) )${HOUR}${MINUTES}?${HALF})?`, "gu");
+const BARE = new RegExp(`${ALONE}${HOUR}${MINUTES}(?![\\d:]|\\.\\d)`, "gu");
+
+const digits = (hour: number, minutes = "00") => (minutes === "00" ? `${hour}` : `${hour} ${minutes.replace(/^0/, "oh ")}`);
+const timeOf = (hour: string, minutes: string | undefined, half: string) => {
+  const h = Number(hour) % 12;
+  if (!h && (minutes ?? "00") === "00") return /a/i.test(half) ? "midnight" : "noon";
+  return `${digits(h || 12, minutes)} ${half.toUpperCase()}M`;
+};
+
+/** Every time in `text` in the words a person would use. */
+const times = (text: string) =>
+  text
+    .replace(TIME, (as, h1: string, m1?: string, half1?: string, between?: string, h2?: string, m2?: string, half2?: string) => {
+      if (!between) return half1 ? timeOf(h1, m1, half1) : as;
+      const last = timeOf(h2!, m2, half2!);
+      if (!m1 && !half1 && /\s/.test(between)) return `${h1}${between}${last}`; // "December 12 - 10 PM", "20 to 10 PM"
+      const first = timeOf(h1, m1, half1 ?? half2!);
+      // "10:00 PM to 11:00 PM" says its half of the day once: "10 to 11 PM".
+      const once = !half1 || (half1.toLowerCase() === half2!.toLowerCase() && / [AP]M$/.test(last));
+      return `${once ? first.replace(/ [AP]M$/, "") : first}${/[-–—]/.test(between) ? " to " : between}${last}`;
+    })
+    // With no AM or PM it is a 24-hour clock, or a length, a score or a verse: "15 30" is right for each of them.
+    .replace(/(?<=\d:\d\d)\s*[-–—]\s*(?=\d{1,2}:\d\d)/g, " to ")
+    .replace(BARE, (_, hour: string, minutes: string) => {
+      const h = Number(hour);
+      if (hour === "00") return timeOf(hour, minutes, "a");
+      return minutes !== "00" ? digits(h, minutes) : h > 12 ? timeOf(hour, minutes, "p") : `${h} o'clock`;
+    });
+
 /**
- * Text as it should be spoken: markdown marks dropped, and links never read out character by character. A link that
- * only shows where something is ("Opened it in your browser: https://…", or a link on its own) is left unsaid; one
- * inside a sentence is called by its site's name.
+ * Text as it should be spoken: markdown marks dropped, times in words, and links never read out character by character.
+ * A link that only shows where something is ("Opened it in your browser: https://…", or a link on its own) is left
+ * unsaid; one inside a sentence is called by its site's name.
  */
 export function forSpeech(text: string): string {
-  return sums(text)
+  const said = sums(text)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/<\/?(?:b|strong|i|em|u|s|del|strike|code|br|p|div|span|sup|sub|mark|small|font)\b[^>]*>|\[\d{1,2}\](?!\()/gi, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(new RegExp(`(^|:)\\s*(?:${LINK.source})[.!?]*\\s*$`, "i"), (_, colon: string) => (colon ? "." : ""))
     .replace(LINK, siteName)
-    .replace(/[*_#`>~|]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/[*_#`>~|]/g, "");
+  return times(said).replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -35,7 +71,7 @@ export function forSpeech(text: string): string {
  * sentence starts speaking without waiting for its full stop.
  */
 export function takeSentences(buffer: string, long = 80): { sentences: string[]; rest: string } {
-  const parts = buffer.split(/(?<=[.!?…])\s+|\n+/);
+  const parts = buffer.split(/(?<=[.!?…])(?<!\b[ap]\.m\.)\s+|(?<=\b[ap]\.m\.)\s+(?=\p{Lu})|\n+/u); // "3 p.m. today" goes on
   let rest = parts.pop() ?? "";
   if (rest.length > long) {
     const cut = Math.max(rest.lastIndexOf(", "), rest.lastIndexOf("; "), rest.lastIndexOf(": "));

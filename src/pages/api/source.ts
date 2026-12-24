@@ -13,6 +13,8 @@
 //   POST /api/source { op: "git", args }      -> { out, code }     (one git command, see gitArgs)
 //   POST /api/source { op: "run", path, line } -> the output, streamed as it comes (one shell line in that folder:
 //                                                npm i, npm run dev, python x.py …); closing the request kills it
+//   POST /api/source { op: "copy", files: [{ name, text }] } -> { path }   (copies in a temporary folder, for a program
+//                                                kept in the browser to run from, with pc: true)
 //   POST /api/source { op: "github" }         -> { login, remote, stale? }   (who this computer's git is signed in to GitHub as)
 //   POST /api/source { op: "github-connect", token } -> { login }  (kept in git's credential store, never sent back)
 //   POST /api/source { op: "github-disconnect" } | { op: "github-repos" } -> { repos } | { op: "github-create", name, private }
@@ -69,7 +71,24 @@ async function places() {
     const found = out.split(/\r?\n/).map((line) => line.trim());
     ["desktop", "documents", "pictures", "music", "videos"].forEach((key, i) => found[i] && (folders[key] = found[i]));
   }
-  return Object.fromEntries(Object.entries(folders).map(([key, at]) => [key, at.startsWith("/") ? `root${at}` : at.replace(/\\/g, "/")]));
+  return Object.fromEntries(Object.entries(folders).map(([key, at]) => [key, onPc(at)]));
+}
+/** A path of this computer as This PC names it. */
+const onPc = (at: string) => (at.startsWith("/") ? `root${at}` : at.replace(/\\/g, "/"));
+
+/** Files kept in the browser, written to a folder of the temporary ones, made for this server alone, for a shell to run. */
+let copies: Promise<string> | null = null;
+async function copyOut(files: unknown) {
+  if (!Array.isArray(files) || !files.length) throw new Error("Files are needed.");
+  const list = files.map((f: { name?: unknown; text?: unknown } | null) => {
+    if (typeof f?.name !== "string" || typeof f.text !== "string" || !/^[^\\/:*?"<>|\0]+$/.test(f.name) || /^\.+$/.test(f.name)) throw new Error("A file is a plain name and its text.");
+    return { name: f.name, text: f.text };
+  });
+  copies ??= fs.mkdtemp(path.join(os.tmpdir(), "arcanus-")).then((dir) => fs.realpath(dir));
+  const dir = await copies.catch((err) => ((copies = null), Promise.reject(err)));
+  await fs.mkdir(dir, { recursive: true }); // the computer may have emptied its temporary folder since
+  for (const f of list) await fs.writeFile(path.join(dir, f.name), f.text);
+  return onPc(dir);
 }
 
 /**
@@ -249,7 +268,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.json({ name: path.basename(ROOT), branch: branch.code ? "" : branch.out });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "GET or POST." });
-    const body = (req.body ?? {}) as { op?: unknown; path?: unknown; to?: unknown; text?: unknown; line?: unknown; query?: unknown; args?: unknown; matchCase?: unknown; wholeWord?: unknown; regex?: unknown; limit?: unknown; token?: unknown; name?: unknown; private?: unknown; pc?: unknown };
+    const body = (req.body ?? {}) as { op?: unknown; path?: unknown; to?: unknown; text?: unknown; line?: unknown; query?: unknown; args?: unknown; matchCase?: unknown; wholeWord?: unknown; regex?: unknown; limit?: unknown; files?: unknown; token?: unknown; name?: unknown; private?: unknown; pc?: unknown };
     const pc = body.pc === true;
     switch (body.op) {
       case "list": {
@@ -295,6 +314,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       case "places":
         return res.json({ folders: await places() });
+      case "copy":
+        return res.json({ path: await copyOut(body.files) });
       case "search": {
         if (typeof body.query !== "string" || !body.query.trim()) throw new Error("Words to search for are needed.");
         // git grep: tracked and untracked files, never ignored ones; -I skips binaries. The search engine's options:
@@ -324,7 +345,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       default: {
         const answer = await githubOp(body);
         if (answer) return res.json(answer);
-        return res.status(400).json({ error: "Send { op } as list, read, write, mkdir, remove, rename, files, search, find, git, run, or github, github-connect, github-disconnect, github-repos, github-create." });
+        return res.status(400).json({ error: "Send { op } as list, read, write, mkdir, remove, rename, files, search, find, git, copy, run, or github, github-connect, github-disconnect, github-repos, github-create." });
       }
     }
   } catch (err) {

@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { Gate } from "@/modules/account";
 import { Artifacts, Dock, type ArtifactPage } from "@/modules/artifacts";
 import { brainEngine } from "@/modules/brain";
-import { Agents, cancelGreet, ChatFallback, ChatPanel, GraphChat, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
+import { Agents, cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
 import { listen, listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
@@ -118,7 +118,7 @@ function Home() {
   }, [on, hydrated]);
 
   // The workbench: the sidebar, the Artifacts in the center with the chat and the open files among their tabs (the chat
-  // floats over the sphere and the map, and sits in the Graph Engine under its thoughts), the File System (files, version control, git graph, agents) on the right, a status bar below.
+  // floats over the sphere, and beside the map, the Graph Engine, the search engine and the code editor), the File System (files, version control, git graph, agents) on the right, a status bar below.
   return (
     <main className="app-shell">
       <Body />
@@ -128,7 +128,7 @@ function Home() {
       </Boundary>
       <Boundary fallback={null}>
         {/* The editor's files are Artifacts tabs while the File System isn't drawing them, and stay after that pane closes. */}
-        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} chat={<Boundary fallback={null}><GraphChat /></Boundary>} />
+        <Artifacts pages={away ? [EDITOR_PAGE, ...PAGES] : PAGES} ar={<ArLink />} />
         <FileSystem agents={<Agents />} dock={<Dock />} />
       </Boundary>
       <NothingOpen />

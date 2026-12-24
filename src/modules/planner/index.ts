@@ -1,5 +1,6 @@
 // Public API of the planner module: tasks on boards, a calendar, mind maps, and what Arcanus does by itself on a schedule.
 export { draftPlan, keepDraft, linkTo, plannerAction, planNote, type Done } from "./act";
+export { cardWords, lineWhen, OPENS, savedPlanCard, type PlanCard } from "./card";
 export { chat as plannerChat, runJob, startClock } from "./clock";
 export { freshIdeas, startIdeas } from "./ideas";
 export { claimsPlanWork, draftSentTooSoon, plannerCommand, plannerMovedOn } from "./command";

@@ -147,9 +147,13 @@ export function redirect(line: string): { command: string; to?: string; append?:
 /** What a message asks Arcanus to make or open, or asks about what it made. `place` "" is none said: it goes in my own files. */
 export type MakeCommand =
   | { kind: "folder"; name: string; place: string }
-  | { kind: "file"; name: string; place: string; content: string }
+  /** `run`: "… and run it", here and for code: in my terminal, once it is saved. */
+  | { kind: "file"; name: string; place: string; content: string; run?: true }
   /** Code: the language model writes it, then it is saved (make.ts saveCode). `name` "" is none said. */
-  | { kind: "code"; name: string; place: string }
+  | { kind: "code"; name: string; place: string; run?: true }
+  /** Run a file in my terminal. `name` "" is the one `which` means: just made, opened or run ("it"), or the one open in
+   *  the editor ("open"); with neither, none was said. */
+  | { kind: "run"; name: string; place: string; which?: "it" | "open" }
   /** `name` "" is the one just made ("delete it", "delete the folder"). */
   | { kind: "delete"; name: string; what: What; place: string }
   /** `to` "" is no new name said. */
@@ -165,19 +169,22 @@ export type MakeCommand =
 
 type What = "folder" | "file" | "";
 
-let made = "", fresh = false, waiting: "yes" | "place" | null = null, askedAt = 0;
+let made = "", fresh = false, shown = "", waiting: "yes" | "place" | null = null, askedAt = 0;
 const ASK_MS = 60_000;
 /** A file or folder was just made: a bare "where is it" or "open it" is about it. */
-export const noteMade = (path: string) => void ([made, fresh] = [path, true]);
+export const noteMade = (path: string) => void ([made, fresh, shown] = [path, true, path]);
 export const lastMade = () => made;
+/** A file was just opened or run for you: "run it" is about it, as it is about one just made. */
+export const noteShown = (path: string) => void (shown = path);
+export const lastShown = () => shown;
 /** It was deleted: there is no "it" now. */
-export const forgetMade = () => void ([made, fresh] = ["", false]);
+export const forgetMade = () => void ([made, fresh, shown] = ["", false, ""]);
 /** Arcanus asked for a yes or a folder: for a minute, the next message may be it. */
 export const awaitReply = (what: "yes" | "place" | null) => void ([waiting, askedAt] = [what, Date.now()]);
 /** Whether a message sent at `sentAt` came before the question now waiting, so it can't be its answer. */
 export const madeSentTooSoon = (sentAt: number) => waiting !== null && sentAt < askedAt;
 /** The talk moved on: "it" is no longer what I made, and what I asked is dropped. */
-export const madeMovedOn = () => void ([fresh, waiting] = [false, null]);
+export const madeMovedOn = () => void ([fresh, shown, waiting] = [false, "", null]);
 
 // A place as it is said: a folder the computer knows, my own files, a drive or a path, or "the X folder".
 const KNOWN_PLACE = String.raw`(?:(?:my|the|this)\s+)?(?:desktop|documents?|downloads?|pictures|music|videos|home|computer|device|pc|laptop|machine|disk|hard drive)(?:\s+(?:folder|directory))?`;
@@ -308,6 +315,72 @@ function openCommand(text: string): MakeCommand | null {
   return open && SURE_PLACE.test(place) && !NOT_A_NAME.test(thing) ? { kind: "open", name: thing, what: "", place } : null;
 }
 
+// ------------------------------------------------------------------ running a file in the terminal
+
+/** How a file of each kind is run, by the programs people install for it. */
+export const RUNNERS: Record<string, string> = { js: "node", mjs: "node", cjs: "node", ts: "node", py: "python", rb: "ruby", php: "php", go: "go run", sh: "bash", ps1: "powershell -File", bat: "call", cmd: "call", java: "java", lua: "lua", pl: "perl", r: "Rscript", dart: "dart run" };
+/** Whether a file is one I can run: a program of those kinds, or a page, which my browser opens. */
+export const runnable = (name: string) => /\.html?$/i.test(name) || Object.hasOwn(RUNNERS, name.match(/\.(\w+)$/)?.[1].toLowerCase() ?? "");
+
+const RUN = /^(?:(?:re)?run|execute|launch|start)\s+(.+)$/i;
+const RUN_ONLY = /^(?:(?:re)?run|execute)\s/i; // "start it" and "launch the program" may be an app's
+const IN_TERMINAL = /\s+(?:in|on|inside|from|with|using|through)\s+(?:(?:the|your|my|a|arcanus'?s?)\s+)?(?:new\s+)?(?:terminal|console|command (?:line|prompt)|shell)$/i;
+const RUN_TAIL = /(?:,?\s+(?:again|now|right now|please|for me)|,?\s+(?:and|then)\s+(?:then\s+)?(?:tell|show|give)\s+me\s+.+)$/i;
+/** The program that runs it, said before its name: "python hello.py". Only the file is taken: its kind says the program. */
+const RUNNER_SAID = /^(?:python3?|py|node|ruby|php|go run|bash|sh|powershell(?:\s+-File)?|pwsh|java|lua|perl|rscript|dart(?:\s+run)?)\s+(?=\S.*\.\w+$)/i;
+const RUN_IT = /^(?:it|that|(?:the|that)\s+(?:new\s+)?(?:file|script|program|code)(?:\s+(?:that\s+)?(?:you|i)\s+(?:just\s+)?(?:made|created|saved|wrote|opened))?)$/i;
+const RUN_OPEN = /^(?:this(?:\s+(?:file|script|program|code))?|(?:the|my)\s+(?:open|current|active)\s+(?:file|script|program|tab)|(?:the\s+)?(?:file|script|program)\s+(?:(?:that\s+)?(?:is|i have)\s+)?open(?:\s+(?:now|in (?:the|my|your) (?:code )?editor))?|(?:the\s+)?(?:file|script|program|code)\s+in\s+(?:the|my|your)\s+(?:code\s+)?editor)$/i;
+/** "… and run it", after a file or some code was asked for, or a file to open. */
+const AND_RUN = /[,;]?\s+(?:and|then)\s+(?:then\s+)?(?:run|execute)\s+(?:it|that|(?:the|that)\s+(?:file|script|program|code))$/i;
+
+/** What of a message asks for the running, taken off its end: "… in the terminal", "… again", "… and tell me what it says". */
+function runTail(text: string): string {
+  for (let was = ""; was !== text; ) [was, text] = [text, text.replace(RUN_TAIL, "").replace(IN_TERMINAL, "").trim()];
+  return text;
+}
+
+/** The file a message asks to run in the terminal, or null: a test, an app and a script of mine by name are other routes'. */
+function runCommand(text: string): MakeCommand | null {
+  const m = runTail(text).match(RUN);
+  if (!m) return null;
+  const said = unquoted(m[1]);
+  if (RUN_ONLY.test(text)) {
+    if (RUN_IT.test(said)) return { kind: "run", name: "", place: "", which: "it" };
+    if (RUN_OPEN.test(said)) return { kind: "run", name: "", place: "", which: "open" };
+    if (/^(?:an?|some)\s+(?:file|script|program)$|^files?$/i.test(said)) return { kind: "run", name: "", place: "" };
+  }
+  const where = said.replace(/\s+from\s+/i, " in ").match(THERE);
+  const [thing, place] = where ? [unquoted(where[1]), where[2]] : [said, ""];
+  // Its name, with its kind: "hello.py", "the file my app.js", "C:\\work\\hello.py". Without one, the word "file" has to be there.
+  const bare = thing.replace(/^(?:(?:the|my|your)\s+)?(?:(?:file|script|program)\s+)?(?:(?:called|named)\s+)?/i, "").replace(RUNNER_SAID, "").replace(/\s+(?:file|script|program)$/i, "");
+  const name = unquoted(bare);
+  if (runnable(name) && /^[^<>"|?*\n]+$/.test(name) && !/\s(?:and|then|every|at|when)\s/i.test(name)) return { kind: "run", name, place };
+  if (!RUN_ONLY.test(text)) return null;
+  const file = thing.match(WHAT_FIRST) ?? thing.match(WHAT_LAST);
+  if (!file || !/\bfile\b/i.test(thing) || /\bfile\s+(?:explorer|manager|system)$/i.test(thing)) return null;
+  const called = unquoted(/^(?:folder|directory|file)$/i.test(file[1]) ? file[2] : file[1]);
+  return NOT_A_NAME.test(called) || /\s(?:and|then)\s/i.test(called) ? null : { kind: "run", name: called, place };
+}
+
+/** The error a shell answers with for a program it doesn't have: cmd's, and sh's. */
+const NOT_INSTALLED = [9009, 127];
+/** How a run ended: what it printed, its exit code, or that it is still going. */
+export type Ran = { out: string; code: number; going?: boolean };
+
+/** What I say of a file I ran: what it printed, word for word, or why it stopped. Its last lines, when it printed many. */
+export function ranReply(name: string, { out, code, going }: Ran): string {
+  const program = RUNNERS[name.match(/\.(\w+)$/)?.[1].toLowerCase() ?? ""]?.split(" ")[0];
+  if (NOT_INSTALLED.includes(code) && program && program !== "call") return `I couldn't run ${name}: ${program} isn't installed on this computer, or isn't on its PATH.`;
+  const rows = out.replace(/```/g, "'''").trimEnd().split("\n");
+  const last = rows.slice(-12).join("\n").slice(-1200);
+  const more = rows.length > 12 || last.length < rows.slice(-12).join("\n").length;
+  const said = last.trim() ? `\n\n\`\`\`text\n${last}\n\`\`\`` : "";
+  const part = more ? " The end of what it printed" : " It printed";
+  if (going) return `${name} is running in my terminal. Ctrl+C there stops it.${said && `${more ? part : " So far it printed"}:${said}`}`;
+  if (code) return `I ran ${name} in my terminal and it stopped with an error, code ${code}.${said && `${part}:${said}`}`;
+  return `I ran ${name} in my terminal.${said ? `${part}:${said}` : " It finished without printing anything."}`;
+}
+
 function codeCommand(text: string): MakeCommand {
   const place = text.match(CODE_PLACE), name = text.match(CODE_NAME);
   return { kind: "code", name: name?.[1] ?? name?.[2] ?? "", place: place?.[1] ?? place?.[2] ?? "" };
@@ -327,7 +400,14 @@ export function makeCommand(input: string): MakeCommand | null {
   if (WHERE_MADE.test(text) || (fresh && WHERE_IT.test(text))) return { kind: "where", open: false };
   if (fresh && OPEN_IT.test(text)) return { kind: "where", open: true };
   if (/\bartifact\b/i.test(text)) return null; // the artifact route's
-  const changed = change(text) ?? openCommand(text);
+  // "Write a script that … and run it": made as it is without those words, then run. Only a file I can run is.
+  const asked = runTail(text);
+  if (AND_RUN.test(asked)) {
+    const first = makeCommand(asked.replace(AND_RUN, ""));
+    if (first?.kind === "code" || (first?.kind === "file" && runnable(first.name))) return { ...first, run: true };
+    if (first?.kind === "open" && runnable(first.name)) return { kind: "run", name: first.name, place: first.place };
+  }
+  const changed = change(text) ?? openCommand(text) ?? runCommand(text);
   if (changed) return changed;
   const m = text.match(MAKE);
   if (!m) return CODE_ASKED.test(text) ? codeCommand(text) : null;
@@ -364,7 +444,7 @@ const FILLER = new Set("write code create make build generate implement develop 
 
 /** The file name for code asked for with `ask`: the one said, else its own words. */
 export function codeName(ask: string, lang: string, name = ""): string {
-  const words = ask.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const words = runTail(ask).replace(AND_RUN, "").toLowerCase().match(/[a-z0-9]+/g) ?? [];
   const ext = EXT[lang] ?? EXT[words.find((w) => SPOKEN.includes(w)) ?? ""] ?? "txt";
   if (name) return /\.\w+$/.test(name) ? name : `${name}.${ext}`;
   return `${words.filter((w) => !FILLER.has(w)).slice(0, 4).join("-") || "code"}.${ext}`;

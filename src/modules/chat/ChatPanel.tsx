@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { llm } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
-import { CHAT, closePane, pane, useChatInGraph, usePlace } from "@/shared/pane";
+import { CHAT, closePane, pane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { OpenMenu } from "@/shared/ui/pop-menu";
@@ -29,15 +29,13 @@ function useMood(): Mood {
 export function ChatPanel() {
   const [collapsed, setCollapsed] = useState(false);
   const mood = useMood();
-  const inGraph = useChatInGraph();
-  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, floating over the AR Engine
-  // and the map. Behind any other tab it is hidden (globals.css), not unmounted.
+  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, floating over the AR Engine, the
+  // map, the Graph Engine, the search engine and the code editor. Behind any other tab it is hidden (globals.css), not unmounted.
   const { at, wide, front } = usePlace("chat");
   const tab = useStore(pane, (s) => s.artifact === CHAT);
   const folded = collapsed && !tab;
-  const fresh = useFresh() && tab; // over the sphere or the map the field stays at the foot, clear of them
+  const fresh = useFresh() && tab; // over an artifact the field stays at the foot, clear of them
 
-  if (inGraph) return null; // it is there (GraphChat): two message boxes would share one id
   // The header stays at the top and the composer at the bottom; minimizing hides only the thread between them.
   // A new conversation has the composer in the middle: the room under it (.ideas) grows as much as the room above.
   // One tree for all of it, so the composer (and what you were typing) stays mounted.
@@ -48,19 +46,6 @@ export function ChatPanel() {
       <Composer>{folded ? null : <UndoBar />}</Composer>
       <div className="ideas">{fresh ? <Ideas /> : null}</div>
     </aside>
-  );
-}
-
-/** The chat in the Graph Engine, under the thoughts it makes (Artifacts.tsx). Minimized, the message box stays. */
-export function GraphChat() {
-  const [collapsed, setCollapsed] = useState(false);
-  const mood = useMood();
-  return (
-    <section className="graph-chat" data-min={collapsed || undefined} aria-label="Arcanus chat">
-      <Header mood={mood} collapsed={collapsed} onToggle={() => setCollapsed((v) => !v)} />
-      {collapsed ? null : <Thread />}
-      <Composer>{collapsed ? null : <UndoBar />}</Composer>
-    </section>
   );
 }
 

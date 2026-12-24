@@ -9,8 +9,9 @@ export type { FileHit, FindOptions, LineHit, PcHit } from "./find";
 export { closeFile, ide, openFile, show as showTab, showFile } from "./ide";
 export { graphNames, hideGraphNames, linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
-export { claimsFileWork, lastMade, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
+export { claimsFileWork, lastMade, lastShown, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
 export { located, makeAction, openAt, pcPlace, saveCode, showInFolder, type Made } from "./make";
+export { runAsked } from "./run";
 export { findOnPc, pcReachable, type PcEnd } from "./pcfind";
 export { TEMPLATE_KINDS } from "./templates";
 export {

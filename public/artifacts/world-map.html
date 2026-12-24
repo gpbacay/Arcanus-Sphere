@@ -11,7 +11,7 @@
 
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, place }
-    arcanus.on("cover", (c) => …)  c: { left, right, bottom, middle }: the px of this page the chat floating over it covers
+    arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
     arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, km, minutes, note, label } or
                                    null. The pin or the way shown, whether this page or the chat asked for it:
                                    kind "road": a routed way (car, foot, bike, sea, public transport or air), its
@@ -44,7 +44,6 @@
     --cover-left: 0px;
     --cover-right: 0px;
     --cover-bottom: 0px;
-    --cover-middle: 0px;
     --foot: 0px; /* what the bottom controls keep clear of: the chat, a sheet or the trip bar */
   }
   * {
@@ -474,15 +473,6 @@
     display: none !important;
   }
 
-  /* The chat standing in the middle (a wide window): the search, the directions and turn-by-turn keep to its left. */
-  body.beside .dock,
-  body.beside .trip {
-    width: min(360px, calc((100% - var(--cover-middle)) / 2 - 16px));
-  }
-  body.beside .chip {
-    max-width: calc((100vw - var(--cover-middle)) / 2 - 16px);
-  }
-
   /* —— The controls in the map's corners. MapLibre's stylesheet arrives after this one, so these name the body to win. —— */
   body .maplibregl-ctrl-bottom-right {
     right: var(--cover-right);
@@ -887,7 +877,7 @@
   let markers = [];
   let way = null; // the pin or the way Arcanus holds, shown once the map is ready
   let g = { fix: null, status: "off" }; // the last position Arcanus sent
-  let cover = { left: 0, right: 0, bottom: 0, middle: 0 }; // what the floating chat covers
+  let cover = { left: 0, right: 0, bottom: 0 }; // what the floating chat covers
   let view = "map";
   let follow = true; // keep the dot centred until you pan away
   let shown = null; // the position the dot is at
@@ -900,7 +890,9 @@
   let mode = "driving"; // the way you last asked for
   let asked = 0; // the newest request: an older answer is dropped
   let searched = false; // the pin coming next is the search box's: fly to street level
-  let nav = null; // turn-by-turn: { step, following, live, toNext, left }, and stepping through it yourself { track, along, puck, seat, hop }
+  // Turn-by-turn: the step shown, and whether the camera is on it { step, following }; whether your position can be followed,
+  // and is { gps, live }, with where that has you { ahead, toNext, left }; stepping through it yourself { track, along, puck, seat, hop }.
+  let nav = null;
   let wake = null;
 
   const km = (n) => (n < 1 ? `${Math.max(1, Math.round(n * 1000))} m` : n < 100 ? `${Math.round(n * 10) / 10} km` : `${Math.round(n).toLocaleString("en-US")} km`);
@@ -1179,12 +1171,10 @@
   function inset() {
     const compact = document.body.classList.contains("compact");
     const card = !nav && !$("card").hidden;
-    // A chat in the middle: what you're looking at goes right of it, the card being on its left.
-    const past = cover.middle ? (innerWidth + cover.middle) / 2 : 0;
     return {
       top: 32 + (compact && !nav ? 56 : 0),
       bottom: 32 + cover.bottom + (nav ? $("trip").offsetHeight : compact && card ? $("card").offsetHeight : 0),
-      left: 32 + (past || cover.left + (!compact && card ? $("dock").offsetWidth : 0)),
+      left: 32 + cover.left + (!compact && card ? $("dock").offsetWidth : 0),
       right: 56 + cover.right,
     };
   }
@@ -1193,10 +1183,10 @@
     const p = inset();
     return [(p.left - p.right) / 2, (p.top - p.bottom) / 2];
   }
-  /** Where your own dot goes, from the middle of the map: the very middle, the chat standing there or not (it is clear
-   *  between its header and its messages). Only a chat or a card down one side, or across the foot, moves it over. */
+  /** Where your own dot goes, from the middle of the map: the very middle, but for a chat or a card down one side, or
+   *  across the foot, which moves it over. */
   function home() {
-    const card = !nav && !cover.middle && !$("card").hidden && !document.body.classList.contains("compact") ? $("dock").offsetWidth : 0;
+    const card = !nav && !$("card").hidden && !document.body.classList.contains("compact") ? $("dock").offsetWidth : 0;
     return [(cover.left + card - cover.right) / 2, offset()[1]];
   }
 
@@ -1338,8 +1328,7 @@
   /** Keep the controls clear of the floating chat; on a narrow map the card is a sheet at the foot. */
   function layout() {
     const root = document.documentElement.style;
-    for (const side of ["left", "right", "bottom", "middle"]) root.setProperty(`--cover-${side}`, `${cover[side] || 0}px`);
-    document.body.classList.toggle("beside", cover.middle > 0);
+    for (const side of ["left", "right", "bottom"]) root.setProperty(`--cover-${side}`, `${cover[side] || 0}px`);
     const compact = innerWidth - cover.left - cover.right < 640;
     const was = document.body.classList.contains("compact");
     document.body.classList.toggle("compact", compact);
@@ -1368,8 +1357,7 @@
     if (!rough(fix)) return near;
     const p = inset();
     const box = map.getContainer();
-    const wide = cover.middle ? box.clientWidth - 112 : box.clientWidth - p.left - p.right;
-    const room = Math.max(120, Math.min(wide, box.clientHeight - p.top - p.bottom));
+    const room = Math.max(120, Math.min(box.clientWidth - p.left - p.right, box.clientHeight - p.top - p.bottom));
     return Math.min(near, Math.log2((grain(fix.lat, 0) * room) / (2 * fix.accuracy)));
   }
 
@@ -1398,9 +1386,9 @@
   }
 
   // —— Turn-by-turn ——————————————————————————————————————————————————————————————————————————————————————
-  // With a live position from where the way starts, it follows you, and finds a new way if you leave this one. With none
-  // (a pinned start, location off, a timetable's ride) you step through the turns yourself: the map rides along the way
-  // from one to the next.
+  // With a live position from where the way starts, it follows you, and finds a new way if you leave this one. The arrows
+  // step through the turns yourself: the map rides along the way from one to the next, and Re-center goes back to you.
+  // With no position to follow (a pinned start, location off, a timetable's ride) stepping is all there is.
 
   const CLOSE = 17; // the zoom a turn is looked at from
   const PACE = 300; // the ride's speed, in px of the map a second at every zoom: what the eye can follow
@@ -1410,8 +1398,8 @@
 
   function startNav() {
     if (!way?.steps?.length) return;
-    const live = g.status === "live" && !!g.fix && !g.fix.manual && way.from?.name === "you" && way.steps.every((s) => s.at);
-    nav = { step: 0, following: true, live, toNext: 0, left: way.km * 1000, along: 0, track: live ? null : track() };
+    const gps = g.status === "live" && !!g.fix && !g.fix.manual && way.from?.name === "you" && way.steps.every((s) => s.at);
+    nav = { step: 0, following: true, gps, live: gps, ahead: 0, toNext: 0, left: way.km * 1000, along: 0, track: gps ? null : track() };
     document.body.classList.add("navigating");
     navigator.wakeLock?.request("screen").then(
       (lock) => (nav ? (wake = lock) : lock.release()),
@@ -1422,43 +1410,69 @@
   }
 
   function tick() {
-    const trip = nav;
-    if (!trip.live) return go();
+    if (!nav.live) return go();
     drawNav();
-    arcanus.call("map.progress", Math.max(0, trip.step - 1)).then((at) => {
+    pace();
+  }
+
+  /** Where you are along the way. Kept while you look at other steps too: the arrival time stays yours, and a way you
+   *  leave is still found anew. */
+  function pace() {
+    const trip = nav;
+    arcanus.call("map.progress", Math.max(0, trip.ahead - 1)).then((at) => {
       if (nav !== trip || !at) return;
-      Object.assign(trip, { step: at.next, toNext: at.toNext, left: at.left });
-      if (at.gap > Math.max(50, g.fix.accuracy)) arcanus.call("map.reroute").catch(() => {});
+      Object.assign(trip, { ahead: at.next, toNext: at.toNext, left: at.left });
+      if (trip.live) trip.step = at.next;
+      if (at.gap > Math.max(50, g.fix?.accuracy ?? 0)) arcanus.call("map.reroute").catch(() => {});
       drawNav();
-      camera();
+      if (trip.live) camera();
     });
+  }
+
+  /** From following you to stepping through the way, starting where you are along it. */
+  function leave() {
+    const line = track();
+    Object.assign(nav, { live: false, track: line, along: Math.max(0, line.length - nav.left) });
+  }
+  /** And back to following you. */
+  function rejoin() {
+    halt();
+    nav.puck?.remove();
+    Object.assign(nav, { live: true, step: nav.ahead, track: null, puck: null, seat: null, hop: null });
+  }
+
+  /** Back to you when your position is followed, else to the step you're at. */
+  function recenter() {
+    nav.following = true;
+    if (nav.gps && !nav.live) rejoin();
+    tick();
   }
 
   function drawNav() {
     const at = way.steps[nav.step] ?? way.steps[0];
     const last = way.steps.length - 1;
+    let { toNext, left } = nav;
     if (!nav.live) {
       const { marks, length } = nav.track;
       const scale = (way.km * 1000) / length; // the line drawn is a little shorter than the road
-      nav.toNext = Math.abs(marks[nav.step] - nav.along) * scale;
-      nav.left = (length - nav.along) * scale;
+      toNext = Math.abs(marks[nav.step] - nav.along) * scale;
+      if (!nav.gps) left = (length - nav.along) * scale; // with a position, the time and distance left stay yours
     }
-    const arrived = nav.live && nav.step === last && nav.toNext < 25;
-    const minutes = way.minutes * Math.min(1, nav.left / (way.km * 1000 || 1));
+    const arrived = nav.live && nav.step === last && toNext < 25;
+    const minutes = way.minutes * Math.min(1, left / (way.km * 1000 || 1));
     const arrive = new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     // Drawn with every frame of the ride: only what changed is written, so a press lands and nothing is read out twice.
     const put = (id, text) => $(id).textContent !== text && ($(id).textContent = text);
     const turn = TURNS[at.turn] || "arrow-up";
     if ($("turn").dataset.turn !== turn) $("turn").innerHTML = icon(($("turn").dataset.turn = turn), 36);
-    put("far", nav.toNext >= 1 && !arrived ? metres(nav.toNext) : "");
+    put("far", toNext >= 1 && !arrived ? metres(toNext) : "");
     put("say", arrived ? `You've arrived at ${way.to.name}` : at.text);
-    put("after", !nav.live && nav.toNext < 1 && nav.step < last ? `Next step in ${km(at.km)}` : "");
+    put("after", !nav.live && toNext < 1 && nav.step < last ? `Next step in ${km(at.km)}` : "");
     put("time", arrived ? "Arrived" : span(minutes));
-    put("rest", `${km(nav.left / 1000)} · arrive ${arrive}`);
-    $("prev").hidden = $("next").hidden = nav.live;
+    put("rest", `${km(left / 1000)} · arrive ${arrive}`);
     $("prev").disabled = nav.step === 0;
     $("next").disabled = nav.step === last;
-    $("recenter").hidden = nav.following;
+    $("recenter").hidden = nav.following && nav.live === nav.gps;
     $("trip").hidden = false;
     layout();
   }
@@ -1610,8 +1624,10 @@
   $("trip").addEventListener("click", (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "exit") return exitNav();
-    if (act === "recenter" || act === "prev" || act === "next") {
-      nav.step += act === "next" ? 1 : act === "prev" ? -1 : 0;
+    if (act === "recenter") return recenter();
+    if (act === "prev" || act === "next") {
+      if (nav.live) leave();
+      nav.step += act === "next" ? 1 : -1;
       nav.following = true;
       tick();
     }
@@ -1623,11 +1639,7 @@
   // Centre on you and take the position again, every press: the GPS is sometimes off, and a fresh reading corrects it.
   $("locate").addEventListener("click", async () => {
     follow = true;
-    if (nav) {
-      // Turn-by-turn has its own camera: back to it, as Re-center does.
-      nav.following = true;
-      tick();
-    }
+    if (nav) recenter(); // turn-by-turn has its own camera
     // Nothing to centre on and none coming: offer to pin it. The browser is still asked again below.
     if (!nav && !g.fix && unshared()) pickHere();
     place(g.fix, true);
@@ -1698,6 +1710,7 @@
     drawState();
     place(g.fix, false);
     if (nav?.live) tick();
+    else if (nav?.gps) pace();
     else if (!nav && (way?.kind === "place" || could !== canPin())) render(); // the distance to it, or what's offered
   });
   arcanus.on("trip", (state) => {
@@ -1709,7 +1722,9 @@
       if (way?.kind !== "road" || !way.steps?.length) exitNav();
       else {
         halt();
-        Object.assign(nav, { step: 0, along: 0, track: nav.live ? null : track() });
+        Object.assign(nav, { step: 0, ahead: 0, along: 0 });
+        if (nav.gps) rejoin();
+        else nav.track = track();
         tick();
       }
       return draw(false);

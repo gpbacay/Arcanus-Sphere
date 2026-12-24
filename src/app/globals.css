@@ -685,6 +685,82 @@ select.field option {
   font: var(--body-small);
 }
 
+/* The Planner's card (PlanCard): a leaf of the calendar or the view's icon, what it is and when, and the way there. With
+   no room beside the words, the way there goes under them. */
+.plan-card {
+  container-type: inline-size;
+}
+.plan-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+.plan-card-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--shape-sm);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.plan-card-month {
+  font: var(--label-small);
+}
+.plan-card-day {
+  font: 600 18px/20px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.plan-card-open {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--primary);
+  font: var(--label-large);
+}
+.plan-card-open svg {
+  transition: transform var(--t-short) var(--ease);
+}
+.plan-card:hover .plan-card-open svg {
+  transform: translateX(2px);
+}
+.plan-card-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--outline-variant);
+  font: var(--body-small);
+}
+.plan-card-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.plan-card-when {
+  flex: none;
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 330px) {
+  .plan-card-head {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .plan-card-head .chat-card-words {
+    flex-basis: calc(100% - 56px);
+  }
+  .plan-card-open {
+    margin-left: 56px;
+  }
+}
+
 .link-card-picture {
   display: block;
   width: 100%;
@@ -1077,7 +1153,9 @@ img.site-icon {
   --cot-primary: var(--primary);
   --cot-error: var(--error);
   --cot-ok: var(--ok);
+  --cot-live: var(--think); /* what is running, as in the Graph of Thought */
   --cot-card: var(--surface-container-low);
+  --cot-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 @theme inline {
   --color-cot-rail: var(--cot-rail);
@@ -1088,6 +1166,212 @@ img.site-icon {
   --color-cot-error: var(--cot-error);
   --color-cot-ok: var(--cot-ok);
   --color-cot-card: var(--cot-card);
+}
+
+/* A step: its dot on the rail and its line of words. The log draws itself: the rail runs down from a dot to the next, that
+   dot lands, its words come up. Opened, its steps take turns (--i, the step's place; a step that comes while it is open
+   has none to wait for). A list out of sight has no data-shown, and nothing in it moves. */
+.cot-step {
+  --d: calc(min(var(--i, 0), 8) * 28ms);
+  position: relative;
+  padding-left: 20px;
+}
+.cot-dot {
+  position: absolute;
+  top: 8.5px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cot-ok);
+  color: var(--cot-ok);
+  transition: background 300ms var(--ease);
+}
+.cot-dot[data-status="pending"] {
+  border: 1px solid var(--cot-rail);
+  background: none;
+}
+.cot-dot[data-status="active"] {
+  background: var(--cot-live);
+  color: var(--cot-live);
+}
+.cot-dot[data-status="failed"] {
+  background: var(--cot-error);
+  color: var(--cot-error);
+}
+.cot-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0;
+}
+.cot-run {
+  position: absolute;
+  top: 15.5px;
+  left: 3px;
+  width: 1px;
+  background: var(--cot-rail);
+  transform-origin: 0 0;
+}
+.cot-run[data-to="next"] {
+  bottom: -12.5px;
+}
+.cot-run[data-to="fork"] {
+  height: 8.5px; /* to the end of the line of words: .cot-stem goes on from there */
+}
+.cot-stem {
+  position: relative;
+}
+.cot-stem::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 16px; /* where the fork begins */
+  left: -17px;
+  width: 1px;
+  background: var(--cot-rail);
+}
+/* Sub-steps, on a lane one gutter in. The line runs from dot to dot: off the rail into the middle of the first, and from
+   the middle of the last to the next step's, one curve and its mirror, so a dot sits in the middle of its arc. A dot's
+   middle is 12px down its step. The curve takes the room there is between them: closed, all of it; when the last sub-step
+   is open the lane goes on beside what it shows, and the curve is as long as fits, up to 64px. */
+.cot-lane {
+  position: relative;
+  padding-block: 4px;
+}
+.cot-wire {
+  position: absolute;
+  left: -17px;
+  display: flex;
+  flex-direction: column;
+  width: 21px;
+  pointer-events: none;
+}
+.cot-wire[data-to="fork"] {
+  top: -16px;
+  height: 32px; /* 16px of it beside the step's own words, which start after the gutter */
+}
+.cot-wire[data-to="merge"] {
+  top: 12px;
+  bottom: -20px; /* past the lane's 4px and the list's 4px, to the middle of the next dot */
+}
+.cot-wire[data-to="merge"]::before {
+  content: "";
+  flex: 1 1 0;
+  width: 1px;
+  margin-left: 20px;
+  background: var(--cot-rail);
+}
+.cot-wire > svg {
+  flex: 0 1 64px;
+  width: 100%;
+  min-height: 0;
+  fill: none;
+  stroke: var(--cot-rail);
+}
+
+.cot-list[data-shown] > .cot-step {
+  animation: cot-rise 240ms var(--cot-out) var(--d) backwards;
+}
+.cot-list[data-shown] > .cot-step > .cot-run {
+  animation: cot-draw 260ms var(--cot-out) var(--d) backwards;
+}
+.cot-list[data-shown] > .cot-step > .cot-dot {
+  animation: cot-land 260ms var(--cot-out) calc(var(--d) + 60ms) backwards;
+}
+.cot-lane:has(> .cot-list[data-shown]) > .cot-wire,
+.cot-list[data-shown] > .cot-step > .cot-wire {
+  animation: cot-reveal 300ms var(--cot-out) var(--d, 0ms) backwards;
+}
+/* Light runs down the rail into the step that is running, and a ring goes out from its dot; one more when it is done. */
+.cot-list[data-shown] > .cot-step:has(+ .cot-step[data-status="active"]) > .cot-run {
+  background: linear-gradient(transparent, var(--cot-live) 70%, transparent) 0 -20px / 1px 20px no-repeat, var(--cot-rail);
+  animation: cot-draw 260ms var(--cot-out) var(--d) backwards, cot-flow 1.6s linear infinite;
+}
+.cot-list[data-shown] > .cot-step > .cot-dot[data-status="active"]::after {
+  animation: cot-ring 1.6s var(--cot-out) infinite;
+}
+.cot-list[data-shown] > .cot-step > .cot-dot[data-settled]:not([data-status="active"])::after {
+  animation: cot-done 600ms var(--cot-out);
+}
+/* The words of what is running: a quiet band passes over them. In the heading, each new line takes the place of the last. */
+.cot-now,
+.cot-shimmer {
+  mask: linear-gradient(100deg, #000 38%, rgb(0 0 0 / 0.45) 50%, #000 62%) 100% 0 / 300% 100%;
+}
+.cot-now {
+  animation: cot-rise 240ms var(--cot-out) backwards, cot-shimmer 2s linear infinite;
+}
+.cot-list[data-shown] .cot-shimmer {
+  animation: cot-shimmer 2s linear infinite;
+}
+/* A trace you were reading as the reply was written stays as it was when the finished one takes its place. */
+.cot[data-still] :is(.cot-step, .cot-run, .cot-dot, .cot-wire) {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cot :is(.cot-step, .cot-run, .cot-dot, .cot-wire, .cot-now, .cot-shimmer),
+  .cot .cot-dot::after {
+    animation: none !important;
+    mask: none;
+  }
+}
+@keyframes cot-rise {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+}
+@keyframes cot-draw {
+  from {
+    scale: 1 0;
+  }
+}
+@keyframes cot-land {
+  from {
+    scale: 0;
+  }
+}
+@keyframes cot-reveal {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes cot-flow {
+  80%,
+  to {
+    background-position: 0 calc(100% + 20px), 0 0;
+  }
+}
+@keyframes cot-ring {
+  from {
+    scale: 1;
+    opacity: 0.9;
+  }
+  to {
+    scale: 2.4;
+    opacity: 0;
+  }
+}
+@keyframes cot-done {
+  from {
+    scale: 1;
+    opacity: 0.9;
+  }
+  to {
+    scale: 2.4;
+    opacity: 0;
+  }
+}
+@keyframes cot-shimmer {
+  to {
+    mask-position: 0 0;
+  }
 }
 
 /* What a tool or a search returned: dimmed monospace, six lines, the last one fading out. "Show all" lifts the cut. */
@@ -3900,105 +4184,62 @@ button.md-wiki:hover {
   color: var(--on-primary-container);
 }
 
-/* The Graph Engine: a bar with the search, the files round their root with the thoughts round them (NoteGraph.tsx draws
-   both in WebGL), and the same thoughts as a list beside it. Orange is a file, blue is a thought, in both halves. */
+/* The Graph Engine: the thoughts as a list at the left, then a bar with the search and under it the files round their root
+   with the same thoughts round them (NoteGraph.tsx draws both in WebGL). Orange is a file, blue is a thought, in both. The
+   chat floats over the right of the graph as it does over the map (data-aside, below): --cover-right is how much of it that
+   covers (Artifacts.tsx). The room is measured without that, and the graph runs on under the chat. */
 .graph-room {
   display: flex;
   flex: 1;
   min-height: 0;
+  padding-right: var(--cover-right);
   container: graph-room / inline-size;
 }
 .graph-room > .art-split {
+  position: relative;
   min-width: 0;
+  margin-right: calc(-1 * var(--cover-right));
 }
 .thought-drawer {
+  --drawer-w: clamp(360px, 28%, 420px); /* 360px: the list's own bar fits */
   display: flex;
-  flex: 0 0 clamp(360px, 42%, 460px); /* 360px: the list's own bar fits */
+  flex: 0 0 var(--drawer-w);
   flex-direction: column;
   min-height: 0;
-  border-left: 1px solid var(--outline-variant);
+  border-right: 1px solid var(--outline-variant);
 }
-/* The chat, while it is open here: under the thoughts it makes, in the same column. Minimized, its header and its message
-   box stay at the foot; with the thoughts hidden it has the column to itself. */
-.graph-chat {
-  --msg-trace-w: 100%;
-  display: flex;
-  flex: 0 0 56%;
-  flex-direction: column;
-  min-height: 180px; /* its header and its message box: in a short window the thoughts give up the room, not these */
-  border-top: 1px solid var(--outline-variant);
-  background: var(--surface-container-lowest);
-}
-.graph-chat:first-child {
-  flex: 1;
-  border-top: 0;
-}
-.graph-chat[data-min] {
-  flex: none;
-  min-height: 0;
-  margin-top: auto;
-}
-.graph-chat > .panel-head {
-  flex: none;
-  min-height: 40px;
-  border: 0;
-  border-bottom: 1px solid var(--outline-variant);
-  border-radius: 0;
-}
-.graph-chat[data-min] > .panel-head {
-  margin-bottom: 12px;
-}
-/* The thoughts minimized: only their bar is left (the frame is as tall as its page says), at the end of the graph's own
-   bar, and the graph takes the column. The chat under them goes with them: hidden, not unmounted, so what you were typing
-   is there when they are back. */
-.graph-room > .art-split {
-  position: relative;
-}
-.thought-drawer[data-min] > .graph-chat {
-  display: none;
-}
+/* The thoughts minimized: only their bar is left (the frame is as tall as its page says), at the start of the graph's own
+   bar, and the graph takes the column. */
 .thought-drawer[data-min] {
   position: absolute;
   z-index: 5;
   top: 0;
-  right: 0;
-  width: clamp(360px, 42%, 460px);
+  left: 0;
+  width: var(--drawer-w);
 }
-.art-main:has(+ .thought-drawer[data-min]) .graph-bar {
-  margin-right: clamp(360px, 42%, 460px);
+.thought-drawer[data-min] + .art-main .graph-bar {
+  margin-left: clamp(360px, 28%, 420px);
 }
-/* No room for both side by side: the list goes under the graph. */
-@container graph-room (max-width: 759px) {
-  .thought-drawer[data-min] {
-    position: static;
-    width: auto;
-  }
-  .art-main:has(+ .thought-drawer[data-min]) .graph-bar {
-    margin-right: 0;
-  }
+/* No room for the list beside the graph: it goes under it. */
+@container graph-room (max-width: 639px) {
   .graph-room > .art-split {
-    flex-direction: column;
+    flex-direction: column-reverse;
   }
   .graph-room .art-main {
     min-height: 0;
   }
   .thought-drawer {
     flex: 0 0 48%;
+    margin-right: var(--cover-right);
     border-top: 1px solid var(--outline-variant);
-    border-left: 0;
-  }
-  .thought-drawer:not([data-min]):has(.graph-chat:not([data-min])) {
-    flex-basis: 64%;
-    min-height: 230px; /* the thoughts' bar, and the chat's own least height */
   }
   .thought-drawer[data-min] {
+    position: static;
     flex: none;
+    width: auto;
   }
-}
-/* So narrow that the thoughts' bar takes two rows (graph-of-thought.html). */
-@container graph-room (max-width: 360px) {
-  .thought-drawer:not([data-min]):has(.graph-chat:not([data-min])) {
-    min-height: 270px;
+  .thought-drawer[data-min] + .art-main .graph-bar {
+    margin-left: 0;
   }
 }
 .note-graph {
@@ -4047,7 +4288,11 @@ button.md-wiki:hover {
   z-index: 5;
   flex: 1;
   min-width: 0;
+  max-width: calc(100% - var(--cover-right)); /* what it finds drops down beside the chat, not under it */
   margin-right: 4px;
+}
+.graph-search + .icon-btn {
+  margin-left: auto;
 }
 .graph-search > svg {
   position: absolute;
@@ -4144,13 +4389,13 @@ button.md-wiki:hover {
   position: absolute;
   z-index: 4;
   top: 8px;
-  right: 8px;
+  right: calc(var(--cover-right) + 8px);
   left: 8px;
   display: flex;
   align-items: center;
   gap: 4px;
   width: fit-content;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - var(--cover-right) - 16px);
   min-height: 36px;
   margin: 0 auto;
   padding: 0 4px 0 16px;
@@ -4223,7 +4468,7 @@ button.md-wiki:hover {
 .graph-key {
   position: absolute;
   z-index: 4;
-  right: 8px;
+  right: calc(var(--cover-right) + 8px);
   bottom: 8px;
   left: 12px;
   display: flex;
@@ -4905,9 +5150,9 @@ button.md-wiki:hover {
   }
 }
 
-/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine
-   and the map it floats while it is open: its header, messages and composer take clicks, and the page can be dragged
-   between them. Behind any other tab it waits, hidden. */
+/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine,
+   the map, the Graph Engine, the search engine and the code editor it floats while it is open: its header, messages and
+   composer take clicks, and the page can be dragged between them. Behind any other tab it waits, hidden. */
 @media (min-width: 768px) {
   .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat]))) > .panel[data-at] {
     display: none;
@@ -4951,16 +5196,43 @@ button.md-wiki:hover {
     border-radius: var(--shape-lg);
     background: var(--surface-container);
   }
-  /* The map is bright and busy: there the chat's words are on cards. In the middle and as wide as over the sphere, less
-     what the map's search and directions need beside it: 320px a side, and in a small pane they share what there is. */
-  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel {
-    --chat-w: min(620px, max(min(380px, 45%), 100% - 640px));
+  /* The map is bright and busy, and the Graph Engine full of names: there the chat's words are on cards. It stands at the
+     right, as wide as leaves the page (the map's search and directions, the thoughts and the graph) 640px beside it; in a
+     small pane they share what there is. */
+  .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel {
+    --chat-w: min(440px, max(min(360px, 45%), 100% - 660px));
     --msg-shadow: none;
     --msg-backing: color-mix(in srgb, var(--surface-container-low) 90%, transparent);
     --msg-user-bg: var(--surface-container-high);
     --msg-pad: 10px 14px;
     --msg-trace-pad: 4px 12px;
     --msg-actions-pad: 0 8px;
+  }
+  .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > * {
+    align-self: flex-end;
+  }
+  .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > .panel-head {
+    margin-inline: 8px;
+  }
+  /* The Graph Engine has a bar across its top (.graph-bar, 48px): the chat starts under it. */
+  .app-shell:has(> .artifacts-pane[data-at][data-aside]:not([data-map], [data-clear])) > .panel {
+    margin-top: calc(var(--strip-h) + 56px);
+  }
+  /* The search engine and the code editor are words, which can't run on under the chat: they are drawn in the room it
+     leaves (Artifacts.tsx measures it), the terminal under the editor too. */
+  .artifacts-pane[data-clear] {
+    padding-bottom: var(--cover-bottom);
+  }
+  .artifacts-pane[data-clear] > .art-panel > *,
+  .artifacts-pane[data-clear] > .dock {
+    margin-right: var(--cover-right);
+  }
+  /* Minimized there, it is a box in the corner, its header on its composer, and the page has the whole pane. */
+  .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel[data-min] > .panel-head {
+    margin-top: auto;
+  }
+  .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel[data-min] > .composer {
+    margin-top: 0;
   }
 }
 /* The chat floating in a narrow pane. The AR Engine's toolbar is a row across its top there (sphere.html, up to 767px; two
@@ -4971,25 +5243,44 @@ button.md-wiki:hover {
     container: chat / inline-size;
   }
   @container chat (max-width: 768px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-map])) > .panel > .panel-head {
+    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-aside])) > .panel > .panel-head {
       margin-top: 48px;
     }
   }
   @container chat (max-width: 366px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-map])) > .panel > .panel-head {
+    .app-shell:has(> .artifacts-pane[data-at][data-float]:not([data-aside])) > .panel > .panel-head {
       margin-top: 80px;
     }
   }
   @container chat (max-width: 440px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > :is(.thread, .composer) {
+    .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > :is(.thread, .composer) {
       max-width: 100%;
     }
-    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .panel-head {
+    .app-shell:has(> .artifacts-pane[data-at][data-aside]) > .panel > .panel-head {
       max-width: calc(100% - 16px);
+    }
+    .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .panel-head {
       margin-top: 56px;
     }
     .app-shell:has(> .artifacts-pane[data-choosing]) > .panel > * {
       visibility: hidden;
+    }
+  }
+  /* With the chat there too, the code gives way before the editor's own buttons do. */
+  .app-shell > .artifacts-pane[data-at][data-clear] .fs-center .editor > .code {
+    min-height: 48px;
+  }
+  /* Beside the search engine or the code editor, too narrow a pane for two: the page above, the chat under it. */
+  @container chat (max-width: 640px) {
+    .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel > .panel-head {
+      max-width: calc(100% - 16px);
+      margin-top: auto;
+    }
+    .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel > :is(.thread, .composer) {
+      max-width: 100%;
+    }
+    .app-shell:has(> .artifacts-pane[data-at][data-clear]) > .panel > .thread {
+      flex: 0 0 40%;
     }
   }
 }
@@ -5004,15 +5295,6 @@ button.md-wiki:hover {
     .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .thread {
       padding-right: 60px;
     }
-  }
-}
-/* Too narrow for the chat in the middle of the map: it keeps to the left. */
-@media (min-width: 768px) and (max-width: 1099px) {
-  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > * {
-    align-self: flex-start;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-map]) > .panel > .panel-head {
-    margin-inline: 8px;
   }
 }
 

@@ -11,13 +11,13 @@
     Mind    told whenever a thought changes:
               arcanus.on("mind", (data) => draw(data.thoughts, data.processes, data.picked, data.pointed, data.minimized))
             thoughts:  [{ id, operation, content, parents, status: "active" | "complete" | "failed", at, ms?, detail?, results? }]
-            processes: [{ root, steps: [{ t, joins, branches }], count, active, failed, init }]   (src/modules/mind/layout.ts)
+            processes: [{ root, steps: [{ t, joins, branches, into }], count, active, failed, init }]   (src/modules/mind/layout.ts)
             picked:    the id of the thought chosen here or in the 3D graph, or null
             pointed:   the id of the thought the pointer is on in the 3D graph, or null
-            minimized: whether only this page's bar is to show (the chat under it goes with it)
+            minimized: whether only this page's bar is to show
     Pick    arcanus.call("mind.pick", id) chooses a thought: the 3D graph turns to it and lights the files it used. null lets go.
     Clear   arcanus.call("mind.clear") empties the graph.
-    Size    arcanus.call("mind.minimize", true) leaves only the bar: the chat under this page goes too, and the 3D graph gets the room. false: both back.
+    Size    arcanus.call("mind.minimize", true) leaves only the bar, and the 3D graph gets the room. false: the list is back.
     Height  parent.postMessage({ arcanus: "height", height }, "*") fits the pane to the page, up to the window's height.
             A page that never sends it fills the pane.
     The other calls and topics, and what an artifact can keep (arcanus.call("store.set", key, value)), are listed in
@@ -30,13 +30,16 @@
 <style>
   /* Material 3 tokens (Arcanus hands them in as CSS variables: --surface, --on-surface, --primary, --secondary-container,
      --outline-variant, --shape-*, --label-medium and the rest; src/modules/artifacts/seal.ts). Flat: tone and a 1px line,
-     no glow. The page paints its own tone, so the rail's nodes can match it. */
+     no glow. The page paints its own tone, so the rail's nodes can match it.
+     Motion says what the mind is doing and nothing else: the rail is drawn down to a thought as it comes, light runs along
+     it into the one that is running, and a ring goes out once when that one is done. */
   * {
     box-sizing: border-box;
   }
   body {
     --plate: var(--surface);
     --rail: var(--outline-variant);
+    --out: cubic-bezier(0.16, 1, 0.3, 1);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -185,13 +188,91 @@
   .now .truncate {
     flex: 1;
   }
-  .dot {
+  .now :is(.op, .truncate) {
+    animation: rise 240ms var(--out) backwards; /* the next thought takes the line */
+  }
+  /* A thought's node, on its rail and in the bar above: a ring when it is done, filled while it runs. */
+  .node {
+    position: relative;
     flex: none;
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--primary); /* a thought's colour in the 3D graph */
     border-radius: 50%;
+    background: var(--plate);
+    transition: background 300ms var(--ease), border-color 300ms var(--ease);
+  }
+  .node::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    opacity: 0;
+  }
+  .node[data-status="active"] {
+    border-color: var(--think);
     background: var(--think);
-    animation: pulse 1.2s ease-in-out infinite;
+    color: var(--think);
+  }
+  .node[data-status="active"]::after {
+    animation: ring 1.6s var(--out) infinite;
+  }
+  .node[data-status="failed"] {
+    border-color: var(--error);
+    background: var(--error);
+    color: var(--error);
+  }
+  .node[data-settled] {
+    color: var(--primary);
+  }
+  .node[data-settled][data-status="failed"] {
+    color: var(--error);
+  }
+  .node[data-settled]::after {
+    animation: done 600ms var(--out); /* its own name: the running ring's would go on where it was, not start */
+  }
+  @keyframes ring {
+    from {
+      scale: 1;
+      opacity: 0.9;
+    }
+    to {
+      scale: 3;
+      opacity: 0;
+    }
+  }
+  @keyframes done {
+    from {
+      scale: 1;
+      opacity: 0.9;
+    }
+    to {
+      scale: 3;
+      opacity: 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  /* The words of what is running: a quiet band passes over them. */
+  .now .truncate,
+  .row[data-status="active"] .text {
+    mask: linear-gradient(100deg, #000 38%, rgb(0 0 0 / 0.45) 50%, #000 62%) 100% 0 / 300% 100%;
+  }
+  .now .truncate {
+    animation: rise 240ms var(--out) backwards, shimmer 2s linear infinite;
+  }
+  .row[data-status="active"] .text {
+    animation: shimmer 2s linear infinite;
+  }
+  @keyframes shimmer {
+    to {
+      mask-position: 0 0;
+    }
   }
 
   /* —— The graph —— */
@@ -266,6 +347,7 @@
   .facts,
   .id,
   .ms {
+    font-variant-numeric: tabular-nums;
     font-family: var(--font-mono);
     font-size: 11px;
     line-height: 16px;
@@ -274,12 +356,21 @@
   .facts {
     overflow-wrap: anywhere;
   }
+  .ms {
+    flex: none;
+    white-space: nowrap;
+  }
 
-  /* A process: its root thought is the accordion's heading. */
+  /* A process: its root thought is the accordion's heading, and the rail starts under that thought's operation. */
+  .proc {
+    --trunk: 31px;
+    animation: rise 240ms var(--out) backwards;
+  }
   .proc + .proc {
     border-top: 1px solid var(--outline-variant);
   }
   .proc-head {
+    position: relative;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
@@ -290,6 +381,17 @@
   }
   .proc-head:hover {
     background: var(--fill-1);
+  }
+  .proc-head[data-trunk]::after {
+    content: "";
+    position: absolute;
+    top: 37px; /* under the operation */
+    bottom: 0;
+    left: var(--trunk);
+    width: 1px;
+    background: var(--rail);
+    transform-origin: 0 0;
+    animation: draw 200ms var(--out) backwards;
   }
   .proc-head .op {
     margin-top: 1px;
@@ -330,11 +432,12 @@
     color: var(--error);
   }
   .proc-body {
-    padding: 0 12px 12px 24px;
+    padding: 0 12px 12px calc(var(--trunk) - 7px);
   }
 
-  /* Every thought sits on a rail under the thought it came from. A rail runs straight down and its ticks run straight
-     across, each in its own gutter, so no two lines ever cross or cover one another. */
+  /* Every thought sits on a rail under the thought it came from. The thoughts gathered into the next one (step.into)
+     stand on a lane beside it, which forks off and merges back in; a branch has a rail of its own. A line only ever runs
+     down its own gutter and bends into the one beside it, so no two ever cross or cover one another. */
   .rail {
     position: relative;
     margin: 0;
@@ -342,57 +445,195 @@
     list-style: none;
   }
   .step {
+    --x: 0px; /* how far this thought stands from the rail */
+    --y: 13px; /* where its node is */
+    --c: calc(var(--y) + 3.5px); /* the middle of it */
+    --d: 0ms; /* its turn, when many come at once */
+    --wire: var(--rail);
     position: relative;
   }
-  .step::before {
+  .step[data-lane] {
+    --x: 14px;
+  }
+  /* The rail, in two lengths: down to this node, and on from it to the next thought. */
+  .step::before,
+  .step:not(:last-child)::after,
+  .step > .lane {
     content: "";
     position: absolute;
     top: 0;
-    bottom: 0;
     left: -13px;
     width: 1px;
+    height: calc(var(--y) + 3px);
     background: var(--rail);
+    transform-origin: 0 0;
+    animation: draw 160ms var(--out) var(--d) backwards;
   }
-  .step:last-child::before {
-    bottom: auto;
-    height: 16px; /* the rail ends at its last node */
+  .step:not(:last-child)::after {
+    top: calc(var(--y) + 3px);
+    bottom: 0;
+    height: auto;
+    animation-duration: 260ms;
   }
-  /* The node, on the rail. */
-  .step::after {
-    content: "";
+  @keyframes draw {
+    from {
+      scale: 1 0;
+    }
+  }
+  /* The lane runs from its first node to its last. */
+  .step > .lane {
+    left: 1px;
+    background: var(--wire);
+    animation-duration: 260ms;
+  }
+  .step:is([data-lane="first"], [data-lane="on"]) > .lane {
+    bottom: 0;
+    height: auto;
+  }
+  .step[data-lane="first"] > .lane {
+    top: var(--c);
+  }
+  /* The lines that join it to the rail, from node to node: the fork from the middle of the thought above it to the middle
+     of its first, the merge from the middle of its last to the middle of the one it is gathered into. One curve and its
+     mirror, stretched over the room between those two, so a node sits in the middle of its arc whatever the rows hold;
+     in a long gap the curve is 64px, and the lane, or the rail, is straight before it. */
+  .wire {
     position: absolute;
-    top: 13px;
-    left: -16px;
-    width: 7px;
-    height: 7px;
-    border: 1px solid var(--primary); /* a thought's colour in the 3D graph */
-    border-radius: 50%;
-    background: var(--plate);
+    top: var(--c);
+    bottom: calc(-1 * var(--c));
+    left: -13px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 15px;
+    pointer-events: none;
+    animation: reveal 300ms var(--out) var(--d) backwards;
   }
-  .step[data-status="active"]::after {
-    border-color: var(--think);
-    background: var(--think);
-    animation: pulse 1.2s ease-in-out infinite;
+  .wire[data-wire="start"] {
+    top: -24px; /* nothing above it on its rail: off the trunk */
+    bottom: auto;
+    height: calc(24px + var(--c));
   }
-  .step[data-status="failed"]::after {
-    border-color: var(--error);
-    background: var(--error);
+  .branch > .rail > .step > .wire[data-wire="start"] {
+    top: 0;
+    height: var(--c);
   }
-  /* A fork: the branch's rail leaves the main rail just under the thought it grew from. */
-  .step > .rail::before {
+  .wire[data-wire="merge"]::before {
     content: "";
+    flex: 1 1 0;
+    width: 1px;
+    margin-left: 14px;
+    background: var(--wire);
+  }
+  .wire > svg {
+    flex: 0 1 64px;
+    width: 100%;
+    min-height: 0;
+  }
+  .bend {
+    fill: none;
+    stroke: var(--wire);
+  }
+  @keyframes reveal {
+    from {
+      clip-path: inset(0 0 100% 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+  .step > .node {
+    position: absolute;
+    z-index: 1; /* over the rail, which starts again from its middle */
+    top: var(--y);
+    left: calc(var(--x) - 16px);
+    animation: land 260ms var(--out) calc(var(--d) + 80ms) backwards;
+  }
+  @keyframes land {
+    from {
+      scale: 0;
+    }
+  }
+  .step > .row {
+    width: calc(100% - var(--x));
+    margin-left: var(--x);
+    animation: rise 240ms var(--out) calc(var(--d) + 40ms) backwards;
+  }
+  /* Gathered into the next thought after it was already here: it steps aside onto the lane. Its entrance stays named, or
+     it would play again once this is over. */
+  .step[data-aside] > .node {
+    animation: land 260ms var(--out) calc(var(--d) + 80ms) backwards, aside 260ms var(--out);
+  }
+  .step[data-aside] > .row {
+    animation: rise 240ms var(--out) calc(var(--d) + 40ms) backwards, aside 260ms var(--out);
+  }
+  @keyframes aside {
+    from {
+      translate: -14px 0;
+    }
+  }
+  .branch {
+    position: relative;
+    margin-left: var(--x);
+  }
+  .branch > .rail {
+    padding-top: 12px;
+  }
+  /* A branch bends off the rail into the middle of its first node. */
+  .branch > .bend {
     position: absolute;
     top: 0;
     left: -13px;
-    width: 20px;
-    height: 1px;
-    background: var(--rail);
+    width: 21px;
+    height: calc(12px + var(--c));
+    animation: reveal 300ms var(--out) var(--d) backwards;
   }
+  .branch > .rail > .step:first-child:not([data-lane])::before {
+    content: none;
+  }
+  .branch:has(> .rail > .step[data-lane]:first-child) > .bend {
+    height: 12px; /* that one stands beside the branch's own rail */
+  }
+  /* Light runs down the rail into the thought that is running, and its ring goes out as it lands. */
+  .step[data-status="active"]:not([data-lane])::before,
+  .step:has(+ .step[data-status="active"]:not([data-lane]))::after {
+    background: linear-gradient(transparent, var(--think) 70%, transparent) 0 -28px / 1px 28px no-repeat, var(--rail);
+  }
+  .step:has(+ .step[data-status="active"]:not([data-lane]))::after {
+    animation: draw 260ms var(--out) var(--d) backwards, run 1.6s linear infinite;
+  }
+  .step[data-status="active"]:not([data-lane])::before {
+    animation: draw 160ms var(--out) var(--d) backwards, arrive 1.6s linear infinite;
+  }
+  @keyframes run {
+    80%,
+    to {
+      background-position: 0 calc(100% + 28px), 0 0;
+    }
+  }
+  @keyframes arrive {
+    0%,
+    70% {
+      background-position: 0 -28px, 0 0;
+    }
+    to {
+      background-position: 0 calc(100% + 28px), 0 0;
+    }
+  }
+  /* What the picked thought came from is lit: its thoughts, their lane, and where that merges. */
+  .step:has(> .row[data-source]),
+  .step:has(+ .step[data-lane] > .row[data-source]) > .wire {
+    --wire: var(--primary);
+  }
+  .step:has(> .row[data-source]) > .node {
+    background: var(--primary);
+  }
+  /* A thought reads as a sentence, with what it took beside it; what kind it was, and the rest, is quiet under that. */
   .row {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: start;
     padding: 8px;
     border-radius: var(--shape-sm);
     transition: background var(--t-short) var(--ease);
@@ -404,7 +645,7 @@
     background: var(--secondary-container);
     color: var(--on-secondary-container);
   }
-  .row[aria-pressed="true"] :is(.facts, .id, .ms, .results > span) {
+  .row[aria-pressed="true"] :is(.facts, .id, .ms, .op, .results > span) {
     color: inherit;
   }
   .proc-head[data-picked] {
@@ -424,14 +665,21 @@
   .proc-head[data-source] {
     background: var(--surface-container-high);
   }
-  .row-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .meta,
+  .results {
+    grid-column: 1 / -1;
   }
-  .ms {
-    margin-left: auto;
-    color: var(--on-surface);
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+  }
+  .took {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
   }
   .row[data-status="active"] .ms {
     color: var(--think);
@@ -441,12 +689,18 @@
   }
   /* What the thought cost, against the slowest thought of its process, under its time: where the time went, at a glance. */
   .cost {
-    align-self: flex-end;
-    width: calc(var(--w) * min(100%, 120px));
+    width: calc(var(--w) * 48px);
     min-width: 3px;
     height: 2px;
     border-radius: var(--shape-full);
     background: color-mix(in srgb, var(--primary) 60%, transparent);
+    transform-origin: 100% 0;
+    animation: grow 400ms var(--out) calc(var(--d) + 120ms) backwards;
+  }
+  @keyframes grow {
+    from {
+      scale: 0 1;
+    }
   }
   .text {
     font: var(--body-small);
@@ -488,6 +742,7 @@
     box-shadow: var(--elevation-2);
     font: var(--label-medium);
     transition: background var(--t-short) var(--ease);
+    animation: rise 180ms var(--out);
   }
   .latest:hover {
     background: var(--surface-container-highest);
@@ -524,23 +779,26 @@
     .row {
       padding: 12px 8px;
     }
-    .step::after {
-      top: 17px;
+    .step {
+      --y: 18px;
     }
-    .step:last-child::before {
-      height: 20px;
-    }
-    .proc-body {
-      padding-left: 16px;
+    .proc {
+      --trunk: 23px;
     }
     .latest {
       height: 40px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    * {
+    *,
+    *::before,
+    *::after {
       animation: none !important;
       transition: none !important;
+    }
+    .now .truncate,
+    .row[data-status="active"] .text {
+      mask: none;
     }
   }
 </style>
@@ -564,7 +822,7 @@
     fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
     unfold: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
     minus: '<path d="M5 12h14"/>',
-    panel: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M15 8h3v8h-3z" fill="currentColor"/>', // this column, open
+    panel: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h3v8H6z" fill="currentColor"/>', // this column, open
     trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   };
   const icon = (name, cls = "") =>
@@ -572,6 +830,21 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const time = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const took = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`);
+  /** How long a running thought has been at it, in whole seconds. */
+  const lasting = (at) => {
+    const s = Math.max(0, Math.floor((Date.now() - at) / 1000));
+    return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+  };
+  const clock = (t) => `<span class="ms" data-since="${t.at}">${lasting(t.at)}</span>`;
+  /** A line from the rail to the gutter `w` px beside it (a fork, a branch), or from there back to it: as tall as the
+   *  style makes it. */
+  const bend = (w, back = false) => {
+    const [from, to] = back ? [w + 0.5, 0.5] : [0.5, w + 0.5];
+    return `<svg class="bend" data-key="bend" viewBox="0 0 ${w + 1} 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M${from} 0C${from} 50 ${to} 50 ${to} 100"/></svg>`;
+  };
+  /** The lane's line off the rail ("fork", drawn by the thought above it; "start" when there is none) or back ("merge"). */
+  const wire = (kind) => `<span class="wire" data-key="${kind}" data-wire="${kind}">${bend(14, kind === "merge")}</span>`;
+  const node = (status, more = "") => `<span class="node" data-key="node" data-status="${status}"${more}></span>`;
   const flat = (steps) => steps.flatMap((s) => [s.t, ...flat(s.branches)]);
   const $ = (id) => document.getElementById(id);
   const graph = $("graph");
@@ -587,6 +860,11 @@
   let chosen = {}; // a process is open while it runs, and the newest stays open; opening or closing one yourself overrides that
   let pinned = true; // follow the newest thought unless you scrolled up to read
   let armed = 0; // Clear asks twice: the timer that disarms it
+  // What plays once, and not again each time the page is drawn (every word being written draws it), by a thought's id.
+  const drawn = new Map(); // { at, turn, lane, aside }: when it was drawn, its turn among those drawn with it, its lane, and when it stepped onto it
+  const settled = new Map(); // when it was done, or failed
+  const SOON = 700;
+  const soon = (at) => Date.now() - at < SOON;
 
   /** Make `from` equal `to`, changing only what differs: a thought being written keeps its focus, selection and pulse. */
   function morph(from, to) {
@@ -614,6 +892,9 @@
     morph(el, to);
   }
 
+  /** The thoughts that stand on a lane, and the one each merges into: that is drawn, so it isn't written as well. */
+  const onLanes = (steps) => steps.flatMap((s) => [...(s.into ? [[s.t.id, s.into]] : []), ...onLanes(s.branches)]);
+
   function draw() {
     const running = thoughts.filter((t) => t.status === "active");
     const failed = thoughts.filter((t) => t.status === "failed").length;
@@ -621,26 +902,43 @@
     const newest = procs.at(-1)?.root.id;
     const isOpen = (p) => p.root.id === peek || (chosen[p.root.id] ?? (filter !== "all" || p.active > 0 || p.root.id === newest));
 
-    const row = (s, max) => {
+    let turn = 0;
+    const here = new Set();
+    /** `above`, `below`: the thoughts before and after it on its rail. */
+    const row = (s, above, below, max) => {
       const t = s.t;
-      const facts = [t.detail, s.joins.length ? `joins ${s.joins.join(" + ")}` : "", t.status === "failed" ? "failed" : ""].filter(Boolean);
+      here.add(t.id);
+      if (!drawn.has(t.id)) drawn.set(t.id, { at: Date.now(), turn: Math.min(turn++, 10), lane: s.into, aside: 0 });
+      const was = drawn.get(t.id);
+      if (s.into && !was.lane) [was.lane, was.aside] = [s.into, Date.now()];
+      const starts = s.into && above?.into !== s.into;
+      const ends = s.into && below?.into !== s.into;
+      const lane = s.into && (starts ? (ends ? "only" : "first") : ends ? "last" : "on");
+      const merges = above?.into === t.id;
+      const far = merges ? s.joins.filter((id) => lanes.get(id) !== t.id) : s.joins; // the others are drawn, on the lane
+      const facts = [t.detail, far.length ? `joins ${far.join(" + ")}` : "", t.status === "failed" ? "failed" : ""].filter(Boolean);
       const from = t.parents.length ? ` title="Came from ${esc(t.parents.join(" + "))}. Pick it to read all of it and light them up."` : "";
       return (
-        `<li class="step" data-key="${t.id}" data-status="${t.status}">` +
-        `<button type="button" class="row" data-pick="${t.id}" data-status="${t.status}" aria-pressed="${picked === t.id}"${pointed === t.id ? " data-pointed" : ""}${sources.includes(t.id) ? " data-source" : ""}${from}>` +
-        `<span class="row-head"><span class="op" data-op="${t.operation}">${t.operation}</span><span class="id">${t.id}</span>` +
-        `<span class="ms">${t.ms !== undefined ? took(t.ms) : t.status === "active" ? "running" : ""}</span></span>` +
-        (t.ms !== undefined ? `<span class="cost" style="--w:${(t.ms / max).toFixed(3)}"></span>` : "") +
+        `<li class="step" data-key="${t.id}" data-status="${t.status}"${lane ? ` data-lane="${lane}"` : ""}${soon(was.aside) ? " data-aside" : ""}${was.turn && soon(was.at) ? ` style="--d:${was.turn * 26}ms"` : ""}>` +
+        (starts && !above ? wire("start") : "") +
+        (ends ? wire("merge") : below?.into && !s.into ? wire("fork") : "") +
+        (lane && lane !== "only" ? `<span class="lane" data-key="lane"></span>` : "") +
+        node(t.status, soon(settled.get(t.id) ?? 0) ? " data-settled" : "") +
+        `<button type="button" class="row" data-key="row" data-pick="${t.id}" data-status="${t.status}" aria-pressed="${picked === t.id}"${pointed === t.id ? " data-pointed" : ""}${sources.includes(t.id) ? " data-source" : ""}${from}>` +
         `<span class="text">${esc(t.content) || "…"}</span>` +
+        `<span class="took">${t.status === "active" ? clock(t) : t.ms !== undefined ? `<span class="ms">${took(t.ms)}</span><span class="cost" style="--w:${(t.ms / max).toFixed(3)}"></span>` : ""}</span>` +
+        `<span class="meta"><span class="op" data-op="${t.operation}">${t.operation}</span><span class="id">${t.id}</span>` +
         (facts.length ? `<span class="facts">${esc(facts.join(" · "))}</span>` : "") +
+        `</span>` +
         (t.results?.length ? `<span class="results">${t.results.map((r) => `<span>${esc(r)}</span>`).join("")}</span>` : "") +
-        `</button>${s.branches.length ? rail(s.branches, max) : ""}</li>`
+        `</button>${s.branches.length ? `<div class="branch" data-key="branch">${bend(20)}${rail(s.branches, max)}</div>` : ""}</li>`
       );
     };
-    const rail = (steps, max) => `<ol class="rail">${steps.map((s) => row(s, max)).join("")}</ol>`;
+    const rail = (steps, max) => `<ol class="rail" data-key="rail">${steps.map((s, i) => row(s, steps[i - 1], steps[i + 1], max)).join("")}</ol>`;
     const proc = (p) => {
       const { root } = p;
       const open = isOpen(p);
+      const trunk = open && p.steps.length > 0;
       const facts = [
         time(root.at),
         `${p.count} ${p.count === 1 ? "thought" : "thoughts"}`,
@@ -651,13 +949,14 @@
       const max = Math.max(1, ...flat(p.steps).map((t) => t.ms ?? 0));
       return (
         `<article class="proc" data-key="${root.id}" data-status="${p.active ? "active" : p.failed ? "failed" : "complete"}">` +
-        `<button type="button" class="proc-head" data-toggle="${root.id}" aria-expanded="${open}"${pointed === root.id ? " data-pointed" : ""}${sources.includes(root.id) ? " data-source" : ""}${picked === root.id ? ' data-picked aria-current="true"' : ""}>` +
+        `<button type="button" class="proc-head" data-toggle="${root.id}" aria-expanded="${open}"${trunk ? " data-trunk" : ""}${pointed === root.id ? " data-pointed" : ""}${sources.includes(root.id) ? " data-source" : ""}${picked === root.id ? ' data-picked aria-current="true"' : ""}>` +
         `<span class="op" data-op="${root.operation}">${root.operation}</span><span class="proc-title">${esc(root.content) || "…"}</span>` +
         `${icon("chevron", "chevron")}<span class="facts">${esc(facts.join(" · "))}</span></button>` +
-        (open && p.steps.length ? `<div class="proc-body">${rail(p.steps, max)}</div>` : "") +
+        (trunk ? `<div class="proc-body">${rail(p.steps, max)}</div>` : "") +
         `</article>`
       );
     };
+    const lanes = new Map(procs.flatMap((p) => onLanes(p.steps)));
     const group = (key, title, list) => (list.length ? `<section class="group" data-key="${key}" aria-label="${title}"><h3>${title}<b>${list.length}</b></h3>${list.map(proc).join("")}</section>` : "");
 
     const shown = procs.filter((p) => filter === "all" || (filter === "running" ? p.active : p.failed));
@@ -668,6 +967,7 @@
           ? "<strong>Nothing failed</strong>Every thought so far finished."
           : "<strong>No thoughts yet</strong>Talk or type to Arcanus. Each thing it hears, recalls, decides, writes, checks and says shows here as a thought, under the thought it came from.";
     paint(graph, shown.length ? group("init", "Initialization", shown.filter((p) => p.init)) + group("talk", "Conversation", shown.filter((p) => !p.init)) : `<p class="empty">${none}</p>`);
+    for (const id of drawn.keys()) if (!here.has(id)) drawn.delete(id); // closed, filtered out or cleared: it comes in anew
 
     $("n-all").textContent = thoughts.length;
     $("n-running").textContent = running.length;
@@ -691,7 +991,11 @@
     if (now) {
       $("now").dataset.go = now.id;
       $("now").title = "Go to this thought";
-      paint($("now"), `<span class="dot"></span><span class="op" data-op="${now.operation}">${now.operation}</span><span class="truncate">${esc(now.content) || "…"}</span>${running.length > 1 ? `<span class="ms">+${running.length - 1} more</span>` : ""}`);
+      paint(
+        $("now"),
+        `${node("active")}<span class="op" data-key="op-${now.id}" data-op="${now.operation}">${now.operation}</span><span class="truncate" data-key="${now.id}">${esc(now.content) || "…"}</span>` +
+          `${running.length > 1 ? `<span class="ms" data-key="more">+${running.length - 1} more</span>` : ""}${clock(now)}`,
+      );
     }
 
     if (pinned) graph.scrollTop = graph.scrollHeight;
@@ -704,7 +1008,7 @@
     pinned = graph.scrollHeight - graph.scrollTop - graph.clientHeight < 40;
     $("latest").hidden = pinned;
   }
-  /** Minimized to the bar, or whole. Arcanus keeps which, puts the chat under this away with it, and gives the graph the room. */
+  /** Minimized to the bar, or whole. Arcanus keeps which, and gives the graph the room. */
   function size(min) {
     document.body.toggleAttribute("data-min", min);
     $("size").innerHTML = icon(min ? "panel" : "minus");
@@ -784,7 +1088,15 @@
     draw();
   });
 
+  // A running thought's clock ticks between the times it is drawn.
+  setInterval(() => {
+    for (const el of document.querySelectorAll("[data-since]")) el.textContent = lasting(+el.dataset.since);
+  }, 1000);
+
   arcanus.on("mind", (data) => {
+    const wasRunning = new Set(thoughts.filter((t) => t.status === "active").map((t) => t.id));
+    for (const [id, at] of settled) if (!soon(at)) settled.delete(id);
+    for (const t of data.thoughts) if (t.status !== "active" && wasRunning.has(t.id)) settled.set(t.id, Date.now());
     thoughts = data.thoughts;
     procs = data.processes;
     const [was, before] = [picked, pointed];

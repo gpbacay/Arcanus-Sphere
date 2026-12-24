@@ -12,7 +12,8 @@ import { Markdown, WikiLinks } from "@/shared/ui/markdown";
 import { closeFile, discard, editTab, ide, moveTab, openIn, saveTab, show, togglePreview, type Group } from "./ide";
 import { strip } from "./tabs";
 import { openNote } from "./notes";
-import { RUNNERS, runFile } from "./TerminalView";
+import { RUNNERS } from "./command";
+import { runFile } from "./run";
 
 // The editor is a chunk of its own, fetched when a file is first opened.
 const Editor = dynamic(() => import("./Editor"), { ssr: false, loading: () => <p className="pane-note">Opening the editor…</p> });
@@ -210,11 +211,11 @@ function EditorGroup({ g, bare = false }: { g: Group; bare?: boolean }) {
               </button>
             ) : null}
             {/\.html?$/i.test(tab.path) ? (
-              <button type="button" className="icon-btn" aria-label="Open in my browser" title="Open in my browser (saves it first)" onClick={act(() => saveTab(tab.path).then(() => runFile(tab.path)))}>
+              <button type="button" className="icon-btn" aria-label="Open in my browser" title="Open in my browser (saves it first)" onClick={act(() => runFile(tab.path))}>
                 <Globe size={15} />
               </button>
             ) : RUNNERS[tab.path.split(".").pop()?.toLowerCase() ?? ""] ? (
-              <button type="button" className="icon-btn" aria-label="Run in the terminal" title="Run in the terminal (saves it first)" onClick={act(() => saveTab(tab.path).then(() => runFile(tab.path)))}>
+              <button type="button" className="icon-btn" aria-label="Run in the terminal" title="Run in the terminal (saves it first)" onClick={act(() => runFile(tab.path))}>
                 <Play size={15} />
               </button>
             ) : null}

@@ -9,10 +9,10 @@ import { callTool, connectMcp, featuresReply, introduction, listTools, matchTool
 import { actOnPage, browse, browser, browserUrl, checkLine, commandTool, emptyTab, isSite, liveProblem, liveShown, mergeCall, openMany, search, SEARCH, showCheck, siteOf, waitForPerson, WEB_SEARCH, WEB_TOOLS, findVideo, go, openLink, videoFor } from "@/modules/web";
 import { videoId, videoUrl, youtubeSearch, type Video } from "@/shared/media";
 import { askToUse, deviceCommand, deviceUsed, findApp, lastDeviceUse, openDocument, openInstalled, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
-import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, located, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Made, type Script } from "@/modules/workspace";
+import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lastShown, located, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, runAsked, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Made, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { allFound, engine, findFiles, findPc, foundCommand, openFound, noteSought, pcSearch, showQuery, type FoundCommand, type Found, type PcAsk } from "@/modules/search";
-import { plannerAction, plannerCommand } from "@/modules/planner";
+import { plannerAction, plannerCommand, type PlanCard } from "@/modules/planner";
 import { openArtifact, openPane, showWork } from "@/shared/pane";
 import { challenge, plainText, type Page, type Result } from "@/shared/html";
 import { spokenLine } from "@/modules/voice";
@@ -26,9 +26,9 @@ import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } f
 /**
  * A skill's answer: a reply written without the language model, or facts for the language model to use. `source` names
  * where the facts came from (a web page, a search); without it they are facts about Arcanus. `map`: what the reply used
- * the world map for, shown under it as a small map that opens the real one.
+ * the world map for, shown under it as a small map that opens the real one; `planner`: the same for the Planner.
  */
-export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
+export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; planner?: PlanCard; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
 
 export type Skill = Route & {
   /** Handle the message, or return null to hand it to the language model as plain chat. `guard` throws once the turn
@@ -369,7 +369,7 @@ export const SKILLS: Skill[] = [
       try {
         // A new note is linked to the ones it bears on, as /remember does.
         const done = await plannerAction(command, guard, async (note) => recallNotes(note, await memories()).map((n) => n.id));
-        return done && { step: { label: done.label, description: done.by ?? "My planner, not the language model", results: done.results }, reply: done.reply };
+        return done && { step: { label: done.label, description: done.by ?? "My planner, not the language model", results: done.results }, reply: done.reply, planner: done.card };
       } catch (err) {
         return { step: { label: "My planner", description: errorText(err) }, reply: `I couldn't do that: ${errorText(err)}` };
       }
@@ -399,7 +399,14 @@ export const SKILLS: Skill[] = [
         // Not among my files, nor right in your Desktop or Documents: the search engine looks through the whole computer.
         if (done?.missing) {
           const { name, what, place } = done.missing;
-          return await lookOnPc({ query: name, ...(what ? { what } : {}), place, by: "name" }, text, guard, { open: true });
+          madeMovedOn(); // "it" is the one opened now, if one is
+          const found = await lookOnPc({ query: name, ...(what ? { what } : {}), place, by: "name" }, text, guard, { open: true });
+          // Found by its name alone, somewhere on this computer: opened for you to see, and run once you say so.
+          return command.kind === "run" && lastShown() ? { ...found, reply: `${found.reply} Say run it and I will.` } : found;
+        }
+        if (done?.run) {
+          const ran = await runAsked(done.run, guard);
+          return { step: { label: ran.label, description: "My terminal, not the language model", results: ran.results }, reply: [done.reply, ran.reply].filter(Boolean).join(" ") };
         }
         return done && { step: { label: done.label, description: "My files, not the language model", results: done.results }, reply: done.reply };
       } catch (err) {

@@ -15,8 +15,8 @@ export function Dock() {
 
   const size = (h: number) => ide.set({ termH: Math.min(0.8, Math.max(0.15, h)) });
   function drag(e: React.PointerEvent<HTMLDivElement>) {
-    const box = panel.current?.parentElement?.getBoundingClientRect();
-    if (e.buttons && box) size((box.bottom - e.clientY) / box.height);
+    const box = panel.current?.getBoundingClientRect();
+    if (e.buttons && box) size(((box.bottom - e.clientY) / box.height) * height); // its share now, by how much taller it gets
   }
 
   return (

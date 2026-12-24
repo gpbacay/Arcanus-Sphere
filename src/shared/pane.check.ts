@@ -1,6 +1,6 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { AR_ENGINE, CHAT, chatClosed, chatInGraph, chatOpened, chatShown, closed, editorInArtifacts, GRAPH, onlyChat, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
+import { AR_ENGINE, CHAT, chatClosed, chatFloats, chatOpened, chatShown, chatTabbed, closed, editorInArtifacts, GRAPH, onlyChat, EDITOR, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
 
 const blank = (): View => ({ narrow: false, left: null, center: "artifacts", right: "files", chat: true, thoughts: true, thoughtsMin: false, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
 
@@ -25,32 +25,38 @@ for (const under of ["world-map.html", AR_ENGINE]) {
   assert.deepEqual([chatShown(s), s.artifact], [false, under]);
 }
 
-// In the Graph Engine the open chat is under the thoughts: opened, closed, and come back to from its own tab, without
-// leaving the graph, and drawn in one of the two places at a time. On a phone it is a page of its own.
-s = chatOpened({ ...blank(), chat: false, artifact: GRAPH }, false);
-assert.deepEqual([s.artifact, chatShown(s), chatInGraph(s, false), chatInGraph(s, true)], [GRAPH, true, true, false]);
-assert.deepEqual([chatClosed(s, false).artifact, chatInGraph(chatClosed(s, false), false)], [GRAPH, false]);
-s = { ...s, ...picked(s, CHAT) };
-assert.deepEqual([chatShown(s), chatInGraph(s, false)], [true, false]);
-assert.equal(chatInGraph({ ...s, ...picked(s, GRAPH) }, false), true);
-assert.equal(chatInGraph(closed({ ...blank(), artifact: GRAPH }, "artifacts"), false), false);
+// Its tab pressed on the map, in the Graph Engine, the search engine or the code editor, where it stands at the right:
+// closed there, it comes back there. Open there already, or closed over the AR Engine, its own tab opens.
+for (const under of ["world-map.html", GRAPH, "search-engine.html", EDITOR]) {
+  assert.equal(chatShown({ ...blank(), artifact: under }), true);
+  s = { ...blank(), ...picked(blank(), under) };
+  s = chatTabbed(chatClosed(s, false));
+  assert.deepEqual([chatShown(s), s.artifact, s.front], [true, under, CHAT]);
+  assert.equal(chatTabbed(s).artifact, CHAT);
+}
+s = chatClosed({ ...blank(), ...picked(blank(), AR_ENGINE) }, false);
+assert.deepEqual([chatTabbed(s).artifact, chatTabbed(s).chat], [CHAT, true]);
 
-// The thoughts minimized: the chat under them is put away too, still open and in its place, and asking for it brings both
-// back. Over another artifact, or with the thoughts hidden, it isn't theirs to put away.
+// In the Graph Engine the thoughts are the other side's: minimized or hidden, the chat stays, and opening or closing the
+// chat leaves them as they were.
 s = { ...blank(), artifact: GRAPH, thoughtsMin: true };
-assert.deepEqual([chatShown(s), chatInGraph(s, false)], [false, true]);
-for (const back of [chatOpened(s, false), toggled(s, CHAT, false)]) assert.deepEqual([chatShown(back), back.thoughtsMin, back.artifact], [true, false, GRAPH]);
+assert.equal(chatShown(s), true);
 assert.equal(chatShown({ ...s, thoughts: false }), true);
-s = chatOpened({ ...s, artifact: "world-map.html" }, false);
-assert.deepEqual([chatShown(s), s.thoughtsMin], [true, true]);
+s = toggled(s, CHAT, false);
+assert.deepEqual([chatShown(s), s.artifact, s.thoughtsMin], [false, GRAPH, true]);
+s = toggled(s, CHAT, false);
+assert.deepEqual([chatShown(s), s.artifact, s.thoughtsMin], [true, GRAPH, true]);
+
+// A phone has no room beside a page: there it floats over the AR Engine and the map only.
+assert.deepEqual(["", AR_ENGINE, "world-map.html", GRAPH, "search-engine.html", EDITOR].map((a) => chatFloats(a, true)), [true, true, true, false, false, false]);
 
 // Over any other artifact it isn't drawn: opening it chooses its own tab, and closing that goes back to the artifact.
-s = { ...blank(), ...picked(blank(), "search-engine.html") };
+s = { ...blank(), ...picked(blank(), "planner-engine.html") };
 assert.equal(chatShown(s), false);
 s = chatOpened(s, false);
-assert.deepEqual([chatShown(s), s.artifact, s.artifactBack], [true, CHAT, "search-engine.html"]);
-assert.equal(runningArtifact(s), "search-engine.html"); // a question there is still about the page you came from
-assert.equal(chatClosed(s, false).artifact, "search-engine.html");
+assert.deepEqual([chatShown(s), s.artifact, s.artifactBack], [true, CHAT, "planner-engine.html"]);
+assert.equal(runningArtifact(s), "planner-engine.html"); // a question there is still about the page you came from
+assert.equal(chatClosed(s, false).artifact, "planner-engine.html");
 assert.equal(chatShown(closed(s, "artifacts")), false);
 
 // It goes with the Artifacts' section; with that pane closed, asking for the chat opens it.

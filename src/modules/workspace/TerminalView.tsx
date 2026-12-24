@@ -2,69 +2,14 @@
 
 import { Columns2, Plus, SquareTerminal, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { errorText, useStore } from "@/shared/store";
-import { closeTerminal, ide, newTerminal, patchTerm, running, showTerminal, splitTerminal, type Term } from "./ide";
+import { useStore } from "@/shared/store";
+import { closeTerminal, ide, newTerminal, patchTerm, running, splitTerminal, type Term } from "./ide";
+import { exec } from "./run";
 import { splitMark } from "./split";
-import { browseFile, complete, promptOf, runLine } from "./terminal";
+import { complete, promptOf } from "./terminal";
 
 /** A terminal is named by its place among those open, so three open ones are 1, 2 and 3 however many came and went. */
 const name = (terms: Term[], t: Term) => `arcanus ${terms.indexOf(t) + 1}`;
-
-/** Type a line at a terminal's prompt and run it (the terminal shown, unless told). Enter on nothing is a new prompt. */
-export async function exec(typed: string, from?: number) {
-  const text = typed.trim();
-  showTerminal();
-  const id = from ?? ide.state.term;
-  const here = () => ide.state.terms.find((t) => t.id === id);
-  if (!here()) return;
-  if (here()?.busy) return; // a program is running there: Ctrl+C first
-  patchTerm(id, (t) => ({ line: "", busy: !!text, log: [...t.log, { kind: "in", text, at: promptOf(t.cwd) }] }));
-  if (!text) return;
-  const stop = new AbortController();
-  running.set(id, stop);
-  // A program's output comes in pieces: each adds to the answer under the line typed. Only the newest 200 000
-  // characters are kept, so a dev server left running for hours doesn't fill the page.
-  const stream = (text: string) =>
-    patchTerm(id, (t) => {
-      const last = t.log.at(-1);
-      return { log: last?.kind === "out" ? [...t.log.slice(0, -1), { kind: "out", text: (last.text + text).slice(-200_000) }] : [...t.log, { kind: "out", text }] };
-    });
-  try {
-    const out = await runLine(text, here()?.cwd ?? "", stream, stop.signal);
-    patchTerm(id, (t) => ({
-      busy: false,
-      cwd: out.cwd ?? t.cwd,
-      log: out.clear ? [] : out.out ? [...t.log, { kind: "out", text: out.out }] : trimmed(t.log),
-    }));
-    if (out.exit) closeTerminal(id);
-  } catch (err) {
-    patchTerm(id, (t) => ({ busy: false, log: [...t.log, { kind: "err", text: errorText(err) }] }));
-  } finally {
-    running.delete(id);
-  }
-}
-
-/** A program's answer ends with a newline, which would show as an empty row. */
-const trimmed = (log: Term["log"]) => {
-  const last = log.at(-1);
-  return last?.kind === "out" ? [...log.slice(0, -1), { ...last, text: last.text.replace(/\s+$/, "") }] : log;
-};
-
-/** Open a file the way its kind asks: a page in my browser; a program run in a terminal, from its own folder
- *  (a new terminal when this one is busy); anything else, nothing. */
-export async function runFile(path: string) {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "html" || ext === "htm") return void (await browseFile(path));
-  const runner = RUNNERS[ext];
-  if (!runner) return;
-  if (ide.state.terms.find((t) => t.id === ide.state.term)?.busy || !ide.state.terms.length) newTerminal();
-  const at = path.lastIndexOf("/");
-  patchTerm(ide.state.term, () => ({ cwd: path.slice(0, Math.max(at, 0)) }));
-  await exec(`${runner} "${path.slice(at + 1)}"`);
-}
-
-/** How a file of each kind is run, by the programs people install for it. */
-export const RUNNERS: Record<string, string> = { js: "node", mjs: "node", cjs: "node", ts: "node", py: "python", rb: "ruby", php: "php", go: "go run", sh: "bash", ps1: "powershell -File", bat: "call", cmd: "call", java: "java", lua: "lua", pl: "perl", r: "Rscript", dart: "dart run" };
 
 /** A diff's added and removed lines, and its hunk marks, are coloured; the rest of an answer is plain. */
 const rowTone = (row: string) => (/^\+(?!\+\+)/.test(row) ? "add" : /^-(?!--)/.test(row) ? "del" : row.startsWith("@@") ? "hunk" : undefined);

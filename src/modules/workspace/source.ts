@@ -56,6 +56,10 @@ export const pcFs = files(true);
 /** Where this computer keeps your Desktop, Documents and the rest, as This PC names places. */
 export const knownFolders = async () => (await call<{ folders: Record<string, string> }>({ op: "places" })).folders;
 
+/** Put copies of files that are only in this browser on this computer's disk, for a program to run there. Resolves to
+ *  their folder, as This PC names places: a temporary one, the same until the server I run from starts again. */
+export const copyOut = async (files: { name: string; text: string }[]) => (await call<{ path: string }>({ op: "copy", files })).path;
+
 /** Every file of the source that git tracks or would track. */
 export const sourceFiles = async () => (await call<{ files: string[] }>({ op: "files" })).files;
 

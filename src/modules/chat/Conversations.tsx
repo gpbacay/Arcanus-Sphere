@@ -10,7 +10,7 @@ import { discard, live, releaseHeld } from "./conversation";
 import { chatStore, listed, newChat, rename, select, selectCurrent, togglePin, undo, type Chat } from "./store";
 
 /** Start a conversation, ready to type in: in the chat's own tab, where the message field starts in the middle, or
- *  `here`, where the chat is already open (over the sphere or the map). */
+ *  `here`, where the chat is already open (over the sphere, the map or the graph). */
 export function startNew(here = false) {
   newChat();
   releaseHeld();

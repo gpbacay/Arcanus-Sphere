@@ -12,7 +12,7 @@ import { noteMade, redirect, resolve, words, type SourceCommand } from "./comman
 import { GUARDRAILS, HOME, PC, SCRIPTS, SOURCE, changed, expand, git, list, makeFolder, onDisk, read, remove, rename, scripts, write } from "./fs";
 import { closeTab, ide, openDir, openFile } from "./ide";
 import { openNamed } from "./make";
-import { runShell, searchSource, source, sourceFiles, sourceGit } from "./source";
+import { copyOut, runShell, searchSource, source, sourceFiles, sourceGit } from "./source";
 
 /**
  * Open an HTML file, and say where it went. One of my artifacts (.arcanus/artifacts/) opens as its tab in the
@@ -183,8 +183,9 @@ export function fileCommand(name: string, arg: string, cwd = ""): (() => Promise
 
 // ------------------------------------------------------------------ the terminal: a cmd-style shell on Arcanus's files
 
-/** What a line did: its output, and the folder it left the terminal in, or that the screen was cleared or the terminal closed. */
-export type Result = { out: string; cwd?: string; clear?: boolean; exit?: boolean };
+/** What a line did: its output, and the folder it left the terminal in, or that the screen was cleared or the terminal
+ *  closed. `note`: something to know about it, which it didn't print itself. */
+export type Result = { out: string; note?: string; cwd?: string; clear?: boolean; exit?: boolean };
 
 /** A folder as the prompt shows it: arcanus:\.arcanus\source> */
 export const promptOf = (cwd: string) => {
@@ -220,7 +221,7 @@ const HELP: [string, string][] = [
   ["SCRIPT", "Runs one of my scripts: script <name>. Alone, lists them and what they can call."],
 ];
 /** On the disk (my source, This PC), a line none of the above takes runs in this computer's own shell. */
-const SHELL = "In source\\ and on This PC (cd C:\\), anything else runs in the computer's own shell: npm i, npm run dev, node, python. Ctrl+C stops it.";
+const SHELL = "In source\\ and on This PC (cd C:\\), anything else runs in the computer's own shell: npm i, npm run dev, node, python. A file in any other folder runs too, as a copy: python hello.py. Ctrl+C stops it.";
 /** What the terminal runs: the builtins above, and my own programs, which are the file commands of the chat. */
 const PROGRAMS = ["open", "read", "write", "replace", "find", "git", "source", "script"];
 const NAMES = HELP.map(([n]) => n.toLowerCase());
@@ -356,7 +357,8 @@ async function builtin(name: string, arg: string, cwd: string): Promise<Result |
 /**
  * A line typed in the File System's terminal, run as cmd would on Arcanus's files, in the folder `cwd`. A line
  * starting with / is the chat's: a file command like /ls runs here, anything else (a /skill, /remember) goes to the chat.
- * Under the source, a line no command here takes runs in the computer's shell, its output going to `out` as it comes.
+ * Under the source, a line no command here takes runs in the computer's shell, its output going to `out` as it comes. So
+ * does one that names a file of a folder in this browser ("python hello.py"): no shell can see that, so it gets a copy.
  */
 export async function runLine(typed: string, cwd: string, out?: (text: string) => void, signal?: AbortSignal): Promise<Result> {
   const line = typed.trim();
@@ -382,6 +384,16 @@ export async function runLine(typed: string, cwd: string, out?: (text: string) =
     await runShell(disk.at, line, out, signal, disk.pc); // the whole line: the shell does its own > and 2>&1
     changed(); // npm i, a build: the files may be different now
     return { out: "" };
+  }
+  if (!result && !disk && source.state.available && out && signal) {
+    // ponytail: only the files the line names are copied, not the ones they import: keep a program of many files on This PC.
+    const named = [...new Set(words(command).slice(1))].filter((w) => !/[\\/]|^\.+$/.test(w));
+    const files = (await Promise.all(named.map(async (name) => ({ name, text: await read([cwd, name].filter(Boolean).join("/")).catch(() => null) })))).flatMap((f) => (f.text === null ? [] : [{ name: f.name, text: f.text }]));
+    if (files.length) {
+      const at = await copyOut(files);
+      await runShell(at, line, out, signal, true);
+      return { out: "", note: `(${files.map((f) => f.name).join(", ")} ${files.length === 1 ? "is" : "are"} in this browser, so a copy ran, in ${shown(`${PC}/${at}`)}. Files it made are there.)` };
+    }
   }
   if (!result) throw new Error(`'${m?.[1] ?? command.split(/\s/)[0]}' is not recognized as an internal or external command,\noperable program or batch file.${source.state.available ? "\nPrograms like npm and node run in source\\ and on This PC (cd C:\\)." : ""}`);
   if (to) {

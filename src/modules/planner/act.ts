@@ -5,13 +5,14 @@ import { llm, writerLabel } from "@/modules/llm";
 import { trip } from "@/modules/location";
 import { browser } from "@/modules/web";
 import { ide, scripts } from "@/modules/workspace";
+import { boardCard, daysCard, jobCard, jobsCard, taskCard, tasksCard, type PlanCard } from "./card";
 import { chat } from "./clock";
 import { awaitAnswer, awaitDraft, plannerAsked, plannerMovedOn, type PlannerCommand, type PlannerEvent } from "./command";
-import { agenda, asBranches, everyTask, findTasks, jobSlots, late, saySlots, steps, type Board, type Branch, type Found, type Task } from "./plan";
+import { agenda, asBranches, everyTask, findTasks, jobSlots, late, saySlots, steps, taskIn, type Board, type Branch, type Found, type Task } from "./plan";
 import { addBoard, addJob, addMap, addTask, boardPath, CALENDAR, DIR, finishTask, load, mapPath, moveTask, planner, removeJob, removeTask, saveMap, saveNote, setHeartbeat, setJob, setTask, showPlanner, timing } from "./store";
 import { atHour, dateOf, dayOf, momentOf, nextAt, repeats, sayDay, sayRule, sayTime, type When } from "./when";
 
-export type Done = { label: string; reply: string; results?: string[]; /** Who did it, when it wasn't the planner alone. */ by?: string };
+export type Done = { label: string; reply: string; results?: string[]; /** Who did it, when it wasn't the planner alone. */ by?: string; /** What it was about, under the reply, and the way to it in the Planner. */ card?: PlanCard };
 
 const plural = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 const quoted = (title: string) => `“${title}”`;
@@ -50,16 +51,27 @@ function theTask(said: string): Found | string {
   return fit[0];
 }
 
+/** The card for a task as it is now. One kept on the calendar is shown there, whatever `view` says. */
+const cardOf = (id: string, view: "calendar" | "board" = "calendar") => {
+  const found = taskIn(planner.state.boards, id);
+  return found && taskCard(found, found.board.id === CALENDAR ? "calendar" : view);
+};
+/** The Planner goes where the card leads, behind the chat unless `front`. */
+const shown = (card: PlanCard | undefined, front = false) => {
+  if (card) showPlanner(card.view, card, front);
+  return card;
+};
+
 const where = (f: { board: Board }) => (f.board.id === CALENDAR ? "your calendar" : `the ${f.board.title} board`);
 
 async function addReminder(what: string, when: When): Promise<Done> {
   // An alarm, and anything more often than daily, only has to be said: it is a job, not something to tick off.
   if (/^every \d+[mh]/.test(when.rule) || /^(?:Alarm|Time to wake up)$/.test(what)) {
     const job = await addJob({ title: what, kind: "remind", what, rule: when.allDay ? `${when.rule}T09:00` : when.rule });
-    return { label: "Set a reminder", reply: `I'll ${what === "Alarm" ? "sound your alarm" : what === "Time to wake up" ? "wake you" : `remind you: ${quoted(what)}`} ${repeats(job.rule) ? sayRule(job.rule) : sayFor(job.next!)}. Keep me open in a tab so I can.`, results: [`${what} · ${sayRule(job.rule)}`] };
+    return { label: "Set a reminder", reply: `I'll ${what === "Alarm" ? "sound your alarm" : what === "Time to wake up" ? "wake you" : `remind you: ${quoted(what)}`} ${repeats(job.rule) ? sayRule(job.rule) : sayFor(job.next!)}. Keep me open in a tab so I can.`, results: [`${what} · ${sayRule(job.rule)}`], card: jobCard(job) };
   }
   const { task, board } = await addTask({ title: what, ...timing(when, { hour: true }), ...pointedAt(what), chat: chat.here() || undefined });
-  return { label: "Set a reminder", reply: `I'll remind you: ${quoted(what)}, ${sayDue(task)}. It's on ${where({ board })} too.`, results: [boardPath(board.id)] };
+  return { label: "Set a reminder", reply: `I'll remind you: ${quoted(what)}, ${sayDue(task)}. It's on ${where({ board })} too.`, results: [boardPath(board.id)], card: cardOf(task.id) };
 }
 
 /** The language model drafts the steps of a plan. They wait for your yes. */
@@ -90,13 +102,14 @@ export async function draftPlan(goal: string, guard: () => void = () => undefine
     const by = writerLabel();
     if (own.length < 2) return { label: "No plan came of it", reply: `I tried to break ${quoted(goal)} into steps, but ${by} didn't write a usable list. Tell me the steps and I'll put them on a board: “add a task to …”.` };
     planner.set({ draft: { goal, steps: own, by } });
-    showPlanner("board");
+    const card = shown({ view: "board", title: goal, note: `${own.length} steps drafted, none added yet` });
     awaitDraft();
     return {
       label: "Drafted a plan",
       by: `${by} wrote the steps, and my planner keeps them until you answer`,
       reply: `Here's a draft for ${quoted(goal)}, written by ${by}:\n\n${own.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nNothing is added yet. Shall I put these on a board of their own?`,
       results: own,
+      card,
     };
   } finally {
     planner.set({ drafting: "" });
@@ -122,8 +135,8 @@ const next = () =>
 const start = (day: string) => dateOf(day)!;
 const plus = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
 
-/** What a stretch of days holds, said: appointments and tasks, then what Arcanus does by itself. */
-function onThe(from: string, days: number, label: string): Done {
+/** What a stretch of days holds, said: appointments and tasks, then what Arcanus does by itself. `front`: asked to be shown it. */
+function onThe(from: string, days: number, label: string, front: boolean): Done {
   const now = new Date();
   const a = start(from), b = plus(a, days);
   const slots = agenda(planner.state.boards, a, b).filter((s) => !s.done);
@@ -139,7 +152,7 @@ function onThe(from: string, days: number, label: string): Done {
   // Today with room in it: what could fill it.
   const spare = from === dayOf(now) && slots.length < 4 ? next().filter((f) => !f.task.due).slice(0, 3) : [];
   if (spare.length) said.push(`Without a date yet: ${spare.map((f) => f.task.title).join(", ")}.`);
-  return { label: "Looked at your planner", reply: said.filter(Boolean).join(" "), results: slots.slice(0, 8).map((s) => `${s.title} · ${sayRule(s.at)}`) };
+  return { label: "Looked at your planner", reply: said.filter(Boolean).join(" "), results: slots.slice(0, 8).map((s) => `${s.title} · ${sayRule(s.at)}`), card: shown(daysCard(from, days, slots), front) };
 }
 
 /** Ask when `c` is. A bare "10pm" answers it (command.ts). */
@@ -204,12 +217,12 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       const event: PlannerEvent = { kind: "event", title: `${c.what.charAt(0).toUpperCase()}${c.what.slice(1)}`, when: c.when, nudge: c.nudge };
       if (!found) return c.when ? plannerAction(event, guard) : { ...askTime(event, "put it on your calendar and remind you"), reply: `I have no ${quoted(c.what)} on your planner. When is it? Tell me the time, like “10pm” or “tomorrow at 3pm”.` };
       const said = await remindBefore(found.task, c.nudge);
-      return { label: "Set a reminder", reply: `${quoted(found.task.title)} is ${sayFor(found.task.due!)}.${said}`, results: [boardPath(found.board.id)] };
+      return { label: "Set a reminder", reply: `${quoted(found.task.title)} is ${sayFor(found.task.due!)}.${said}`, results: [boardPath(found.board.id)], card: cardOf(found.task.id) };
     }
     case "offer": {
       const { title } = c.event;
       const there = onIt(c.event);
-      if (there) return { label: "Already on your calendar", reply: `${quoted(title)} is on your calendar already, ${sayDue(there.task)}.`, results: [boardPath(there.board.id)] };
+      if (there) return { label: "Already on your calendar", reply: `${quoted(title)} is on your calendar already, ${sayDue(there.task)}.`, results: [boardPath(there.board.id)], card: cardOf(there.task.id) };
       awaitAnswer("offer", { ...c.event, nudge: 10 });
       return { label: "Offered to keep it", reply: `Shall I put ${quoted(title)} on your calendar, ${sayRule(c.event.when!.rule)}, and remind you before it starts?` };
     }
@@ -221,20 +234,20 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       const given = state.notice;
       if (!given) return { label: "Nothing to snooze", reply: "I haven't given you a reminder to snooze." };
       const what = given.title ?? given.text;
-      await addJob({ title: what, kind: "remind", what, rule: c.when.rule });
-      return { label: "Snoozed", reply: `I'll remind you again ${sayRule(c.when.rule)}: ${quoted(what)}.` };
+      const job = await addJob({ title: what, kind: "remind", what, rule: c.when.rule });
+      return { label: "Snoozed", reply: `I'll remind you again ${sayRule(c.when.rule)}: ${quoted(what)}.`, card: jobCard(job) };
     }
     case "job": {
       const script = c.script && (await scripts()).find((s) => s.name.toLowerCase().replace(/[-_]/g, " ") === c.script!.toLowerCase().replace(/[-_]/g, " "));
       if (c.script && !script) return { label: "No such script", reply: `I have no script called ${c.script}, so I scheduled nothing.` };
       const rule = c.when.allDay ? `${c.when.rule}T09:00` : c.when.rule;
       const job = await addJob({ title: c.what.slice(0, 80), kind: script ? "script" : "ask", what: script ? script.name : c.what, rule });
-      showPlanner("schedule", { id: job.id });
-      return { label: "Scheduled a job", reply: `Scheduled: ${quoted(c.what)}, ${sayRule(rule)}.${repeats(rule) ? ` First ${sayRule(job.next!)}.` : ""} I run it while I'm open in a tab. If I'm closed at that time, I run it once when you open me again.`, results: [`${c.what} · ${sayRule(rule)}`] };
+      const card = shown(jobCard(job));
+      return { label: "Scheduled a job", reply: `Scheduled: ${quoted(c.what)}, ${sayRule(rule)}.${repeats(rule) ? ` First ${sayRule(job.next!)}.` : ""} I run it while I'm open in a tab. If I'm closed at that time, I run it once when you open me again.`, results: [`${c.what} · ${sayRule(rule)}`], card };
     }
     case "heartbeat": {
       const job = await setHeartbeat(c.on, c.when?.rule);
-      return { label: `Heartbeat ${c.on ? "on" : "off"}`, reply: c.on ? `My heartbeat is on: I look over your plan ${sayRule(job.rule)} and speak up only when something is new.` : "My heartbeat is off. Reminders and scheduled jobs still run." };
+      return { label: `Heartbeat ${c.on ? "on" : "off"}`, reply: c.on ? `My heartbeat is on: I look over your plan ${sayRule(job.rule)} and speak up only when something is new.` : "My heartbeat is off. Reminders and scheduled jobs still run.", card: jobCard(job) };
     }
     case "event": {
       if (!c.title) {
@@ -243,18 +256,19 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       }
       if (!c.when) return askTime(c, `put ${quoted(c.title)} on your calendar${c.nudge === undefined ? "" : " and remind you"}`);
       const there = onIt(c);
-      if (there) return { label: "Already on your calendar", reply: `${quoted(there.task.title)} is on your calendar already, ${sayDue(there.task)}.${c.nudge === undefined ? "" : await remindBefore(there.task, c.nudge)}`, results: [boardPath(there.board.id)] };
+      if (there) return { label: "Already on your calendar", reply: `${quoted(there.task.title)} is on your calendar already, ${sayDue(there.task)}.${c.nudge === undefined ? "" : await remindBefore(there.task, c.nudge)}`, results: [boardPath(there.board.id)], card: cardOf(there.task.id) };
       const { task } = await addTask({ title: c.title, ...timing(c.when), ...pointedAt(c.title), ...(c.place ? { place: c.place } : {}), chat: chat.here() || undefined }, true);
       const at = dateOf(task.due!)!;
       const reminding = c.nudge === undefined ? "" : await remindBefore(task, c.nudge);
-      showPlanner("calendar", { id: task.id, day: dayOf(at) });
+      const card = shown(cardOf(task.id));
       // What it runs into, said now rather than on the day.
       const end = new Date(at.getTime() + (task.length ?? 0) * 60_000);
       const clash = task.due!.length > 10 ? agenda(planner.state.boards, plus(start(dayOf(at)), -1), end).find((s) => s.id !== task.id && s.length && s.at.length > 10 && dateOf(s.at)!.getTime() + s.length * 60_000 > at.getTime()) : undefined;
       return {
         label: "Added an appointment",
-        reply: `${quoted(task.title)} is on your calendar, ${sayDue(task)}${task.length && task.length < 1440 ? ` to ${sayTime(end)}` : ""}${task.place ? `, at ${task.place}` : ""}.${reminding}${clash ? ` It overlaps ${quoted(clash.title)} at ${sayTime(dateOf(clash.at)!)}.` : ""}`,
+        reply: `${quoted(task.title)} is on your calendar, ${task.length && task.length < 1440 ? `${sayDue(task).replace(/ at (?=\S+ [AP]M$)/, " from ")} to ${sayTime(end)}` : sayDue(task)}${task.place ? `, at ${task.place}` : ""}.${reminding}${clash ? ` It overlaps ${quoted(clash.title)} at ${sayTime(dateOf(clash.at)!)}.` : ""}`,
         results: [boardPath(CALENDAR)],
+        card,
       };
     }
     case "task": {
@@ -265,8 +279,8 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       const on = c.board ? byName(boards(), c.board) : boards()[0];
       if (!on) return { label: "No such board", reply: `I have no board called ${quoted(c.board)}. My boards: ${boards().map((b) => b.title).join(", ")}. Say “create a project called ${c.board}” to make it.` };
       const { task, board, column } = await addTask({ title: c.title, board: on.id, ...(c.when ? timing(c.when, { hour: c.nudge !== undefined }) : {}), ...(c.high ? { priority: "high" as const } : {}), ...pointedAt(c.title), chat: chat.here() || undefined });
-      showPlanner("board", { id: board.id });
-      return { label: "Added a task", reply: `Added ${quoted(task.title)} to ${column} on the ${board.title} board${task.due ? `, due ${sayDue(task)}` : ""}${task.priority === "high" ? ", high priority" : ""}.`, results: [boardPath(board.id)] };
+      const card = shown(cardOf(task.id, "board"));
+      return { label: "Added a task", card, reply: `Added ${quoted(task.title)} to ${column} on the ${board.title} board${task.due ? `, due ${sayDue(task)}` : ""}${task.priority === "high" ? ", high priority" : ""}.`, results: [boardPath(board.id)] };
     }
     case "move": {
       const found = theTask(c.task);
@@ -275,15 +289,15 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       const same = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
       if (/^(?:done|completed?|finished)$/i.test(c.column)) {
         const again = await finishTask(task.id);
-        showPlanner("board", { id: board.id });
+        const card = shown(cardOf(task.id, "board"));
         const left = boards().flatMap((b) => (b.id === board.id ? b.columns.flatMap((x) => x.tasks) : [])).filter((t) => !t.done).length;
-        return { label: "Finished a task", reply: again ? `Done for now. ${quoted(task.title)} comes round again ${sayRule(again)}.` : `${quoted(task.title)} is done.${board.id !== CALENDAR && left ? ` ${plural(left, "task")} left on ${board.title}.` : ""}`, results: [boardPath(board.id)] };
+        return { label: "Finished a task", card, reply: again ? `Done for now. ${quoted(task.title)} comes round again ${sayRule(again)}.` : `${quoted(task.title)} is done.${board.id !== CALENDAR && left ? ` ${plural(left, "task")} left on ${board.title}.` : ""}`, results: [boardPath(board.id)] };
       }
       const column = board.columns.find((x) => same(x.name) === same(c.column)) ?? (/progress/i.test(c.column) ? board.columns.find((x) => same(x.name) === "doing") : undefined);
       if (!column) return { label: "No such column", reply: `The ${board.title} board has no ${quoted(c.column)} column. It has ${board.columns.map((x) => x.name).join(", ")}.` };
       await moveTask(task.id, column.name);
-      showPlanner("board", { id: board.id });
-      return { label: "Moved a task", reply: `Moved ${quoted(task.title)} to ${column.name}.`, results: [boardPath(board.id)] };
+      const card = shown(cardOf(task.id, "board"));
+      return { label: "Moved a task", card, reply: `Moved ${quoted(task.title)} to ${column.name}.`, results: [boardPath(board.id)] };
     }
     case "reschedule": {
       const said = [c.what, c.what.replace(/\s+(?:task|appointment|meeting|event|reminder|job)$/i, "")].map(theTask);
@@ -294,7 +308,7 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
         const job = byName(state.jobs, c.what.replace(/\s+job$/i, ""));
         if (!job) return { label: "Which one?", reply: said[0] as string };
         const moved = await setJob(job.id, { rule: (hourOnly && atHour(job.rule, at)) || (c.when.allDay ? `${c.when.rule}T09:00` : c.when.rule), on: true });
-        return { label: "Rescheduled a job", reply: `${quoted(job.title)} now runs ${sayRule(moved.rule)}.` };
+        return { label: "Rescheduled a job", reply: `${quoted(job.title)} now runs ${sayRule(moved.rule)}.`, card: jobCard(moved) };
       }
       const { task, board } = found;
       const to = timing(c.when);
@@ -306,8 +320,8 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       else if (hourOnly && old.slice(0, 10) >= dayOf(new Date())) to.due = `${old.slice(0, 10)}T${momentOf(at).slice(11)}`;
       if (!to.length) delete to.length; // as long as it was
       const moved = await setTask(task.id, to);
-      showPlanner("calendar", { id: task.id, day: moved.due!.slice(0, 10) });
-      return { label: "Rescheduled", reply: `Moved ${quoted(task.title)} to ${sayDue(moved)}.`, results: [boardPath(board.id)] };
+      const card = shown(cardOf(task.id));
+      return { label: "Rescheduled", card, reply: `Moved ${quoted(task.title)} to ${sayDue(moved)}.`, results: [boardPath(board.id)] };
     }
     case "remove": {
       const ofJob = /job|reminder|alarm/.test(c.of);
@@ -317,78 +331,72 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       const job = jobFor();
       if (job && (ofJob || !task)) {
         await removeJob(job.id);
-        return { label: "Removed a job", reply: `Removed ${quoted(job.title)} from my schedule. The Planner can still undo it.` };
+        return { label: "Removed a job", reply: `Removed ${quoted(job.title)} from my schedule. The Planner can still undo it.`, card: { view: "schedule", title: job.title, note: "Removed from my schedule" } };
       }
       if (!task) return { label: "Which one?", reply: theTask(c.what) as string };
       await removeTask(task.task.id);
-      showPlanner(task.board.id === CALENDAR ? "calendar" : "board", { id: task.board.id });
-      return { label: "Removed it from the planner", reply: `Removed ${quoted(task.task.title)} from ${where(task)}. The Planner can still undo it.` };
+      const from: PlanCard = { title: task.task.title, note: `Removed from ${where(task)}`, ...(task.board.id === CALENDAR ? { view: "calendar", day: task.task.due?.slice(0, 10) } : { view: "board", id: task.board.id }) };
+      return { label: "Removed it from the planner", card: shown(from), reply: `Removed ${quoted(task.task.title)} from ${where(task)}. The Planner can still undo it.` };
     }
     case "when": {
       const fit = [c.what, c.what.replace(/\s+(?:appointment|meeting|event|reminder|task)$/i, "")].flatMap((said) => findTasks(state.boards, said)).filter((f) => !f.task.done && f.task.due);
       if (!fit.length) return null; // a question for the rest of me: "when is my birthday" may be in my notes
       const { task, board } = fit[0];
-      showPlanner("calendar", { id: task.id, day: task.due!.slice(0, 10) });
       const said = sayRule(task.due!);
-      return { label: "Looked at your planner", reply: `${quoted(task.title)} is ${/^(?:today|tomorrow|yesterday)/.test(said) ? said : `on ${said}`}${task.every ? `, and ${sayRule(task.every)}` : ""}${task.place ? `, at ${task.place}` : ""}.`, results: [boardPath(board.id)] };
+      return { label: "Looked at your planner", card: shown(cardOf(task.id)), reply: `${quoted(task.title)} is ${/^(?:today|tomorrow|yesterday)/.test(said) ? said : `on ${said}`}${task.every ? `, and ${sayRule(task.every)}` : ""}${task.place ? `, at ${task.place}` : ""}.`, results: [boardPath(board.id)] };
     }
     case "agenda": {
-      showPlanner("calendar", { day: c.from }, c.open);
-      return onThe(c.from, c.days, c.label);
+      return onThe(c.from, c.days, c.label, c.open);
     }
     case "tasks": {
       const now = new Date();
       const open = next();
       if (c.which === "late") {
         const over = open.filter((f) => late(f.task, now));
-        return { label: "Looked for overdue tasks", reply: over.length ? `${plural(over.length, "task")} overdue: ${over.slice(0, 6).map((f) => `${f.task.title} (${sayRule(f.task.due!)})`).join(", ")}.` : "Nothing is overdue.", results: over.map((f) => f.task.title) };
+        return { label: "Looked for overdue tasks", card: tasksCard("Overdue", over), reply: over.length ? `${plural(over.length, "task")} overdue: ${over.slice(0, 6).map((f) => `${f.task.title} (${sayRule(f.task.due!)})`).join(", ")}.` : "Nothing is overdue.", results: over.map((f) => f.task.title) };
       }
       if (c.which === "next") {
         if (!open.length) return null; // no plan to answer from: it is a question for the model
         const { task, board } = open[0];
         const why = late(task, now) ? `it's overdue since ${sayRule(task.due!)}` : task.priority === "high" ? `it's high priority${task.due ? ` and due ${sayRule(task.due)}` : ""}` : task.due ? `it's due ${sayRule(task.due)}` : "it's first on the list";
-        return { label: "Looked at your tasks", reply: `Next is ${quoted(task.title)} on the ${board.title} board: ${why}.${open[1] ? ` After that, ${quoted(open[1].task.title)}.` : ""}`, results: open.slice(0, 5).map((f) => f.task.title) };
+        return { label: "Looked at your tasks", card: cardOf(task.id, "board"), reply: `Next is ${quoted(task.title)} on the ${board.title} board: ${why}.${open[1] ? ` After that, ${quoted(open[1].task.title)}.` : ""}`, results: open.slice(0, 5).map((f) => f.task.title) };
       }
-      showPlanner("board");
-      if (!open.length) return { label: "Looked at your tasks", reply: "You have no open tasks. Say “add a task to …” to start." };
-      return { label: "Looked at your tasks", reply: `You have ${plural(open.length, "open task")}: ${open.slice(0, 8).map((f) => `${f.task.title}${f.task.due ? ` (${sayRule(f.task.due)})` : ""}`).join(", ")}${open.length > 8 ? `, and ${open.length - 8} more` : ""}.`, results: open.slice(0, 8).map((f) => `${f.board.title} · ${f.task.title}`) };
+      const card = shown(tasksCard("Open tasks", open));
+      if (!open.length) return { label: "Looked at your tasks", card, reply: "You have no open tasks. Say “add a task to …” to start." };
+      return { label: "Looked at your tasks", card, reply: `You have ${plural(open.length, "open task")}: ${open.slice(0, 8).map((f) => `${f.task.title}${f.task.due ? ` (${sayRule(f.task.due)})` : ""}`).join(", ")}${open.length > 8 ? `, and ${open.length - 8} more` : ""}.`, results: open.slice(0, 8).map((f) => `${f.board.title} · ${f.task.title}`) };
     }
     case "jobs": {
       const on = state.jobs.filter((j) => j.on);
       const timed = everyTask(state.boards).filter((f) => !f.task.done && f.task.due && f.task.due.length > 10 && f.task.due > momentOf(new Date())).sort((a, b) => a.task.due!.localeCompare(b.task.due!));
-      showPlanner("schedule");
+      const card = shown(jobsCard(on));
       const said = [
         on.length ? `By myself I run ${on.slice(0, 6).map((j) => `${quoted(j.title)} ${sayRule(j.rule)}`).join(", ")}${on.length > 6 ? ` and ${on.length - 6} more` : ""}.` : "I have no scheduled jobs.",
         timed.length ? `I'll also remind you of ${timed.slice(0, 5).map((f) => `${f.task.title} (${sayRule(f.task.due!)})`).join(", ")}${timed.length > 5 ? ` and ${timed.length - 5} more` : ""}.` : "",
       ];
-      return { label: "Read my schedule", reply: said.filter(Boolean).join(" "), results: [`${DIR}/schedule.json`] };
+      return { label: "Read my schedule", card, reply: said.filter(Boolean).join(" "), results: [`${DIR}/schedule.json`] };
     }
     case "open":
       showPlanner(c.view, {}, true);
       return { label: "Opened the Planner", reply: { board: "Opened your boards.", calendar: "Opened your calendar.", schedule: "Opened my schedule.", notes: "Opened your notes.", map: "Opened your mind maps." }[c.view] };
     case "board": {
       const board = await addBoard(c.title);
-      showPlanner("board", { id: board.id });
-      return { label: "Made a board", reply: `Made the ${board.title} board, with ${board.columns.map((x) => x.name).join(", ")}. Say “add a task to … to the ${board.title} board”.`, results: [boardPath(board.id)] };
+      return { label: "Made a board", card: shown(boardCard(board)), reply: `Made the ${board.title} board, with ${board.columns.map((x) => x.name).join(", ")}. Say “add a task to … to the ${board.title} board”.`, results: [boardPath(board.id)] };
     }
     case "note": {
       const id = await saveNote(null, c.text, await related(c.text).catch(() => []));
-      showPlanner("notes", { id });
-      return { label: "Kept a note", reply: `Noted: ${c.text.replace(/[.!?]*$/, "")}. I'll remember it.`, results: [`.arcanus/memory/${id}`] };
+      return { label: "Kept a note", card: shown({ view: "notes", id, title: c.text, note: "In my memory" }), reply: `Noted: ${c.text.replace(/[.!?]*$/, "")}. I'll remember it.`, results: [`.arcanus/memory/${id}`] };
     }
     case "map": {
       const about = c.about || "New mind map";
       const branches = await mapOf(about);
       const map = await addMap(about, branches);
-      showPlanner("map", { id: map.id });
-      return { label: "Made a mind map", reply: branches.length ? `Made a mind map of ${quoted(about)} from its board, with ${plural(branches.length, "branch").replace("branchs", "branches")}.` : `Made a mind map called ${quoted(about)}. Say “add … to the ${about} mind map”, or write on it in the Planner.`, results: [mapPath(map.id)] };
+      return { label: "Made a mind map", card: shown({ view: "map", id: map.id, title: map.title, note: "Mind map" }), reply: branches.length ? `Made a mind map of ${quoted(about)} from its board, with ${plural(branches.length, "branch").replace("branchs", "branches")}.` : `Made a mind map called ${quoted(about)}. Say “add … to the ${about} mind map”, or write on it in the Planner.`, results: [mapPath(map.id)] };
     }
     case "branch": {
       const map = c.map ? byName(state.maps, c.map) : (state.maps.find((m) => m.id === state.show.id) ?? (state.maps.length === 1 ? state.maps[0] : undefined));
       if (!map) return { label: "Which mind map?", reply: state.maps.length ? `Which mind map? I have ${state.maps.map((m) => m.title).join(", ")}.` : "There is no mind map yet. Say “make a mind map about …”." };
       await saveMap(map.id, map.title, [...map.branches, ...asBranches([{ text: c.text, children: [] }])]);
-      showPlanner("map", { id: map.id });
-      return { label: "Added a branch", reply: `Added ${quoted(c.text)} to the ${map.title} mind map.`, results: [mapPath(map.id)] };
+      return { label: "Added a branch", card: shown({ view: "map", id: map.id, title: map.title, note: `Mind map, now with ${quoted(c.text)}` }), reply: `Added ${quoted(c.text)} to the ${map.title} mind map.`, results: [mapPath(map.id)] };
     }
     case "draft":
       return draftPlan(c.goal, guard);
@@ -402,8 +410,7 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
         return { label: "Dropped the draft", reply: "Dropped. Nothing was added." };
       }
       const board = await keepDraft(draft.steps);
-      showPlanner("board", { id: board.id });
-      return { label: "Added the plan", reply: `Added ${plural(draft.steps.length, "task")} to a new ${board.title} board.`, results: [boardPath(board.id)] };
+      return { label: "Added the plan", card: shown({ ...boardCard(board), note: plural(draft.steps.length, "task") }), reply: `Added ${plural(draft.steps.length, "task")} to a new ${board.title} board.`, results: [boardPath(board.id)] };
     }
   }
 }

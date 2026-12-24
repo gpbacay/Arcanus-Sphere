@@ -54,7 +54,7 @@ export const planner = new Store({
   /** What was removed last, to put back. */
   undo: null as { label: string; at: number } | null,
   /** Where the Planner should be: chat asks, the artifact goes. `n` is when, so the same one twice still moves it, and the Planner knows which it has followed. */
-  show: { view: "board" as View, id: "", day: "", n: 0 },
+  show: { view: "board" as View, id: "", task: "", day: "", n: 0 },
 });
 
 // ------------------------------------------------------------------ the files
@@ -208,9 +208,9 @@ export async function undo() {
 
 // ------------------------------------------------------------------ showing it
 
-/** Put the Planner on a view, and on a board, map, note or day of it. `front`: open it, rather than show it behind the chat. */
-export function showPlanner(view: View, at: { id?: string; day?: string } = {}, front = false) {
-  planner.set({ show: { view, id: at.id ?? "", day: at.day ?? "", n: Math.max(Date.now(), planner.state.show.n + 1) } });
+/** Put the Planner on a view, and on a board, map, note or day of it; `task`: the one to outline on a board. `front`: open it, rather than show it behind the chat. */
+export function showPlanner(view: View, at: { id?: string; task?: string; day?: string } = {}, front = false) {
+  planner.set({ show: { view, id: at.id ?? "", task: at.task ?? "", day: at.day ?? "", n: Math.max(Date.now(), planner.state.show.n + 1) } });
   (front ? openArtifact : showWork)(PLANNER);
 }
 

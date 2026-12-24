@@ -5,7 +5,7 @@
 // place isn't on screen (scrolled away, another tab, the chat in front) it goes on playing small, in a corner.
 import { Maximize2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { openArtifact, pane } from "@/shared/pane";
+import { cover, openArtifact, pane } from "@/shared/pane";
 import { Store, useStore } from "@/shared/store";
 import { isVideoId } from "@/shared/media";
 import { useIsMobile } from "@/shared/hooks/use-mobile";
@@ -51,14 +51,23 @@ function Playing({ id }: { id: string }) {
       const seen = !!at && shown && at.height - at.top - at.bottom > at.height / 3;
       el.toggleAttribute("data-mini", !seen);
       el.toggleAttribute("data-foot", shown);
-      if (!seen) return el.removeAttribute("style");
+      if (!seen) {
+        el.removeAttribute("style");
+        // The chat stands in that corner of the search engine: the small player goes beside it, not over its message box.
+        const chat = shown && !mobile ? document.querySelector(".panel[data-at] > .composer")?.getBoundingClientRect() : null;
+        if (!chat?.width) return;
+        // Or over it, where the chat has the whole width.
+        if (chat.left - frame!.getBoundingClientRect().left > el.offsetWidth + 8) el.style.right = `${innerWidth - chat.left + 8}px`;
+        else el.style.bottom = `${innerHeight - document.querySelector(".panel[data-at] > .panel-head")!.getBoundingClientRect().top + 8}px`;
+        return;
+      }
       const from = frame!.getBoundingClientRect();
       Object.assign(el.style, { left: `${from.left + at.x}px`, top: `${from.top + at.y}px`, width: `${at.width}px`, height: `${at.height}px`, clipPath: `inset(${at.top}px 0 ${at.bottom}px)` });
     };
     // A pane moved, closed or brought to the front moves the frame without resizing it: once it has drawn.
     const later = () => requestAnimationFrame(() => requestAnimationFrame(place));
     place();
-    const offs = [stage.subscribe(place), pane.subscribe(later)];
+    const offs = [stage.subscribe(place), pane.subscribe(later), cover.subscribe(later)];
     const resized = new ResizeObserver(later);
     resized.observe(document.body);
     return () => {

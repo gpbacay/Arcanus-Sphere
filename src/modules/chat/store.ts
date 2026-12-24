@@ -5,6 +5,7 @@
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { scopedKey } from "@/modules/account";
 import { savedCard, type MapCard } from "@/modules/location";
+import { savedPlanCard, type PlanCard } from "@/modules/planner";
 import { asLinks, type Result } from "@/shared/html";
 import { kept } from "@/shared/idb";
 import { Store } from "@/shared/store";
@@ -24,6 +25,8 @@ export interface Msg {
   files?: string[];
   /** The world map as this reply used it: a small map under it that opens the real one. */
   map?: MapCard;
+  /** What this reply added, moved or looked up in the Planner: a card under it that opens the Planner there. */
+  planner?: PlanCard;
   /** The page this reply opened, read or found: a card under it. */
   link?: Result;
   /** The sites it rests on, best first: a chip at its end that lists them. */
@@ -122,6 +125,7 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
               kind: m.kind === "boot" || m.kind === "command" || m.kind === "notice" ? m.kind : undefined,
               files: files.length ? files : undefined,
               map: savedCard(m.map),
+              planner: savedPlanCard(m.planner),
               link: asLinks([m.link])?.[0],
               sources: asLinks(m.sources),
             },

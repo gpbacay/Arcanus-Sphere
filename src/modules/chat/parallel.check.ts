@@ -42,9 +42,9 @@ export const deviceCommand = nothing, movedOn = () => {}, permitted = nothing, p
 export const thought = () => "t", settle = () => {}, revise = () => {}, interrupted = () => {};
 export const MAP = "map.html", mapContext = () => "", savedCard = nothing, asLinks = () => undefined, go = later, SEARCH = "";
 // planner
-export const claimsPlanWork = no, draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {};
+export const claimsPlanWork = no, draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {}, savedPlanCard = nothing;
 // workspace
-export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
+export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, runAsked = later, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
 export const writeFile = later, createSkill = later, fileCommand = nothing, guardrails = later, instructions = later, linkedNotes = list, memories = list;
 export const plainLinks = same, readFile = later, remember = later, saveArtifact = later, shortPath = same, whereItSits = later;
 export const ide = { state: { tabs: [], focus: false, active: "", activeRight: "" } };

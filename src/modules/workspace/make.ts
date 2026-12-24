@@ -4,7 +4,7 @@
 // folder named Hello World", "rename it to Projects", "write a python script that …"): in its root folder, .arcanus (the Graph Engine maps it),
 // unless a place is named; asking before it deletes, or first writes to a folder elsewhere on this computer; and always
 // saying where it is. Done here, not by the language model, which only writes the code.
-import { awaitReply, codeBlock, codeName, forgetMade, lastMade, noteMade, OWN_APP, PC, type MakeCommand } from "./command";
+import { awaitReply, codeBlock, codeName, forgetMade, lastMade, lastShown, noteMade, noteShown, OWN_APP, PC, runnable, type MakeCommand } from "./command";
 import { go } from "@/modules/web";
 import { expand, GUARDRAILS, HOME, list, makeFolder, onDisk, ready, remove, rename, SOURCE, workspace, write } from "./fs";
 import { closeTab, ide, openDir, openFile } from "./ide";
@@ -13,14 +13,14 @@ import { findOnPc } from "./pcfind";
 import { connectSource, knownFolders, source, sourceFiles } from "./source";
 
 /** `launch`: a document on This PC ("C:/…") that only its own app shows, still to be opened there (brain/skills.ts asks
- *  you first). `missing`: what wasn't among my files, for the search engine to look for on the whole computer. */
-export type Made = { label: string; reply: string; results?: string[]; launch?: string; missing?: { name: string; what: "file" | "folder" | ""; place: string } };
+ *  you first). `run`: a file you asked to run, found or just saved, still to be run (run.ts runAsked). `missing`: what wasn't among my files, for the search engine to look for on the whole computer. */
+export type Made = { label: string; reply: string; results?: string[]; launch?: string; run?: string; missing?: { name: string; what: "file" | "folder" | ""; place: string } };
 type What = "folder" | "file" | "";
-type Want = { folder: boolean; name: string; content: string };
+type Want = { folder: boolean; name: string; content: string; run?: true };
 
 /** A change asked about and not yet made: `to` is the new path, or "" to delete. */
 type Change = { path: string; to: string };
-let held: (Want & { base: string }) | Change | null = null; // asked "Shall I …?"
+let held: (Want & { base: string }) | Change | { runs: string } | null = null; // asked "Shall I …?"
 let placing: Want | null = null; // asked "Which folder?"
 const allowed = new Set<string>(); // the folders on this computer you said yes to writing in, until Arcanus is reloaded
 
@@ -80,7 +80,7 @@ export async function pcPlace(place: string, signal?: AbortSignal): Promise<stri
 }
 
 /** Make it in `base`. Nothing is ever replaced: a file takes the next free name. */
-async function createAt({ folder, name, content }: Want, base: string): Promise<Made> {
+async function createAt({ folder, name, content, run }: Want, base: string): Promise<Made> {
   const path = target(base, name);
   const there = await entryAt(path);
   if (folder) {
@@ -99,7 +99,7 @@ async function createAt({ folder, name, content }: Want, base: string): Promise<
   await write(file, content);
   await openFile(file);
   noteMade(file);
-  return { label: "Saved a file", reply: `${free === leaf ? "" : `${leaf} is taken, so I named it ${free}. `}Saved ${located(file)}.`, results: [file] };
+  return { label: "Saved a file", reply: `${free === leaf ? "" : `${leaf} is taken, so I named it ${free}. `}Saved ${located(file)}.`, results: [file], ...(run ? { run: file } : {}) };
 }
 
 /** Make `want` at `place`, or ask what has to be asked first. `answered`: you just named the folder when asked. */
@@ -261,7 +261,36 @@ export async function openAt(path: string): Promise<Made> {
       return { label: "Showed where it is", results: [path], reply: `I can't show ${nameOf(path)} here, so I opened its folder: ${located(dirOf(path))}.` };
     }
   }
+  noteShown(path);
   return { label: "Opened a file", results: [path], reply: `Opened ${located(path)}.` };
+}
+
+/** Find the file you asked to run. One on this computer that you gave only the name of is asked about first: the one of
+ *  that name I happen to find there may not be the one you mean. */
+async function toRun({ name, place, which }: Extract<MakeCommand, { kind: "run" }>): Promise<Made> {
+  let path = "";
+  if (!name) {
+    const { active, activeRight, focus } = ide.state;
+    path = which === "open" ? (focus ? activeRight : active) || lastShown() : which ? lastShown() : "";
+    if (!path) return { label: "Asked which", reply: which === "open" ? "No file is open in my editor. Say run, then the file's name." : "Which file? Say run, then its name." };
+  } else {
+    const full = name.match(/^([a-z]:[\\/](?:.*[\\/])?|\/(?:.*\/)?)([^\\/]+)$/i); // its whole path was said
+    if (full && !place) [place, name] = [full[1], full[2]];
+    const found = await seek(name, "file", place);
+    if (found === "unreachable") return { label: "Can't reach there", reply: `I can't reach ${place} from here: this page only gets my own files, or a folder you open from the File System.` };
+    if (!found.length) return { label: "Didn't find it", missing: { name, what: "file", place }, reply: `I don't see a file called ${name}${place ? ` in ${place}` : ""}.` };
+    const runs = found.length > 1 ? found.filter(runnable) : found; // "the hello file": hello.py, not hello.txt
+    if (runs.length !== 1) return { label: "Asked which", results: (runs.length ? runs : found).slice(0, 6), reply: `There are ${(runs.length ? runs : found).length} called ${name}: ${(runs.length ? runs : found).slice(0, 4).map((p) => located(p, true)).join("; ")}. Say which folder it is in.` };
+    path = runs[0];
+  }
+  if ((await entryAt(path))?.kind !== "file") return { label: "Not there", reply: `There is no file at ${located(path)}.` };
+  if (!runnable(path)) return { label: "Not a program", results: [path], reply: `${nameOf(path)} isn't something I can run. I run programs, like .py, .js, .ts, .sh or .bat files, in my terminal, and open .html pages in my browser.` };
+  if (name && !place && onDisk(path)?.pc) {
+    held = { runs: path };
+    awaitReply("yes");
+    return { label: "Asked first", results: [path], reply: `Shall I run ${located(path)}? Say yes or no.` };
+  }
+  return { label: "Found it", results: [path], run: path, reply: "" };
 }
 
 async function apply({ path, to }: Change): Promise<Made> {
@@ -328,6 +357,7 @@ export async function makeAction(command: MakeCommand, guard: () => void = () =>
       return openNamed(command);
     case "answer":
       if (!asked && !wanted) return null;
+      if (asked && "runs" in asked) return command.yes ? { label: "Found it", results: [asked.runs], run: asked.runs, reply: "" } : { label: "Left it", reply: `Okay, I didn't run ${nameOf(asked.runs)}.` };
       if (!command.yes) return { label: "Left it", reply: asked && "path" in asked ? `Okay, I left ${nameOf(asked.path)} as it is.` : "Okay, I didn't make it." };
       if (!asked) return put(wanted!, "computer", false, guard); // "yes" to "which folder?": asked again
       if ("path" in asked) {
@@ -342,7 +372,9 @@ export async function makeAction(command: MakeCommand, guard: () => void = () =>
     case "folder":
       return put({ folder: true, name: command.name, content: "" }, command.place, false, guard);
     case "file":
-      return put({ folder: false, name: command.name, content: command.content && `${command.content}\n` }, command.place, false, guard);
+      return put({ folder: false, name: command.name, content: command.content && `${command.content}\n`, run: command.run }, command.place, false, guard);
+    case "run":
+      return toRun(command);
     case "delete":
     case "rename":
       return change(command, guard);
@@ -350,11 +382,13 @@ export async function makeAction(command: MakeCommand, guard: () => void = () =>
 }
 
 /** Keep the code the language model wrote for `ask`. Null when its reply holds no code block. */
-export async function saveCode(command: { name: string; place: string }, ask: string, reply: string, guard: () => void = () => undefined): Promise<Made | null> {
+export async function saveCode(command: { name: string; place: string; run?: true }, ask: string, reply: string, guard: () => void = () => undefined): Promise<Made | null> {
   const block = codeBlock(reply);
   if (!block) return null;
   held = placing = null;
   await ready();
-  const done = await put({ folder: false, name: codeName(ask, block.lang, command.name), content: block.code }, command.place, false, guard);
-  return block.cut ? { ...done, reply: `${done.reply} The code was cut off before its end.` } : done;
+  const name = codeName(ask, block.lang, command.name);
+  const run = command.run && !block.cut && runnable(name) ? command.run : undefined;
+  const done = await put({ folder: false, name, content: block.code, run }, command.place, false, guard);
+  return block.cut ? { ...done, reply: `${done.reply} The code was cut off before its end${command.run ? ", so I didn't run it" : ""}.` } : done;
 }

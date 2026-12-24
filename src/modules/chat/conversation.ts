@@ -13,7 +13,7 @@ import { claimsPlanWork, draftSentTooSoon, planNote, plannerChat, plannerCommand
 import { go, SEARCH } from "@/modules/web";
 import { asLinks } from "@/shared/html";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
-import { claimsFileWork, lastMade, madeSentTooSoon, makeCommand, saveCode, FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Skill } from "@/modules/workspace";
+import { claimsFileWork, lastMade, madeSentTooSoon, makeCommand, runAsked, saveCode, FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Made, type Skill } from "@/modules/workspace";
 import { chatLine, openArtifact, openPane, pane, pin, runningArtifact } from "@/shared/pane";
 import { markBooted, power, setPower } from "@/shared/power";
 import { stageShown, whenShown } from "@/shared/stage";
@@ -743,9 +743,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
   };
   const warm = (line: string) => aloud() && voice.warm(line);
   const voicing = (parent: string | null, text?: string) => (aloud() ? voiced(parent, text) : () => undefined);
-  const finish = (text: string, trace: ThoughtStep[], { map, link, sources }: Pick<Msg, "map" | "link" | "sources"> = {}) => {
+  const finish = (text: string, trace: ThoughtStep[], { map, planner, link, sources }: Pick<Msg, "map" | "planner" | "link" | "sources"> = {}) => {
     if (stale()) return;
-    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, link: asLinks([link])?.[0], sources: asLinks(sources) });
+    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, planner, link: asLinks([link])?.[0], sources: asLinks(sources) });
     setReply(chatId, null);
   };
   write(chatId, (chat) => ({
@@ -1091,12 +1091,15 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
             : `${result.standIn ? `Standing in: ${result.standIn} · ` : ""}First word in ${(result.firstMs / 1000).toFixed(1)} s${result.reused ? ` (read ${result.prompted! - result.reused} new of ${result.prompted} tokens)` : ""} · ${result.tokens} tokens at ${result.perSecond.toFixed(1)} tok/s · ${device}${result.fellBack ? ` · the cloud model couldn't (${result.fellBack.slice(0, 120)})` : ""}`,
         };
     const grounded = built.evidence.length && !kept ? grounding(text, built.evidence) : null;
-    const saved = code ? await saveCode(code, asked, text).catch((err: unknown) => ({ label: "Not saved", reply: `I couldn't save it: ${errorText(err)}`, results: undefined })) : null;
+    const inFile = code ? await saveCode(code, asked, text).catch((err: unknown): Made => ({ label: "Not saved", reply: `I couldn't save it: ${errorText(err)}` })) : null;
     // The page is typed only when the model wrote something: not its "I lost my thread".
     const draft = forNotepad && !lost && plain !== "…" ? plainText(text) : "";
     const stillWanted = () => {
       if (stale()) throw new Error("Stopped before it ran");
     };
+    // "… and run it": in the terminal, now that it is a file.
+    const ran = inFile?.run && !stale() ? await runAsked(inFile.run, stillWanted).catch((err: unknown): Made => ({ label: "Not run", reply: `I couldn't run it: ${errorText(err)}` })) : null;
+    const saved = inFile && ran ? { ...inFile, reply: `${inFile.reply} ${ran.reply}` } : inFile;
     const put = draft ? await writeNote(draft, stillWanted).catch((err: unknown) => ({ label: "Not written", reply: `I couldn't write it: ${errorText(err)}` })) : null;
     if (stale()) return settle(generating, { detail: "stopped" });
     // The reply as written, said now that it has passed every check.
@@ -1160,6 +1163,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       ...trace,
       wrote,
       ...(saved ? [{ label: saved.label, description: "Saved by Arcanus, not the language model", results: saved.results }] : []),
+      ...(ran ? [{ label: ran.label, description: "My terminal, not the language model", results: ran.results }] : []),
       ...(put ? [{ label: put.label, description: "Typed by Arcanus, not the language model" }] : []),
       ...(checked ? [checked] : []),
       ...(named ? [{ label: "Corrected: it missed the name you asked for", description: "Said from my notes instead", kind: "think" as const }] : []),
@@ -1522,10 +1526,10 @@ chatLine.send = send; // the File System's terminal and Run menu hand lines to t
 // ------------------------------------------------------------------ the planner's clock (modules/planner)
 
 /** Something the clock says: under what is on screen, kept out of what the model reads, and aloud after what is being said. */
-plannerChat.tell = (text, from) => {
+plannerChat.tell = (text, from, card) => {
   const chat = currentChat();
   if (!chat || chat.id === from) return; // you are looking at the conversation it was answered in
-  push(chat.id, { id: crypto.randomUUID(), role: "assistant", text, at: Date.now(), kind: "notice" });
+  push(chat.id, { id: crypto.randomUUID(), role: "assistant", text, at: Date.now(), kind: "notice", planner: card });
   if (!power.state.on) return;
   voiceFor = chat.id;
   sayAll(text);

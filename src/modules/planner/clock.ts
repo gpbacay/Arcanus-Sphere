@@ -8,14 +8,16 @@ import { settle, thought } from "@/modules/mind";
 import { scripts } from "@/modules/workspace";
 import { power } from "@/shared/power";
 import { errorText } from "@/shared/store";
-import { dueJobs, heartbeat, markGiven, reminders, rescheduled, sayReminders, wasLate, type Job } from "./plan";
+import { daysCard, jobCard, type PlanCard } from "./card";
+import { agenda, dueJobs, heartbeat, markGiven, reminders, rescheduled, sayReminders, wasLate, type Job } from "./plan";
 import { boardPath, DIR, edit, load, planner, setJob, type Notice } from "./store";
-import { dateOf, momentOf, sayRule } from "./when";
+import { dateOf, dayOf, momentOf, sayRule } from "./when";
 
 /** What only the chat can do. chat/conversation.ts sets these: it imports this module, so this one can't import it. */
 export const chat: {
-  /** Say something in the conversation on screen, aloud when the voice is on. `from`: the conversation it came of. */
-  tell(text: string, from?: string): void;
+  /** Say something in the conversation on screen, aloud when the voice is on. `from`: the conversation it came of.
+   *  `card`: what it is about, with the way to it in the Planner. */
+  tell(text: string, from?: string, card?: PlanCard): void;
   /** Answer `text` in a conversation of the job's own (`into`, when it has one). Returns that conversation and the reply. */
   ask(title: string, text: string, into?: string): Promise<{ chat: string; reply: string }>;
   /** The conversation whose message is being carried out, or the one on screen. */
@@ -34,10 +36,16 @@ export const chat: {
 
 const TICK = 15_000; // ponytail: up to 15 s late, a minute in a tab behind others (browsers slow its timers). A timer set to the next time if that matters.
 
+/** Today, as a card. */
+const today = (now: Date) => {
+  const [from, to] = [0, 1].map((days) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+  return daysCard(dayOf(now), 1, agenda(planner.state.boards, from, to).filter((s) => !s.done));
+};
+
 /** Tell you something: in the status bar and the Planner, in the chat and aloud, and by the device when this tab is behind. */
-function announce(text: string, about: Partial<Notice> = {}, from?: string) {
+function announce(text: string, card: PlanCard | undefined, about: Partial<Notice> = {}, from?: string) {
   planner.set({ notice: { text, at: Date.now(), ...about } });
-  chat.tell(text, from);
+  chat.tell(text, from, card);
   if (document.visibilityState === "visible" || typeof Notification === "undefined" || Notification.permission !== "granted") return;
   const options = { body: text, tag: about.task ?? "arcanus-planner", icon: "/icon-192.png" };
   // A phone shows one only through the service worker; a page without one (development) shows it itself.
@@ -66,7 +74,10 @@ async function remind() {
   const heard = thought("perceive", "My planner's clock", { detail: `${given.all.length} due`, results: [`${DIR}/schedule.json`] });
   thought("speak", text, { parents: [heard] });
   const [task] = given.tasks;
-  announce(text, given.all.length === 1 && task ? { task: task.id, title: task.title } : { title: given.all[0].title });
+  const { id, title, at } = given.all[0];
+  // The one appointment or job it is, or, when several are due, today.
+  const card: PlanCard = given.all.length > 1 ? today(now) : task ? { view: "calendar", id, day: at.slice(0, 10), title, at, length: task.length } : { view: "schedule", id, title, at };
+  announce(text, card, given.all.length === 1 && task ? { task: task.id, title: task.title } : { title: given.all[0].title });
 }
 
 /** Carry a job out and say what came of it. */
@@ -107,9 +118,9 @@ export async function runJob(id: string, due?: string) {
     if (!done.said) return;
     if (job.kind === "check") {
       thought("retrieve", "Looked over the plan", { detail: done.said, results: planner.state.boards.map((b) => boardPath(b.id)) });
-      return announce(done.said);
+      return announce(done.said, today(new Date()));
     }
-    announce(job.kind === "remind" ? done.said : `${job.title}${late ? `, due ${sayRule(late)}` : ""}: ${done.said.length > 500 ? `${done.said.slice(0, 500).trimEnd()}…` : done.said}`, job.kind === "remind" ? { title: job.title } : { chat: done.chat }, done.chat);
+    announce(job.kind === "remind" ? done.said : `${job.title}${late ? `, due ${sayRule(late)}` : ""}: ${done.said.length > 500 ? `${done.said.slice(0, 500).trimEnd()}…` : done.said}`, jobCard(planner.state.jobs.find((j) => j.id === id) ?? job), job.kind === "remind" ? { title: job.title } : { chat: done.chat }, done.chat);
   } finally {
     planner.set({ running: planner.state.running.filter((x) => x !== id) });
   }

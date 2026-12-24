@@ -14,7 +14,7 @@ import { Git } from "./Git";
 import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showTerminal, travel, type OsView } from "./ide";
 import { showInGraph } from "./notes";
 import { source, sourceGit } from "./source";
-import { exec } from "./TerminalView";
+import { exec } from "./run";
 import { Tree } from "./Tree";
 
 /** The File System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, use

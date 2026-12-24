@@ -1,7 +1,7 @@
 // Run: node src/modules/workspace/command.check.ts   (Node 22.18+ strips the types)
 // The guard on Arcanus's source (paths, git arguments) and the messages that ask for the source.
 import assert from "node:assert/strict";
-import { artifactsTouched, awaitReply, claimsFileWork, codeBlock, codeName, diskParts, gitArgs, hidden, madeMovedOn, madeSentTooSoon, makeCommand, noteMade, redirect, resolve, sourceCommand, sourceParts, words } from "./command.ts";
+import { artifactsTouched, awaitReply, claimsFileWork, codeBlock, codeName, diskParts, gitArgs, hidden, madeMovedOn, madeSentTooSoon, makeCommand, noteMade, redirect, resolve, sourceCommand, sourceParts, words, lastShown, noteShown, ranReply } from "./command.ts";
 
 // The Artifacts pane reads its pages again only when a change could touch them; an artifact's own data never does.
 const A = ".arcanus/artifacts";
@@ -191,6 +191,49 @@ for (const said of [
   "show me how to open a file", "show me the folder structure", "open the file and type hello", "open the photos app", "go to youtube and search asmr",
   "open bun.sh", "go home", "open the terms and conditions page", "open the search engine", "show me Lagos on the map", "open source",
 ]) assert.equal(makeCommand(said), null, said);
+
+// Running a file in the terminal: by its name, its place or its path, "it", or the one open in the editor.
+const runs = (name: string, place = "", which?: "it" | "open") => ({ kind: "run", name, place, ...(which ? { which } : {}) });
+for (const [said, want] of [
+  ["run hello.py", runs("hello.py")],
+  ["Can you run the file hello.py in your terminal please?", runs("hello.py")],
+  ["run python hello.py", runs("hello.py")],
+  ["run hello.py and tell me what it says", runs("hello.py")],
+  ["execute test.js on my desktop", runs("test.js", "my desktop")],
+  ["run test.js from my downloads folder", runs("test.js", "my downloads folder")],
+  ["run C:\\work\\my app.js", runs("C:\\work\\my app.js")],
+  ["start server.js", runs("server.js")],
+  ["open hello.py and run it", runs("hello.py")],
+  ["run the hello file", runs("hello")],
+  ["run it", runs("", "", "it")],
+  ["run it again in the terminal", runs("", "", "it")],
+  ["run the script", runs("", "", "it")],
+  ["run this file", runs("", "", "open")],
+  ["run the code in the editor", runs("", "", "open")],
+  ["run a file", runs("")],
+] as const) assert.deepEqual(makeCommand(said), want, said);
+for (const said of [
+  "run the backup script", "run script recent-notes", "run notepad", "start it", "start the program", "run tests", "run hello.py every day at 8", "run for president",
+  "run npm install", "run it by me", "run the file manager", "how do I run a file", "launch spotify",
+]) assert.equal(makeCommand(said), null, said);
+// "… and run it": saved first, and never part of the file's name or its text, unless it isn't one I can run.
+assert.deepEqual(makeCommand("write a python script that prints hello and run it in the terminal"), { kind: "code", name: "", place: "", run: true });
+assert.equal(codeName("write a python script that prints hello and run it in the terminal", "python"), "prints-hello.py");
+assert.deepEqual(makeCommand("make a file hello.py saying print('hi') and run it"), { kind: "file", name: "hello.py", place: "", content: "print('hi')", run: true });
+assert.deepEqual(makeCommand("make a file todo.txt saying wash the car and run it"), { kind: "file", name: "todo.txt", place: "", content: "wash the car and run it" });
+// "It" is the file last made, opened or run, until the talk moves on or it is deleted.
+noteShown("a/hello.py");
+assert.equal(lastShown(), "a/hello.py");
+madeMovedOn();
+assert.equal(lastShown(), "");
+// What is said of a run is what it printed, or why it stopped.
+assert.equal(ranReply("a.py", { out: "hi\n", code: 0 }), "I ran a.py in my terminal. It printed:\n\n```text\nhi\n```");
+assert.equal(ranReply("a.py", { out: "", code: 0 }), "I ran a.py in my terminal. It finished without printing anything.");
+assert.match(ranReply("a.py", { out: "boom", code: 1 }), /stopped with an error, code 1\. It printed:\n\n```text\nboom/);
+assert.match(ranReply("a.py", { out: "not found", code: 9009 }), /python isn't installed/);
+assert.match(ranReply("s.js", { out: "listening", code: 0, going: true }), /is running in my terminal\. Ctrl\+C there stops it\. So far/);
+const long = ranReply("a.py", { out: Array.from({ length: 40 }, (_, i) => `row ${i}`).join("\n"), code: 0 });
+assert.ok(long.includes("The end of what it printed") && long.includes("row 39") && !long.includes("row 20\n"));
 
 assert.deepEqual(codeBlock("Here:\n```python\nprint('hi')\n```\nDone."), { lang: "python", code: "print('hi')\n", cut: false });
 assert.deepEqual(codeBlock("```js\nlet a = 1"), { lang: "js", code: "let a = 1\n", cut: true });

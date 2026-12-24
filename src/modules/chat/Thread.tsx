@@ -9,6 +9,7 @@ import { booting, discard, live, resend, retry, speak, useBusyHere } from "./con
 import { LinkCard, Sources } from "./Links";
 import { MapCard } from "./MapCard";
 import { linkMentions } from "./mention";
+import { PlanCard } from "./PlanCard";
 import { Markdown } from "@/shared/ui/markdown";
 import { MAX, chatStore, selectCurrent, setEditing, setReplyTo, type Msg } from "./store";
 import { showFile } from "@/modules/workspace";
@@ -41,6 +42,8 @@ export function Thread() {
   const editingId = useStore(chatStore, (s) => s.editingId);
   const replyingTo = useStore(live, (s) => s.replies[current?.id ?? ""]?.to ?? null);
   const busy = useBusyHere();
+  // The message whose reply's reasoning you opened as it was written: the finished reply under it keeps it open.
+  const [watched, setWatched] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true); // follow the newest text unless you scrolled up to read
   const hiding = useRef<number | undefined>(undefined);
@@ -113,9 +116,10 @@ export function Thread() {
             editing={editingId === message.id}
             busy={busy}
             canRetry={message.role === "assistant" && index === lastAssistant && !message.kind}
+            watched={watched !== null && current.messages[index - 1]?.id === watched}
           />
           {/* Under the message it answers, where it will stay: a command run meanwhile lands below it. */}
-          {message.id === replyingTo ? <LiveReply chatId={current.id} /> : null}
+          {message.id === replyingTo ? <LiveReply chatId={current.id} open={watched === message.id} onOpenChange={(open) => setWatched(open ? message.id : null)} /> : null}
         </Fragment>
       ))}
     </div>
@@ -138,7 +142,7 @@ function UserText({ text, files }: { text: string; files?: string[] }) {
   );
 }
 
-function Message({ message, quote, editing, busy, canRetry }: { message: Msg; quote?: Msg; editing: boolean; busy: boolean; canRetry: boolean }) {
+function Message({ message, quote, editing, busy, canRetry, watched }: { message: Msg; quote?: Msg; editing: boolean; busy: boolean; canRetry: boolean; /** its reasoning was open while it was written */ watched: boolean }) {
   const [text, setText] = useState(message.text);
 
   if (editing) {
@@ -183,7 +187,7 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
       ) : message.role === "assistant" && message.trace?.length ? (
         // The reasoning is its own block, apart from the response, and a screen reader skips it: only the response is read.
         <div className="msg-trace" aria-live="off">
-          <ChainOfThoughtTrace label={message.kind === "command" ? `Models · ${modelCount(message.trace)}` : undefined} ms={message.ms} steps={message.trace} />
+          <ChainOfThoughtTrace label={message.kind === "command" ? `Models · ${modelCount(message.trace)}` : undefined} ms={message.ms} steps={message.trace} defaultOpen={watched} />
         </div>
       ) : null}
       {message.text ? (
@@ -198,6 +202,7 @@ function Message({ message, quote, editing, busy, canRetry }: { message: Msg; qu
         )
       ) : null}
       {message.map ? <MapCard card={message.map} /> : null}
+      {message.planner ? <PlanCard card={message.planner} /> : null}
       {message.link ? <LinkCard page={message.link} /> : null}
       <div className="msg-actions">
         <time dateTime={new Date(message.at).toISOString()}>{clock(message.at)}</time>
@@ -270,15 +275,15 @@ function BootTrace({ id, saved }: { id: string; saved?: ThoughtStep[] }) {
 
 /**
  * The reply being written. The only part of the thread that re-renders per token. The reasoning so far is one line
- * naming what Arcanus is doing, closed unless you open it, so it never pushes the response down as it is written.
+ * naming what Arcanus is doing and for how long, closed unless you open it, so it never pushes the response down as it is written.
  */
-function LiveReply({ chatId }: { chatId: string }) {
+function LiveReply({ chatId, open, onOpenChange }: { chatId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const reply = useStore(live, (s) => s.replies[chatId]);
   if (!reply) return null;
   return (
     <article className="msg" data-role="assistant" aria-busy="true">
       <div className="msg-trace" aria-live="off">
-        <ChainOfThoughtTrace steps={reply.trace} thinking />
+        <ChainOfThoughtTrace steps={reply.trace} since={reply.begun} open={open} onOpenChange={onOpenChange} thinking />
       </div>
       {reply.text ? (
         <div className="msg-bubble md">

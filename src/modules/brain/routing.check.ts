@@ -243,7 +243,7 @@ assert.equal(unchanged, measured, "the example scripts' phrasings pulled a held-
 for (const [text, route] of [
   ["create a folder named Hello World", "make"], ["create a folder on my desktop named arcanus", "make"], ["write a python script that prints hello world", "make"],
   ["where did you save it", "make"], ["delete the Hello World folder", "make"], ["rename the folder to Projects", "make"], ["change the name of the Hello World folder to Projects", "make"], ["open notepad and type hello", "device"],
-  ["open my downloads folder", "make"], ["open the memory folder", "make"], ["show me the files in my documents", "make"], ["open resume.pdf", "make"], ["open C:\\Projects", "make"],
+  ["open my downloads folder", "make"], ["open the memory folder", "make"], ["show me the files in my documents", "make"], ["open resume.pdf", "make"], ["open C:\\Projects", "make"], ["run hello.py", "make"], ["run it in your terminal", "make"], ["run the recent notes script", "script"], ["run hello.py every day at 8", "planner"],
   ["open file explorer", "web"], ["open example.com", "web"], ["open the world map", "artifact"],
   ["write a python script in notepad", "make"], ["open notepad and write a shopping list", "make"], ["write a note about who created you in notepad", "make"], ["open youtube and search asmr", "web"], ["why are you named arcanus", "about"],
 ] as const) assert.equal((await decide(routerMemory(), text)).route, route, text);
