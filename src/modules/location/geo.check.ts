@@ -2,17 +2,15 @@ import assert from "node:assert/strict";
 import {
   tripFollowUp,
   ago,
-  airportFor,
   choosePlace,
   closestCalled,
   completions,
   decodePolyline,
   directions,
   distanceKm,
-  flightMinutes,
-  flightPlan,
   formatSpan,
   greatCircle,
+  isCalled,
   nearest,
   placeAsk,
   placeLabel,
@@ -22,6 +20,7 @@ import {
   splitFerries,
   stillMap,
   suggestions,
+  terminalAsked,
   wayProgress,
   steady,
   stepsLine,
@@ -30,8 +29,8 @@ import {
   wayNote,
   wayReply,
   whereLine,
+  withCountry,
   withoutYou,
-  type Airport,
   type Hit,
   type Place,
   type RouteStep,
@@ -306,8 +305,21 @@ assert.equal(
 );
 assert.equal(
   wayReply({ to: "Tokyo, Japan", from: "you", straight: 3000, km: 3060, minutes: 255, mode: "flying", part: "long", note: "There's no road route between them, so this is by air." }).reply,
-  "There's no road route between them, so this is by air. About 4 hours 15 minutes in the air (an estimate: I have no flight schedules).",
+  "There's no road route between them, so this is by air. About 4 hours 15 minutes in the air, plus the waits at the airports.",
 );
+// By air it says the airports to fly through, whatever was asked, and how much of the time is in the air.
+const flight = { path: "Davao (DVO) by way of Hong Kong (HKG) to Boston (BOS)", air: 1125, partial: false, routed: true };
+const boston = { to: "Boston, Massachusetts, United States", from: "you", straight: 14278, km: 14902, minutes: 1186, mode: "flying" as const, flight };
+assert.equal(
+  wayReply({ ...boston, part: "far" }).reply,
+  "Boston, Massachusetts, United States is 14,902 km by air and road (14,278 km in a straight line) from you. Fly from Davao (DVO) by way of Hong Kong (HKG) to Boston (BOS).",
+);
+assert.equal(
+  wayReply({ ...boston, part: "long" }).reply,
+  "About 19 hours 46 minutes on the way, 18 hours 45 minutes of it in the air, plus the waits at the airports. Fly from Davao (DVO) by way of Hong Kong (HKG) to Boston (BOS). Airlines fly these routes, but I don't have their timetables: check the days and times with them.",
+);
+// The routes couldn't be read: the flight is a guess, and said as one.
+assert.match(wayReply({ ...boston, part: "way", flight: { ...flight, routed: false } }).reply, /check that this flight exists\.$/);
 assert.equal(wayReply({ ...toril9, mode: "sea", ferry: true, part: "far" }).reply, "Toril, Davao City is 8.4 km by road and sea from you.");
 
 // A polyline (Google's own example) decodes to [lon, lat].
@@ -351,25 +363,15 @@ assert.deepEqual(ride.steps.map((s) => s.text), [
   "Walk to your destination",
 ]);
 assert.deepEqual(ride.legs.map((l) => [l.mode, l.color]), [["walk", undefined], ["subway", "#ffbe00"]]); // the last walk has no line to draw
+assert.deepEqual(ride.steps.map((s) => s.turn), ["walk", "subway", "walk"]);
+assert.deepEqual(ride.stops, []); // a timetable that doesn't say where its stops are marks none
+// Every station boarded, changed at or left is marked, a change inside one station once.
+const rail = (mode: string, from: [string, number, number], to: [string, number, number]) => ({ mode, from: { name: from[0], lat: from[1], lon: from[2] }, to: { name: to[0], lat: to[1], lon: to[2] }, startTime: "2026-12-05T06:35:00Z", duration: 60 });
+const express = transitWay({ startTime: "2026-12-05T06:35:00Z", endTime: "2026-12-05T16:35:00Z", duration: 36000, transfers: 1, legs: [rail("BUS", ["Châtelet", 48.8583, 2.3472], ["Gare de l'Est", 48.8765, 2.3585]), rail("HIGHSPEED_RAIL", ["Paris Est", 48.8768, 2.3592], ["Karlsruhe Hbf", 48.9935, 8.4021]), rail("HIGHSPEED_RAIL", ["Karlsruhe Hauptbahnhof", 48.9937, 8.4018], ["Berlin Hbf", 52.5251, 13.3694]), rail("BUS", ["Berlin Hbf", 52.5251, 13.3694], ["Alexanderplatz", 52.5219, 13.4132])] });
+assert.deepEqual(express.stops.map((s) => [s.name, s.kind]), [["Châtelet", "stop"], ["Paris Est", "station"], ["Karlsruhe Hbf", "station"], ["Berlin Hbf", "station"], ["Alexanderplatz", "stop"]]);
+assert.deepEqual(express.steps.map((s) => s.turn), ["bus", "train", "train", "bus"]);
 assert.equal(ride.minutes, 17);
 assert.equal(ride.leave, "7:35 AM");
-
-// By air: the airport each end would use (a big one counts as closer), the drive to it, the flight on its great circle.
-const fields: Airport[] = [
-  ["DVO", "Francisco Bangoy International Airport", "Davao", 7.1255, 125.646, 3],
-  ["XXX", "Small Strip", "Glan", 5.6, 125.2, 1],
-  ["NRT", "Narita International Airport", "Narita", 35.7686, 140.3887, 3],
-];
-assert.equal(airportFor(fields, { lat: 5.6, lon: 125.21 })?.[0], "XXX"); // next to the strip, the big airport 180 km off loses…
-assert.equal(airportFor(fields, { lat: 6.6, lon: 125.5 })?.[0], "DVO"); // …but 60 km from it and 115 km from the strip, it wins
-assert.equal(airportFor(fields, { lat: 0, lon: 0 }), null); // none within reach
-const trip = flightPlan(fields[0], fields[2], { legs: [{ mode: "drive", line: [[125.6, 7.07], [125.646, 7.1255]] }], km: 8, minutes: 20 }, null);
-assert.deepEqual(trip.steps.map((s) => s.text), [
-  "Drive to Francisco Bangoy International Airport (DVO), about 20 minutes by car",
-  "Fly from DVO (Davao) to NRT (Narita), about 4 hours 54 minutes in the air", // scheduled: about 4 h 50 min
-]);
-assert.deepEqual(trip.legs.map((l) => l.mode), ["drive", "flight"]);
-assert.equal(Math.round(trip.minutes), Math.round(flightMinutes(distanceKm(7.1255, 125.646, 35.7686, 140.3887))));
 
 assert.equal(
   placeLine({ name: "Kyoto", detail: "Kyoto Prefecture, Japan", lat: 35.0116, lon: 135.7681, km: 3271.4 }),
@@ -442,6 +444,58 @@ for (const line of [bend, greatCircle({ lat: 7.07, lon: 125.61 }, { lat: 35.68, 
 const [flown, driven] = stillMap([greatCircle({ lat: 35.68, lon: 139.69 }, { lat: 34.05, lon: -118.24 }), [[-118.24, 34.05], [-118.2, 34]]], box).lines;
 assert.ok(Math.abs(flown.at(-1)![0] - driven[0][0]) < 0.01);
 assert.equal(wayNote({ km: 8.4, minutes: 25, mode: "driving" }), "8.4 km · 25 minutes by car");
+assert.equal(wayNote({ km: 14902, minutes: 1186, mode: "flying" }), "14,902 km · 19 hours 46 minutes by air, plus waits");
 assert.equal(wayNote({}), "In a straight line: no way found");
+
+// A country said with a place, before it or after, however it is called. Abbreviated or after a comma it can only be the country.
+for (const [q, name, sure] of [
+  ["USA boston", "boston, United States", true],
+  ["boston usa", "boston, United States", true],
+  ["Boston, U.S.A.", "Boston, United States", true],
+  ["London, UK", "London, United Kingdom", true],
+  ["Tokyo Japan", "Tokyo, Japan", false],
+  ["Davao in the Philippines", "Davao, Philippines", true],
+  ["united arab emirates dubai", "dubai, United Arab Emirates", false],
+  ["Paris, Texas, USA", "Paris, Texas, United States", true],
+  ["Istanbul, Türkiye", "Istanbul, Turkey", true],
+  ["USA", "United States", true],
+] as const) assert.deepEqual(withCountry(q), { name, sure }, q);
+for (const q of ["Boston", "Paris, Texas", "Kyoto", "Mexicali", "New York"]) assert.equal(withCountry(q), null, q);
+assert.equal(withCountry("Lebanon, Ohio")?.sure, false); // a town first, and only then a country
+// What the search for "USA boston" found was a radio station: not the place named. The city is.
+const radio: Hit = { name: "WBIX-AM Nossa Radio Boston", lat: 42.38, lon: -71.09, kind: "studio", detail: "Somerville, Massachusetts, United States" };
+const city: Hit = { name: "Boston", lat: 42.3588, lon: -71.0578, kind: "city", detail: "Massachusetts, United States" };
+assert.equal(isCalled("USA boston", radio), false);
+assert.equal(isCalled("boston, United States", city), true);
+assert.equal(isCalled("Davao, Philippines", { name: "Davao City", kind: "city" }), true);
+assert.equal(isCalled("Boston", { name: "Boston University", kind: "university" }), false);
+const bostons: Hit[] = [{ ...city, lat: 52.97, lon: -0.02, kind: "town", detail: "England, United Kingdom" }, city];
+assert.equal(choosePlace("boston, United States", [], bostons)?.hit.detail, city.detail);
+assert.equal(choosePlace("Paris, Texas, United States", [], [{ ...city, name: "Paris", detail: "France" }, { ...city, name: "Paris", detail: "Texas, United States" }])?.hit.detail, "Texas, United States");
+assert.equal(choosePlace("sao paulo", [], [radio, { ...city, name: "São Paulo", detail: "Brazil" }])?.hit.detail, "Brazil"); // typed without its accent
+// "Davao" is Davao City, near it or not, and not the hamlet abroad with exactly that name. Panama stays the country, which is better known than its city.
+const davaos: Hit[] = [davao, river, { name: "Davao", lat: 10.0, lon: -83.3, kind: "hamlet", detail: "Limón Province, Costa Rica" }];
+assert.equal(choosePlace("Davao", davaos.slice(0, 2), davaos, 6.95, 125.47)?.hit.name, "Davao City");
+assert.equal(choosePlace("Davao", [], davaos)?.hit.name, "Davao City");
+const panama = choosePlace("Panama", [], [{ ...city, name: "Panama", kind: "country", detail: "" }, { ...city, name: "Panama City", lat: 8.97, detail: "Panamá Province, Panama" }]);
+assert.deepEqual([panama?.hit.kind, panama?.also], ["country", []]);
+// Offline too, from the cities on this device.
+assert.equal(closestCalled(shipped, "Canada London", 51, 0)?.place[1], "Ontario");
+assert.equal(closestCalled(shipped, "Paris, Texas", 48, 2)?.place[1], "Texas");
+assert.equal(closestCalled(places, "Paris, Texas"), null); // not kept here: said so, and no other Paris in its place
+assert.equal(closestCalled(shipped, "davao city")?.place[0], "Davao");
+assert.equal(closestCalled(shipped, "USA")?.place[0], "Paris"); // a country: its biggest city of those kept
+assert.equal(closestCalled(shipped, "Japan", 48, 2)?.place[0], "Tokyo");
+
+// A kind of place to travel from, by what it is. A name with those words in it is still a name.
+for (const [q, kind] of [["nearest train station", "train station"], ["the closest railway station", "train station"], ["airport", "airport"], ["airport near me", "airport"], ["MRT station", "subway station"], ["nearest bus terminal", "bus station"], ["ferry terminal", "ferry terminal"]] as const)
+  assert.equal(terminalAsked(q), kind, q);
+for (const q of ["Boston Logan International Airport", "Tokyo Station", "Airport Road", "station"]) assert.equal(terminalAsked(q), null, q);
+assert.deepEqual(tripAsk("how far is the nearest airport"), { from: null, to: "nearest airport", mode: "driving", part: "far" });
+assert.deepEqual(placeAsk("where is the nearest train station"), { place: "nearest train station" });
+// Driving asked for is told from no way named at all: only the second gives way to a flight.
+assert.deepEqual(tripAsk("how long to drive to Paris"), { from: null, to: "Paris", mode: "driving", part: "long", byCar: true });
+assert.equal(tripFollowUp("how far by car", tripAsk("how far is Paris"))?.byCar, true);
+assert.equal(tripFollowUp("how long will it take", tripAsk("how far is Paris"))?.byCar, undefined);
 
 console.log("geo ok");

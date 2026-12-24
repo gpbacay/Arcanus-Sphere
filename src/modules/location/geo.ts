@@ -76,8 +76,9 @@ export type Hit = { name: string; lat: number; lon: number; kind: string; detail
 export type Mode = "driving" | "foot" | "cycling" | "sea" | "transit" | "flying";
 /** What "how far from me is Toril" asks for. `from` is null when the start is this device.
  *  `part`: far is the distance only, long is the time only, way is both and the turns.
- *  `via`: for transit, the kind named ("by subway"), as Transitous's transitModes. */
-export type TripAsk = { from: string | null; to: string; mode: Mode; part: "far" | "long" | "way"; via?: string };
+ *  `via`: for transit, the kind named ("by subway"), as Transitous's transitModes. `byCar`: driving was asked for, not
+ *  only what's left when no way of travel was named, so a drive of days is still the answer. */
+export type TripAsk = { from: string | null; to: string; mode: Mode; part: "far" | "long" | "way"; via?: string; byCar?: true };
 
 /** What each `via` is called, for "no subway goes there". */
 export const VIA_WORD: Record<string, string> = { "SUBWAY,METRO": "subway", RAIL: "train", TRAM: "tram", "BUS,COACH": "bus" };
@@ -87,7 +88,7 @@ const BY_VEHICLE = new RegExp(String.raw`\s+(?:by|via|on|using|taking)\s+(?:the\
 
 /** The way of travel a question names. Vehicle words count only as one ("by bus", "take the train", "trains to"), so
  *  Metro Manila and Busan stay places. Nothing named: driving. */
-function modeOf(t: string): Pick<TripAsk, "mode" | "via"> {
+function modeOf(t: string): Pick<TripAsk, "mode" | "via" | "byCar"> {
   const by = (words: string) => new RegExp(String.raw`(?:^|\b(?:by|via|on|using|take|taking|ride|riding|catch|board)\s+(?:the\s+|a\s+|an\s+)?)(?:${words})\b`, "i").test(t);
   if (/\b(?:fly|flying|flights?)\b/i.test(t) || by("plane|airplane|aeroplane|air")) return { mode: "flying" };
   if (/\b(?:sail|sailing)\b/i.test(t) || by("boat|ship|ferry|ferries|sea")) return { mode: "sea" };
@@ -98,7 +99,7 @@ function modeOf(t: string): Pick<TripAsk, "mode" | "via"> {
   if (/\b(?:public transport(?:ation)?|transit|commut(?:e|ing))\b/i.test(t) || by("jeepney")) return { mode: "transit" };
   if (/\bwalk(?:ing)?\b|\bon foot\b/i.test(t)) return { mode: "foot" };
   if (/\b(?:bike|biking|bicycle|cycl(?:e|ing))\b/i.test(t)) return { mode: "cycling" };
-  return { mode: "driving" };
+  return { mode: "driving", ...(/\b(?:drive|driving)\b/i.test(t) || by("car|road") ? { byCar: true as const } : {}) };
 }
 
 const ME = String.raw`(?:me|here|us)`;
@@ -131,7 +132,7 @@ export function tripAsk(text: string): TripAsk | null {
   const kind = modeOf(said);
   const t = said.replace(BY_VEHICLE, "").trim();
   const part: TripAsk["part"] = /^how far\b|\bdistance\b|\bfar apart\b/i.test(t) ? "far" : /^how long\b/i.test(t) ? "long" : "way";
-  const trip = (from: string | null, to: string | null): TripAsk | null => (to ? { from, to, mode: kind.mode, part, ...(kind.via ? { via: kind.via } : {}) } : null);
+  const trip = (from: string | null, to: string | null): TripAsk | null => (to ? { from, to, part, ...kind } : null);
   let m = t.match(new RegExp(String.raw`^how far(?: away)? from ${ME}(?: is| to) (.+)$`, "i"));
   if (m) return trip(null, asPlace(m[1]));
   m = t.match(new RegExp(String.raw`^how far(?: away)? is (.+?) from ${ME}$`, "i"));
@@ -193,8 +194,7 @@ export function tripFollowUp(text: string, last: TripAsk | null): TripAsk | null
     .trim();
   if (!FOLLOW_UP.test(t) || (!t && !named)) return null;
   const part: TripAsk["part"] = /^how far\b/i.test(t) ? "far" : /^how (?:long|many)\b/i.test(t) ? "long" : t ? "way" : last.part;
-  const kind = named ? modeOf(said) : { mode: last.mode, via: last.via };
-  return { from: last.from, to: last.to, mode: kind.mode, part, ...(kind.via ? { via: kind.via } : {}) };
+  return named ? { from: last.from, to: last.to, part, ...modeOf(said) } : { ...last, part };
 }
 
 /** The trip asked last, for a follow-up; forgotten once the talk moves on (brain.ts). */
@@ -220,13 +220,98 @@ export function placeAsk(text: string): { place: string } | null {
 
 /** Every populated place whose name is `query`: the closest to a position first, else the most populous. `others` is how many share the name. */
 export function closestCalled(places: Place[], query: string, lat?: number, lon?: number): { place: Place; others: number } | null {
-  const q = query.split(",")[0].trim().toLowerCase();
-  const named = places.filter((p) => p[0].toLowerCase() === q);
-  if (!named.length) return null;
+  const called = (text: string) => {
+    const [q, ...within] = text.split(",").map(plain);
+    // "Davao City" is Davao here, and "Panama" Panama City. A region that doesn't fit is another place: not Paris, France for "Paris, Texas".
+    return places.filter((p) => [plain(p[0]), `${plain(p[0])} city`].some((name) => name === q || name === `${q} city`) && within.every((area) => plain(`${p[1]}, ${p[2]}`).includes(area)));
+  };
+  const country = withCountry(query)?.name;
+  const named = [query, ...(country ? [country] : [])].map(called).find((found) => found.length);
+  if (!named) {
+    // A country on its own is its biggest city, which is what the answer then names.
+    const land = country && !country.includes(",") ? plain(country) : null;
+    const cities = land ? places.filter((p) => plain(p[2]) === land || plain(p[2]).startsWith(`${land} `)) : [];
+    return cities.length ? { place: cities.reduce((a, b) => (b[5] > a[5] ? b : a)), others: 0 } : null;
+  }
   const score = (p: Place) => (lat === undefined || lon === undefined ? -p[5] : distanceKm(lat, lon, p[3], p[4]));
   const best = named.reduce((a, b) => (score(b) < score(a) ? b : a));
   return { place: best, others: named.length - 1 };
 }
+
+/** A name as it is compared: no accents, dots or capitals ("U.S.A." is usa, "São Paulo" is sao paulo). */
+const plain = (name: string) => name.normalize("NFD").replace(/[\p{M}.]/gu, "").replace(/’/g, "'").toLowerCase().trim();
+
+/** What people call a country, where OpenStreetMap calls it something else. */
+const CALLED: Record<string, string> = {
+  usa: "United States", us: "United States", america: "United States", "united states of america": "United States",
+  uk: "United Kingdom", britain: "United Kingdom", "great britain": "United Kingdom", uae: "United Arab Emirates", emirates: "United Arab Emirates",
+  ph: "Philippines", korea: "South Korea", turkiye: "Turkey", holland: "Netherlands", "czech republic": "Czechia", burma: "Myanmar",
+  "ivory coast": "Côte d'Ivoire", drc: "Democratic Republic of the Congo", "dr congo": "Democratic Republic of the Congo",
+};
+/** An abbreviation is the country wherever it is said, and no part of a place's own name. */
+const SHORT = /^(?:usa?|uk|uae|ph)$/;
+let countries: Map<string, string> | null = null;
+/** Every country by the names it goes by, from the platform's own list of regions (so none is kept here). */
+function countryCalled(name: string) {
+  if (!countries) {
+    countries = new Map();
+    const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+    for (let i = 0; i < 26 * 26; i++) {
+      const known = regions.of(String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)))?.replace(/\s*\(.*|\s+SAR China$/g, "").replace(/’/g, "'");
+      if (known && !/^(?:Unknown|Pseudo|Congo -)/.test(known)) countries.set(plain(known), known);
+    }
+    for (const [called, known] of Object.entries(CALLED)) countries.set(called, known);
+  }
+  return countries.get(plain(name).replace(/^the /, ""));
+}
+
+/**
+ * A name said with its country, put the way a geocoder reads it: "USA boston", "boston usa" and "Boston, USA" are all
+ * "Boston, United States". Asked as they are, they find a petrol station called USA. `sure`: it can mean nothing else (the
+ * country is abbreviated, after a comma or an "in", or is all there is). Otherwise the words may be the very name ("Mexico City"), so
+ * they are looked up as they are first. Null when no country is named.
+ */
+export function withCountry(query: string): { name: string; sure: boolean } | null {
+  const text = query.trim();
+  const whole = countryCalled(text);
+  if (whole) return { name: whole, sure: true };
+  const words = [...text.matchAll(/[^\s,]+/g)];
+  for (let n = Math.min(4, words.length - 1); n > 0; n--) {
+    const at = words[words.length - n].index;
+    const after = countryCalled(text.slice(at));
+    const place = text.slice(0, at).replace(/[\s,]+$/, "").replace(/\s+in$/i, "");
+    if (after && place) return { name: `${place}, ${after}`, sure: /(?:,|\sin)\s*$/i.test(text.slice(0, at)) || SHORT.test(plain(text.slice(at))) };
+  }
+  for (let n = Math.min(4, words.length - 1); n > 0; n--) {
+    const end = words[n].index;
+    const said = text.slice(0, end).replace(/[\s,]+$/, "");
+    const before = countryCalled(said);
+    if (before) return { name: `${text.slice(end)}, ${before}`, sure: SHORT.test(plain(said)) };
+  }
+  return null;
+}
+
+/** Whether a place found is the one named, and not only something with those words in it. "Davao" is Davao City too. */
+export function isCalled(query: string, hit: Pick<Hit, "name" | "kind">) {
+  const [want, name] = [plain(query.split(/\s*,\s*|\s+in\s+/i)[0]), plain(hit.name)];
+  return name === want || (PLACE_KIND.has(hit.kind) && name.startsWith(`${want} `));
+}
+
+/** A kind of place to travel from, asked for by what it is and not by a name: "the nearest train station". */
+export type Terminal = "airport" | "train station" | "subway station" | "bus station" | "ferry terminal";
+const TERMINALS: [RegExp, Terminal][] = [
+  [/^airports?$/, "airport"],
+  [/^(?:train|railway|rail) stations?$/, "train station"],
+  [/^(?:subway|metro|underground|tube|mrt|lrt) stations?$/, "subway station"],
+  [/^(?:bus|coach) (?:stations?|terminals?)$/, "bus station"],
+  [/^(?:ferry|boat) (?:terminals?|ports?|piers?)$/, "ferry terminal"],
+];
+export function terminalAsked(query: string): Terminal | null {
+  const kind = plain(query).replace(/^(?:the |an? )?(?:(?:nearest|closest|nearby) )?/, "").replace(/ (?:near(?:est)?|close(?:st)?)(?: (?:to )?(?:me|here|us))?$/, "");
+  return TERMINALS.find(([said]) => said.test(kind))?.[1] ?? null;
+}
+/** How far off one is still looked for, in km. */
+export const TERMINAL_KM = 100;
 
 /**
  * The place a name means. `near` is what the geocoder found around the start, `world` what it found with no start,
@@ -239,16 +324,18 @@ export function closestCalled(places: Place[], query: string, lat?: number, lon?
  */
 export function choosePlace(query: string, near: Hit[], world: Hit[], lat?: number, lon?: number): { hit: Hit; also: Hit[] } | null {
   const [name, ...rest] = query.split(/\s*,\s*|\s+in\s+/i);
-  const want = name.trim().toLowerCase();
-  const within = rest.join(" ").trim().toLowerCase();
-  const fits = (h: Hit) => !within || `${h.detail}`.toLowerCase().includes(within);
-  const exact = (h: Hit) => h.name.toLowerCase() === want && fits(h);
+  const want = plain(name);
+  const within = rest.map(plain).filter(Boolean); // "Paris, Texas, United States": in both
+  const fits = (h: Hit) => within.every((area) => plain(h.detail).includes(area));
+  // Davao is Davao City on the map, and better known than the hamlet in Costa Rica called just that.
+  const isCity = (h: Hit) => PLACE_KIND.has(h.kind) && plain(h.name) === `${want} city`;
+  const exact = (h: Hit) => (plain(h.name) === want || isCity(h)) && fits(h);
   const km = (h: Hit) => (lat === undefined || lon === undefined ? Infinity : distanceKm(lat, lon, h.lat, h.lon));
   const street = (h: Hit) => (PLACE_KIND.has(h.kind) ? 0 : 1);
   const known = world.filter(exact);
   const placeAbroad = known.some((h) => PLACE_KIND.has(h.kind));
   const here = near.filter((h) => exact(h) && km(h) <= NEAR_KM && (!street(h) || !placeAbroad)).sort((a, b) => street(a) - street(b) || km(a) - km(b));
-  const loose = near.filter((h) => fits(h) && h.name.toLowerCase().startsWith(want)).sort((a, b) => street(a) - street(b) || km(a) - km(b));
+  const loose = near.filter((h) => fits(h) && plain(h.name).startsWith(want)).sort((a, b) => street(a) - street(b) || km(a) - km(b));
   // "The park", "a hospital": the name is a kind of place, so the closest of that kind.
   const kind = near.filter((h) => h.kind === want.replace(/s$/, "")).sort((a, b) => km(a) - km(b));
   const hit = here[0] ?? kind[0] ?? known[0] ?? near.filter(exact)[0] ?? loose[0] ?? world.filter(fits)[0] ?? near.filter(fits).sort((a, b) => km(a) - km(b))[0] ?? null;
@@ -257,7 +344,7 @@ export function choosePlace(query: string, near: Hit[], world: Hit[], lat?: numb
   // Found close by, the name meant that place: others far off are noise. Chosen from the world, they say which it took.
   if (hit === here[0] || hit === kind[0]) return { hit, also };
   for (const h of [...known, ...near.filter(exact)]) {
-    if (!PLACE_KIND.has(h.kind) || distanceKm(h.lat, h.lon, hit.lat, hit.lon) < 5 || [hit, ...also].some((a) => a.detail === h.detail)) continue;
+    if (!PLACE_KIND.has(h.kind) || isCity(h) || distanceKm(h.lat, h.lon, hit.lat, hit.lon) < 5 || [hit, ...also].some((a) => a.detail === h.detail)) continue;
     also.push(h);
   }
   return { hit, also: also.slice(0, 2) };
@@ -340,8 +427,9 @@ export type RouteStep = {
   rotary_name?: string;
   geometry?: { coordinates?: [number, number][] };
 };
-/** One instruction and the distance driven (or walked) after it, in km. `at`: where it is given, [lon, lat], and
- *  `turn`: which way it goes, for the map's arrows and its turn-by-turn. A timetable's steps have neither. */
+/** One instruction and the distance driven (or walked) after it, in km. `at`: where it is given, [lon, lat], for
+ *  turn-by-turn; a timetable's steps and a flight have none. `turn`: which way it goes, or what it is ridden on (car, walk,
+ *  train, subway, plane…), for the map's icons. */
 export type Direction = { text: string; km: number; at?: [number, number]; turn?: string };
 
 const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
@@ -399,6 +487,8 @@ export function directions(steps: RouteStep[]): Direction[] {
  * the vehicle of a transit ride (subway, bus, rail…). `color`: the transit line's own colour, from its timetable.
  */
 export type Leg = { mode: string; line: [number, number][]; color?: string };
+/** Where a ride or a flight is boarded, changed or left, marked on the map. `code`: an airport's, as on a ticket. */
+export type Stop = { name: string; lat: number; lon: number; kind: "airport" | "station" | "port" | "stop"; code?: string };
 type LngLat = [number, number];
 
 /** The router's way in full, from its steps' own lines: its one-line outline of a long way is kilometres off the road. */
@@ -493,8 +583,8 @@ export function decodePolyline(text: string, precision = 5): LngLat[] {
 /** One leg of a Transitous (MOTIS) itinerary, as much as the directions read. */
 export type TransitLeg = {
   mode: string;
-  from: { name: string; tz?: string };
-  to: { name: string };
+  from: { name: string; tz?: string; lat?: number; lon?: number };
+  to: { name: string; lat?: number; lon?: number };
   startTime: string;
   duration: number;
   distance?: number;
@@ -511,6 +601,9 @@ const RIDE: Record<string, string> = { SUBWAY: "subway", METRO: "metro", BUS: "b
 /** What a transit mode is called: every kind of rail (HIGHSPEED_RAIL, REGIONAL_RAIL, SUBURBAN…) is a train. */
 const ride = (mode: string) => RIDE[mode] ?? (/RAIL|SUBURBAN|LONG_DISTANCE/.test(mode) ? "train" : mode.toLowerCase().replace(/_/g, " "));
 
+/** The icon of each that is neither a train nor a kind of metro. */
+const VEHICLE_ICON: Record<string, string> = { BUS: "bus", COACH: "bus", ODM: "bus", FERRY: "ferry", AIRPLANE: "plane" };
+
 /** "7:38 AM" in the stop's own time zone, or "" when it can't be read. */
 function clock(iso: string, tz?: string) {
   try {
@@ -524,69 +617,38 @@ function clock(iso: string, tz?: string) {
  * A public-transport way, from the planner's chosen itinerary: each walk and ride as a leg on the map, in the line's own
  * colour, and as a step said the way a rider needs it (when, which line, toward where, how many stops, where to get off).
  */
-export function transitWay(it: Itinerary): { legs: Leg[]; steps: Direction[]; km: number; minutes: number; leave: string } {
+export function transitWay(it: Itinerary): { legs: Leg[]; steps: Direction[]; stops: Stop[]; km: number; minutes: number; leave: string } {
   const legs: Leg[] = [];
   const steps: Direction[] = [];
+  const stops: Stop[] = [];
+  const ranks: number[] = []; // what each is known for: a train's station over a metro's, over a bus stop
+  const mark = ({ name, lat, lon }: TransitLeg["to"], mode: string) => {
+    if (lat === undefined || lon === undefined) return;
+    const kind = mode === "AIRPLANE" ? "airport" : mode === "FERRY" ? "port" : ["BUS", "COACH", "ODM"].includes(mode) ? "stop" : "station";
+    // Changing inside one station is one mark, whatever each operator calls it: the train's name, not that of the bus stop outside.
+    const rank = ride(mode) === "train" ? 2 : kind === "stop" ? 0 : 1;
+    const same = stops.findIndex((s) => distanceKm(s.lat, s.lon, lat, lon) < 0.25);
+    const at = same < 0 ? stops.length : same;
+    if (same < 0 || rank > ranks[same]) [ranks[at], stops[at]] = [rank, { name, lat, lon, kind }];
+  };
   for (const leg of it.legs) {
     const line = leg.legGeometry ? decodePolyline(leg.legGeometry.points, leg.legGeometry.precision ?? 6) : [];
     const km = leg.distance != null ? leg.distance / 1000 : lineKm(line);
     const walk = leg.mode === "WALK";
     if (line.length > 1) legs.push({ mode: walk ? "walk" : ride(leg.mode).replace(/ /g, "-"), line, ...(leg.routeColor ? { color: `#${leg.routeColor}` } : {}) });
     if (walk) {
-      steps.push({ text: leg.to.name === "END" ? "Walk to your destination" : `Walk to ${leg.to.name}`, km });
+      steps.push({ text: leg.to.name === "END" ? "Walk to your destination" : `Walk to ${leg.to.name}`, km, turn: "walk" });
       continue;
     }
     const name = leg.routeShortName || leg.displayName || "";
-    const stops = (leg.intermediateStops?.length ?? 0) + 1;
+    const rides = (leg.intermediateStops?.length ?? 0) + 1;
     const at = clock(leg.startTime, leg.from.tz);
     const take = `${at ? `At ${at}, take` : "Take"} the ${ride(leg.mode)}${name ? ` ${name}` : ""}${leg.headsign ? ` toward ${leg.headsign}` : ""} from ${leg.from.name}`;
-    steps.push({ text: `${take}; ride ${stops} ${stops === 1 ? "stop" : "stops"} and get off at ${leg.to.name}`, km });
+    mark(leg.from, leg.mode);
+    mark(leg.to, leg.mode);
+    steps.push({ text: `${take}; ride ${rides} ${rides === 1 ? "stop" : "stops"} and get off at ${leg.to.name}`, km, turn: VEHICLE_ICON[leg.mode] ?? (ride(leg.mode) === "train" ? "train" : "subway") });
   }
-  return { legs, steps, km: steps.reduce((sum, s) => sum + s.km, 0), minutes: it.duration / 60, leave: clock(it.startTime, it.legs[0]?.from.tz) };
-}
-
-/** An airport with scheduled flights (OurAirports, public domain): [IATA code, name, city, lat, lon, size: 3 large, 2 medium, 1 small]. */
-export type Airport = [string, string, string, number, number, number];
-/** Below this straight-line distance a flight makes no sense: the road is the way. */
-export const FLY_KM = 150;
-/** How much closer a bigger airport counts as: it flies to more places. */
-const SIZE_KM = [0, 0, 40, 120];
-
-/**
- * The airport a trip from or to a point would use: the closest within `reach` km, where a big airport counts as up to
- * 120 km closer than a small one. ponytail: a size bonus, not airline routes; a route network would say which airports
- * actually connect.
- */
-export function airportFor(airports: Airport[], at: { lat: number; lon: number }, reach = 300): Airport | null {
-  let best: Airport | null = null;
-  let score = Infinity;
-  for (const a of airports) {
-    const km = distanceKm(at.lat, at.lon, a[3], a[4]);
-    if (km <= reach && km - SIZE_KM[a[5]] < score) [best, score] = [a, km - SIZE_KM[a[5]]];
-  }
-  return best;
-}
-
-/** Time in the air: about 800 km/h at cruise, and half an hour to taxi, climb and land. An estimate, not a timetable. */
-export const flightMinutes = (km: number) => 30 + (km / 800) * 60;
-
-/** The road to or from an airport: the router's legs, or a straight line with no time when it didn't answer. */
-export type Ground = { legs: Leg[]; km: number; minutes: number | null };
-
-/**
- * A way by air: the drive to the airport, the flight on its great circle, the drive from the other airport. `minutes`
- * is the time in the air only: the drives' times are in their steps, and the waits at airports are nobody's guess.
- */
-export function flightPlan(a: Airport, b: Airport, lead: Ground | null, tail: Ground | null) {
-  const airKm = distanceKm(a[3], a[4], b[3], b[4]);
-  const air = flightMinutes(airKm);
-  const drive = (g: Ground, what: string): Direction => ({ text: `${what}${g.minutes != null ? `, about ${formatSpan(g.minutes)} by car` : ""}`, km: g.km });
-  const steps: Direction[] = [];
-  if (lead) steps.push(drive(lead, `Drive to ${a[1]} (${a[0]})`));
-  steps.push({ text: `Fly from ${a[0]} (${a[2]}) to ${b[0]} (${b[2]}), about ${formatSpan(air)} in the air`, km: airKm });
-  if (tail) steps.push(drive(tail, `From ${b[1]}, drive to your destination`));
-  const legs: Leg[] = [...(lead?.legs ?? []), { mode: "flight", line: greatCircle({ lat: a[3], lon: a[4] }, { lat: b[3], lon: b[4] }) }, ...(tail?.legs ?? [])];
-  return { legs, steps, km: airKm + (lead?.km ?? 0) + (tail?.km ?? 0), minutes: air };
+  return { legs, steps, stops, km: steps.reduce((sum, s) => sum + s.km, 0), minutes: it.duration / 60, leave: clock(it.startTime, it.legs[0]?.from.tz) };
 }
 
 export const formatKm = (km: number) =>
@@ -614,8 +676,8 @@ export const SAID_STEPS = 5;
 
 /**
  * The answer: only the part that was asked, from the router's numbers. A road route says its length and its time
- * (without traffic, which no router here knows); by public transport, when to leave; by air, the time in the air,
- * said as an estimate. With no route, the straight-line distance, said as one, and no made-up time. `why` says why
+ * (without traffic, which no router here knows); by public transport, when to leave; by air, which airports to fly
+ * through (`flight`, from flights.ts), the time on the way and how much of it is in the air. With no route, the straight-line distance, said as one, and no made-up time. `why` says why
  * there is no route; `note`, why the way is not the one asked for (no subway there, so the bus). `also`: other places
  * with that name.
  */
@@ -633,6 +695,7 @@ export function wayReply(o: {
   note?: string;
   leave?: string;
   also?: string[];
+  flight?: { path: string; air: number; partial: boolean; routed: boolean };
 }) {
   const crow = `${formatKm(o.straight)} in a straight line`;
   const road = o.km != null && o.minutes != null;
@@ -640,7 +703,7 @@ export function wayReply(o: {
   const time = !road
     ? ""
     : o.mode === "flying"
-      ? `about ${formatSpan(o.minutes!)} in the air (an estimate: I have no flight schedules)`
+      ? `about ${formatSpan(o.minutes!)} ${o.flight && !o.flight.partial && o.minutes! - o.flight.air >= 1 ? `on the way, ${formatSpan(o.flight.air)} of it in the air` : "in the air"}, plus the waits at the airports`
       : `${formatSpan(o.minutes!)} ${HOW[o.mode]}${WITHOUT[o.mode] ?? ""}${o.leave ? `, leaving at ${o.leave}` : ""}`;
   const noTime = `I can't give a travel time${o.why ? `: ${o.why}` : ""}.`;
   const note = o.note ? `${o.note} ` : "";
@@ -648,6 +711,7 @@ export function wayReply(o: {
   if (o.part === "long") label = road ? `${note}${cap(time)}.` : `${note}${o.to} is ${crow} from ${o.from}. ${noTime}`;
   else if (o.part === "far") label = `${note}${o.to} is ${length} from ${o.from}.`;
   else label = road ? `${note}${o.to} is ${length} from ${o.from}, ${time}.` : `${note}${o.to} is ${crow} from ${o.from}. ${noTime}`;
+  if (road && o.flight) label += ` Fly from ${o.flight.path}.${o.part === "far" ? "" : o.flight.routed ? " Airlines fly these routes, but I don't have their timetables: check the days and times with them." : " I couldn't read the airlines' routes, so check that this flight exists."}`;
   const also = o.also?.length ? ` There's also ${o.also.join(" and ")}: name it if you meant another.` : "";
   const turns = o.part === "way" && road && o.steps?.length ? o.steps : [];
   const list = turns
@@ -764,7 +828,7 @@ export function stillMap(lines: LngLat[][], { width, height, pad, close }: { wid
 
 /** A way's length and time in a line, for the card under a reply: "8.4 km · 25 minutes by car". */
 export const wayNote = (way: { km?: number; minutes?: number; mode?: Mode }) =>
-  way.km == null || way.minutes == null ? "In a straight line: no way found" : `${formatKm(way.km)} · ${formatSpan(way.minutes)} ${HOW[way.mode ?? "driving"]}`;
+  way.km == null || way.minutes == null ? "In a straight line: no way found" : `${formatKm(way.km)} · ${formatSpan(way.minutes)} ${HOW[way.mode ?? "driving"]}${way.mode === "flying" ? ", plus waits" : ""}`;
 
 type End = { name: string; lat: number; lon: number };
 /**

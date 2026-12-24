@@ -62,6 +62,8 @@ export function MapCard({ card }: { card: Card }) {
               {way.legs.map((leg, i) => (
                 <Way key={i} leg={leg} points={lines[i] ?? []} />
               ))}
+              {/* The airports: where each flight leaves from and lands. */}
+              {way.legs.flatMap((leg, i) => (leg.mode === "flight" && lines[i]?.length ? [lines[i][0], lines[i][lines[i].length - 1]].map(([x, y], end) => <circle key={`${i}-${end}`} cx={x} cy={y} r={3.5} fill="#fff" stroke="#2f7bf6" strokeWidth={2} />) : []))}
               {way.from ? <circle cx={start[0]} cy={start[1]} r={5} fill="#fff" stroke="#2f7bf6" strokeWidth={3} /> : null}
               {you ? (
                 <>

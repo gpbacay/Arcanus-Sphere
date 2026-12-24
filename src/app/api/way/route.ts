@@ -5,16 +5,21 @@
 //   GET /api/way?q=Kyoto&route=0                              anywhere in the world, with no point to start from
 //   GET /api/way?to=7.12,125.64&name=DVO&lat=…&lon=…          the way to a point (an airport), no place search
 //   GET /api/way?suggest=dav&lat=7.07&lon=125.61              what a name begun may be, best first
+//   GET /api/way?q=nearest train station&lat=…&lon=…          a kind of place to travel from: the closest one there is
 //   &profile=driving|foot|cycling|sea|transit                 how it is travelled; &via=SUBWAY,METRO the transit kind
+//   &daytime=1                                                public transport tomorrow at 10, not now: to or from a flight
+//   &within=2500                                              no way to a place farther than that, in km: only the place
 // Photon is asked twice: around the point and with no point (Nominatim when Photon doesn't answer). A place with that
-// very name close to the point wins, otherwise the best known in the world (geo choosePlace). The road and its turns are OSRM's, on the FOSSGIS servers
+// very name close to the point wins, otherwise the best known in the world (geo choosePlace); one said with its country
+// ("USA boston") is asked for in that country (geo withCountry). The nearest station is the closest of Transitous's stops. The road and its turns are OSRM's, on the FOSSGIS servers
 // (routing.openstreetmap.de), which keep a car, a foot and a bike profile on OpenStreetMap's roads, paths and ferry
 // routes; the OSRM demo server has only the car, and timed walks as drives. sea is the car's, with the ferries drawn
 // as sea. Public transport is Transitous's (api.transitous.org, MOTIS on OpenStreetMap and the world's GTFS
-// timetables), leaving now; where it has no timetable, the drive, said so. Flights are the browser's own (airports.json).
+// timetables), leaving now; where it has no timetable, the drive, said so. Flights are the browser's own (airports.json and
+// routes.json, location/flights.ts).
 // Same gate as the web relay: only Arcanus's own page, via the x-arcanus header.
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
-import { choosePlace, completions, directions, distanceKm, placeLabel, simplify, splitFerries, stepsLine, transitWay, VIA_WORD, type Hit, type Itinerary, type RouteStep } from "@/modules/location/geo";
+import { choosePlace, completions, directions, distanceKm, isCalled, placeLabel, simplify, splitFerries, stepsLine, TERMINAL_KM, terminalAsked, transitWay, VIA_WORD, withCountry, type Hit, type Itinerary, type RouteStep, type Terminal } from "@/modules/location/geo";
 
 export const dynamic = "force-dynamic";
 
@@ -86,9 +91,62 @@ async function search(q: string, at: { lat: number; lon: number } | null): Promi
   return { near: found, world: found };
 }
 
-/** Transitous's best itinerary, leaving now: the soonest to arrive, then the fewest changes. Walking alone is no transit. */
-async function plan(a: At, b: At, modes?: string): Promise<Itinerary | null> {
-  const res = await fetch(`https://api.transitous.org/api/v5/plan?fromPlace=${a.lat},${a.lon}&toPlace=${b.lat},${b.lon}${modes ? `&transitModes=${modes}` : ""}`, {
+/** The place a name means (geo choosePlace), in the country it is said with, if any. */
+async function find(q: string, at: At | null) {
+  const look = async (name: string) => {
+    const { near, world } = await search(name, at);
+    return choosePlace(name, near, world, at?.lat, at?.lon);
+  };
+  const country = withCountry(q);
+  if (country?.sure) return look(country.name);
+  const asSaid = await look(q);
+  if (!country || (asSaid && isCalled(q, asSaid.hit))) return asSaid; // "Mexico City" is a name, not City in Mexico
+  const there = await look(country.name);
+  return there && isCalled(country.name, there.hit) ? there : (asSaid ?? there);
+}
+
+/** Each kind of terminal: the modes that stop there, in Transitous's timetables, and how OpenStreetMap tags it. Every bus
+ *  stop has buses, so a bus station is told by its tag alone. */
+const TERMINAL: Record<Exclude<Terminal, "airport">, { modes?: RegExp; tag: string }> = {
+  "train station": { modes: /RAIL|LONG_DISTANCE|SUBURBAN/, tag: "railway:station" },
+  "subway station": { modes: /SUBWAY|METRO/, tag: "railway:station" },
+  "bus station": { tag: "amenity:bus_station" },
+  "ferry terminal": { modes: /FERRY/, tag: "amenity:ferry_terminal" },
+};
+
+/**
+ * The closest terminal of a kind, or null when there is none in TERMINAL_KM. Transitous's stops first: they say what
+ * stops there, so a metro stop is no train station. Where it has no timetables, Photon's, which can't tell the two.
+ */
+async function nearestTerminal(kind: Exclude<Terminal, "airport">, at: At): Promise<Hit | null> {
+  const { modes, tag } = TERMINAL[kind];
+  type StopFound = { name: string; lat: number; lon: number; modes?: string[] };
+  for (const km of modes ? [10, TERMINAL_KM] : []) {
+    const [up, across] = [km / 111, km / (111 * Math.max(0.1, Math.cos((at.lat * Math.PI) / 180)))];
+    const box = `min=${at.lat - up},${at.lon - across}&max=${at.lat + up},${at.lon + across}`;
+    const res = await fetch(`https://api.transitous.org/api/v1/map/stops?${box}&grouped=true`, { headers: UA, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    if (!res?.ok) break;
+    const away = (s: StopFound) => distanceKm(at.lat, at.lon, s.lat, s.lon);
+    const found = ((await res.json()) as StopFound[]).filter((s) => s.modes?.some((m) => modes!.test(m)) && away(s) <= km);
+    if (found.length) {
+      const { name, lat, lon } = found.reduce((a, b) => (away(b) < away(a) ? b : a));
+      return { name, lat, lon, kind: "station", detail: "" };
+    }
+  }
+  const res = await fetch(`https://photon.komoot.io/reverse?lat=${at.lat}&lon=${at.lon}&radius=${TERMINAL_KM}&limit=1&lang=en&osm_tag=${tag}`, { headers: UA, signal: AbortSignal.timeout(5_000) });
+  if (!res.ok) throw new Error("The station search failed.");
+  return hits(await res.json())[0] ?? null;
+}
+
+/** Tomorrow at ten in the morning by the sun there, which is close enough to its clocks: when buses run. */
+function daytime(at: At) {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 10) - (at.lon / 15) * 3_600_000).toISOString();
+}
+
+/** Transitous's best itinerary, leaving now or at `time`: the soonest to arrive, then the fewest changes. Walking alone is no transit. */
+async function plan(a: At, b: At, modes?: string, time?: string): Promise<Itinerary | null> {
+  const res = await fetch(`https://api.transitous.org/api/v5/plan?fromPlace=${a.lat},${a.lon}&toPlace=${b.lat},${b.lon}${modes ? `&transitModes=${modes}` : ""}${time ? `&time=${time}` : ""}`, {
     headers: UA,
     signal: AbortSignal.timeout(20_000),
   });
@@ -98,11 +156,11 @@ async function plan(a: At, b: At, modes?: string): Promise<Itinerary | null> {
 }
 
 /** The public-transport way, or why there is none. A kind asked for ("by subway") that doesn't go there: any other, said so. */
-async function transit(a: At, b: At, via: string | null) {
+async function transit(a: At, b: At, via: string | null, time?: string) {
   try {
     const kind = via && VIA_WORD[via] ? via : null;
-    const only = kind ? await plan(a, b, kind) : null;
-    const it = only ?? (await plan(a, b));
+    const only = kind ? await plan(a, b, kind, time) : null;
+    const it = only ?? (await plan(a, b, undefined, time));
     if (!it) return { why: "no public transport timetable I can read covers this trip" };
     const note = kind && !only ? `No ${VIA_WORD[kind]} goes this way, so this takes other public transport.` : undefined;
     return { ...transitWay(it), note, road: true, mode: "transit" };
@@ -110,6 +168,9 @@ async function transit(a: At, b: At, via: string | null) {
     return { why: "the public transport planner didn't answer" };
   }
 }
+
+/** How far from a place, in metres, a road may start or end and still be the way to it: a pin on a mountain or a lake. */
+const OFF_ROAD = 20_000;
 
 /** OSRM's way from a to b, cut into legs where it takes a ferry, or why there is none. */
 async function road(a: At, b: At, profile: keyof typeof ROUTER) {
@@ -119,7 +180,9 @@ async function road(a: At, b: At, profile: keyof typeof ROUTER) {
       signal: AbortSignal.timeout(15_000),
     });
     const body = res.ok || res.status === 400 ? await res.json() : null;
-    const path = body?.code === "Ok" ? body.routes?.[0] : null;
+    // Asked for a place no road reaches, OSRM goes to the closest one some road does: for Boston from Paris, that's Lisbon.
+    const reaches = ((body?.waypoints ?? []) as { distance?: number }[]).every((end) => (end.distance ?? 0) <= OFF_ROAD);
+    const path = body?.code === "Ok" && reaches ? body.routes?.[0] : null;
     const steps: RouteStep[] = path?.legs?.flatMap((leg: { steps?: RouteStep[] }) => leg.steps ?? []) ?? [];
     const full = stepsLine(steps);
     if (full.length > 1 && Number.isFinite(path.distance) && Number.isFinite(path.duration)) {
@@ -153,6 +216,7 @@ export async function GET(request: Request) {
   const asked = params.get("profile");
   const profile: Profile = asked === "foot" || asked === "cycling" || asked === "sea" || asked === "transit" ? asked : "driving";
   const route = params.get("route") !== "0" && !!at;
+  const within = number(params.get("within")) || Infinity;
   const begun = params.get("suggest")?.trim().slice(0, 80);
   if (begun) return complete(begun, at).then((found) => reply(found), () => reply({ error: "The place search didn't answer." }, 502));
   if (!q && !to) return reply({ error: "Pass q, or to=lat,lon." }, 400);
@@ -160,19 +224,21 @@ export async function GET(request: Request) {
     let place: { name: string; detail: string; kind: string; lat: number; lon: number; also: string[] };
     if (to) place = { name: params.get("name")?.slice(0, 80) ?? "", detail: "", kind: "", ...to, also: [] };
     else {
-      const { near, world } = await search(q, at);
-      const picked = choosePlace(q, near, world, at?.lat, at?.lon);
-      if (!picked) return reply({ error: `No place named ${q}.` }, 404);
+      const kind = terminalAsked(q);
+      const closest = at && kind && kind !== "airport" ? { hit: await nearestTerminal(kind, at), also: [] } : null; // airports are the browser's own
+      const picked = closest ?? (await find(q, at));
+      if (!picked?.hit) return reply({ error: `No place named ${q}.` }, 404);
       const { hit, also } = picked;
       place = { name: hit.name, detail: hit.detail, kind: hit.kind, lat: hit.lat, lon: hit.lon, also: also.map((h) => placeLabel(h, true)) };
     }
     if (!route || !at) return reply(place);
+    if (distanceKm(at.lat, at.lon, place.lat, place.lon) > within) return reply({ ...place, road: false });
     if (profile === "transit") {
-      const ride = await transit(at, place, params.get("via"));
+      const ride = await transit(at, place, params.get("via"), params.get("daytime") === "1" ? daytime(at) : undefined);
       if ("legs" in ride) return reply({ ...place, ...ride });
       // No timetable for it (most of the world outside Europe and North America): the drive, and why.
       const drive = await road(at, place, "driving");
-      return reply({ ...place, ...drive, note: drive.road ? `${ride.why.charAt(0).toUpperCase()}${ride.why.slice(1)}, so this is the drive.` : undefined, why: drive.road ? undefined : ride.why });
+      return reply({ ...place, ...drive, note: drive.road ? `${ride.why.charAt(0).toUpperCase()}${ride.why.slice(1)}, so this is the drive.` : undefined, why: ride.why });
     }
     return reply({ ...place, ...(await road(at, place, profile)) });
   } catch (err) {

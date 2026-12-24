@@ -12,17 +12,21 @@
   It runs sealed, like every artifact (see graph-of-thought.html), and reaches Arcanus through the bridge:
     arcanus.on("gps", (g) => …)    g: { fix: { lat, lon, accuracy, at, heading, speed, manual? } | null, status, error, prompting, place }
     arcanus.on("cover", (c) => …)  c: { left, right, bottom }: the px of this page the chat floating over it covers
-    arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, km, minutes, note, label } or
-                                   null. The pin or the way shown, whether this page or the chat asked for it:
-                                   kind "road": a routed way (car, foot, bike, sea, public transport or air), its
-                                   stretches in legs ([{ mode, line, color? }]) and its steps ([{ text, km, at, turn }]);
+    arcanus.on("trip", (t) => …)   t.current: { kind, mode, asked, from, to, legs, steps, stops, flight, km, minutes,
+                                   note, label } or null. The pin or the way shown, whether this page or the chat asked
+                                   for it: kind "road": a routed way (car, foot, bike, sea, public transport or air), its
+                                   stretches in legs ([{ mode, line, color? }]), its steps ([{ text, km, at, turn }]) and
+                                   the stations and airports on it in stops ([{ name, lat, lon, kind, code? }]); by air
+                                   also flight ({ air, partial, routed, asOf }): the minutes in the air, whether airlines
+                                   fly those routes, and as of when;
                                    "straight": the great circle where no way is known; "place": a pin, no line.
     arcanus.call("map.search", name, place?)      pins the place found, or the very one suggested; null when there is none
     arcanus.call("map.suggest", begun, ask?)      [{ name, detail, lat, lon, km }]: what a name begun may be, from this
                                                   device at once; with ask, from the place search too
     arcanus.call("map.choosing", open)            the suggestions are open: on a phone the chat over them steps back
     arcanus.call("map.pin", lat, lon)             drops a pin
-    arcanus.call("map.route", to, mode, from?)    the way to { name, lat, lon }; null when drawn, else why not
+    arcanus.call("map.route", to, mode?, from?)   the way to { name, lat, lon }; null when drawn, else why not. mode: driving,
+                                                  transit, foot, cycling or flying; none, the one that makes sense
     arcanus.call("map.progress", fromStep)        { next, toNext, left, gap }: where you are along the way
     arcanus.call("map.reroute"), arcanus.call("map.clear")
     arcanus.call("location.ask"), arcanus.call("location.recalibrate")
@@ -363,6 +367,17 @@
     font: var(--body-medium);
     color: var(--on-surface-variant);
   }
+  /* The airports of a way by air, one after another. */
+  .hops {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    font: var(--title-medium);
+  }
+  .hops svg {
+    color: var(--on-surface-variant);
+  }
   .steps {
     padding: 0;
     list-style: none;
@@ -645,6 +660,37 @@
     background: #fff;
     box-shadow: var(--elevation-2);
   }
+  /* A station or an airport on the way: its icon, and its name beside it where there is room (label). */
+  .stop {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid #2f7bf6;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: var(--elevation-2);
+    color: #1b4fa8;
+  }
+  .stop span {
+    position: absolute;
+    left: calc(100% + 4px);
+    max-width: 160px;
+    padding: 2px 6px;
+    overflow: hidden;
+    border-radius: var(--shape-xs);
+    background: var(--surface-container-high);
+    font: var(--label-medium);
+    color: var(--on-surface);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .stop.bare:not(:hover) span {
+    display: none;
+  }
+  .stop:hover {
+    z-index: 1;
+  }
   /* Where you are along a way you step through: an arrow the way the road goes, flat on the map. */
   .puck {
     display: grid;
@@ -773,6 +819,10 @@
     "bus-front": '<path d="M4 6 2 7"/><path d="M10 6h4"/><path d="m22 7-2-1"/><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M8 15h.01"/><path d="M16 15h.01"/><path d="M6 19v2"/><path d="M18 21v-2"/>',
     footprints: '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"/><path d="M16 17h4"/><path d="M4 13h4"/>',
     bike: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
+    plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+    "train-front": '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1"/><path d="m9 15-1-1"/><path d="m15 15 1-1"/><path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z"/><path d="m8 19-2 3"/><path d="m16 19 2 3"/>',
+    "tram-front": '<rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><path d="M8 15h.01"/><path d="M16 15h.01"/>',
+    ship: '<path d="M12 2v2"/><path d="M12 9.189V13"/><path d="M19 12V6a2 2 0 00-2-2H7a2 2 0 00-2 2v6"/><path d="M19.38 19A11.6 11.6 0 0021 13l-8.188-3.639a2 2 0 00-1.624 0L3 13.001a11.6 11.6 0 002.81 7.76"/><path d="M2 20c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>',
     "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
     "arrow-up-left": '<path d="M7 17V7h10"/><path d="M17 17 7 7"/>',
     "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
@@ -805,8 +855,10 @@
     { id: "transit", label: "Transit", icon: "bus-front" },
     { id: "foot", label: "Walk", icon: "footprints" },
     { id: "cycling", label: "Bike", icon: "bike" },
+    { id: "flying", label: "Flight", icon: "plane" },
   ];
-  const TURNS = { left: "corner-up-left", "sharp left": "corner-up-left", "slight left": "arrow-up-left", right: "corner-up-right", "sharp right": "corner-up-right", "slight right": "arrow-up-right", uturn: "undo-2", roundabout: "rotate-cw", arrive: "map-pin" };
+  const TURNS = { left: "corner-up-left", "sharp left": "corner-up-left", "slight left": "arrow-up-left", right: "corner-up-right", "sharp right": "corner-up-right", "slight right": "arrow-up-right", uturn: "undo-2", roundabout: "rotate-cw", arrive: "map-pin", car: "car", walk: "footprints", train: "train-front", subway: "tram-front", bus: "bus-front", ferry: "ship", plane: "plane" };
+  const STOPS = { airport: "plane", station: "train-front", port: "ship", stop: "bus-front" };
   const PIN = '<svg width="30" height="40" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1C6.2 1 1.5 5.6 1.5 11.4 1.5 19.2 12 31 12 31s10.5-11.8 10.5-19.6C22.5 5.6 17.8 1 12 1z" fill="#ea4335" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="11.5" r="4" fill="#fff"/></svg>';
   // Tiles come through Arcanus (the frame has no network): "arcanus://host/path" is fetched as "https://host/path".
   const STYLE = {
@@ -875,6 +927,7 @@
   let ready = false; // the style is loaded: sources and layers can be changed
   let me = null;
   let markers = [];
+  let stops = []; // the stations and airports among them, each with what it marks
   let way = null; // the pin or the way Arcanus holds, shown once the map is ready
   let g = { fix: null, status: "off" }; // the last position Arcanus sent
   let cover = { left: 0, right: 0, bottom: 0 }; // what the floating chat covers
@@ -887,7 +940,7 @@
   let working = ""; // "Searching…"
   let problem = "";
   let picking = ""; // what the next press on the map is: "start", this way's starting point; "here", where you are
-  let mode = "driving"; // the way you last asked for
+  let mode; // the way of travel you last pressed; none yet, and Arcanus takes the one that makes sense
   let asked = 0; // the newest request: an older answer is dropped
   let searched = false; // the pin coming next is the search box's: fly to street level
   // Turn-by-turn: the step shown, and whether the camera is on it { step, following }; whether your position can be followed,
@@ -919,7 +972,7 @@
   };
 
   /** The directions on screen: the ones being found, else the way drawn. */
-  const plan = () => pending ?? (way && way.kind !== "place" ? { to: way.to, from: way.from && way.from.name !== "you" ? way.from : null, mode: way.asked ?? way.mode } : null);
+  const plan = () => pending ?? (way && way.kind !== "place" ? { to: way.to, from: way.from && way.from.name !== "you" ? way.from : null, mode: way.asked } : null);
   const status = () => (working ? `<p class="sub busy" role="status">${esc(working)}</p>` : problem ? `<p class="warn" role="alert">${esc(problem)}</p>` : "");
 
   function placeCard() {
@@ -934,11 +987,22 @@
       </div>${status()}`;
   }
 
+  /** The airports a way goes through, how much of its time is in the air, and how far that is to be trusted. */
+  function airports({ air, partial, routed, asOf }) {
+    const codes = (way.stops || []).filter((s) => s.kind === "airport").map((s) => `<span title="${esc(s.name)}">${esc(s.code ?? s.name)}</span>`);
+    const changes = codes.length - 2;
+    const month = asOf && new Date(asOf).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+    return `<p class="hops">${codes.join(icon("chevron-right", 14))}</p>
+      <p class="sub">${changes > 0 ? `${changes} ${changes === 1 ? "change" : "changes"}` : "Direct"} · ${span(air)} in the air${partial ? " · the way to the airports isn't counted" : ""}</p>
+      <p class="sub">${routed ? `Routes airlines fly, as of ${esc(month)}. The line is the usual path: each day's winds move it. Check days and times with the airline.` : "The airlines' routes couldn't be read, so this flight may not exist."}</p>`;
+  }
+
   /** The time and length of the way drawn, Start, and every step. With no road, the straight line, said as one. */
   function summary() {
     if (way.kind === "straight") return `<p class="warn">${esc(way.label)}</p>`;
     const steps = way.steps || [];
-    return `<p class="sum"><strong>${span(way.minutes)}</strong><span>${km(way.km)}${way.leave ? ` · leaves ${esc(way.leave)}` : ""}${way.mode === "driving" ? " · without traffic" : ""}</span></p>
+    return `<p class="sum"><strong>${span(way.minutes)}</strong><span>${km(way.km)}${way.leave ? ` · leaves ${esc(way.leave)}` : ""}${way.mode === "driving" ? " · without traffic" : way.mode === "flying" ? " · plus waits at airports" : ""}</span></p>
+      ${way.flight ? airports(way.flight) : ""}
       ${way.note ? `<p class="sub">${esc(way.note)}</p>` : ""}
       ${steps.length ? `<div class="actions"><button type="button" class="btn primary" data-act="start">${icon("navigation-2", 16)}Start</button></div>` : ""}
       <ol class="steps">${steps.map((s) => `<li>${icon(TURNS[s.turn] || "arrow-up", 18)}<span class="grow">${esc(s.text)}</span>${s.km > 0 ? `<span class="far">${km(s.km)}</span>` : ""}</li>`).join("")}</ol>`;
@@ -949,6 +1013,7 @@
       <div class="actions"><button type="button" class="btn primary" data-act="here">${icon("map-pinned", 16)}Set my location</button></div>`;
 
   function directionsCard({ to, from, mode: by }) {
+    const going = pending ? by : way.mode; // the drive asked for may have turned out a flight
     const noStart = !from && !g.fix && !!problem;
     return `<div class="ends">
         <span class="dot" aria-hidden="true"></span>
@@ -960,7 +1025,7 @@
         ${icon("map-pin", 18, "to")}
         <p class="field"><span class="sr">Destination: </span><span class="grow">${esc(to.name)}</span></p>
       </div>
-      <div class="modes" role="group" aria-label="Travel mode">${MODES.map((m) => `<button type="button" data-act="mode-${m.id}" aria-pressed="${by === m.id}">${icon(m.icon)}${m.label}</button>`).join("")}</div>
+      <div class="modes" role="group" aria-label="Travel mode">${MODES.map((m) => `<button type="button" data-act="mode-${m.id}" aria-pressed="${going === m.id}">${icon(m.icon)}${m.label}</button>`).join("")}</div>
       ${noStart ? pinAsk() : status() || (!pending && way ? summary() : "")}`;
   }
 
@@ -1132,6 +1197,9 @@
     if (!found) {
       searched = false;
       problem = found === null ? `No place called “${q}”. Check the spelling, or add the city or country.` : "The search didn't answer. Check your connection and try again.";
+    } else if (!way) {
+      searched = false;
+      problem = String(found); // the nearest station or airport, with no position to be near, or none near it
     }
     render();
   }
@@ -1190,9 +1258,53 @@
     return [(cover.left + card - cover.right) / 2, offset()[1]];
   }
 
+  /** The way's stretches as one line: over the date line and on, not back round the world. */
+  function through() {
+    const line = [];
+    for (const [x, y] of (way?.legs || []).flatMap((leg) => leg.line)) line.push([x - 360 * Math.round((x - (line.at(-1)?.[0] ?? x)) / 360), y]);
+    return line;
+  }
+
+  /** A line with the metres along it to each of its points. */
+  function measure(line) {
+    const metres = [0];
+    for (let i = 1; i < line.length; i++) metres.push(metres[i - 1] + gap(line[i - 1], line[i]));
+    return { line, metres, length: metres.at(-1) || 1 };
+  }
+
+  const GLOBE = 10.9; // the closest zoom at which MapLibre still draws a globe, not a flat map
+  const FLAT = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** Every other camera move: from the middle of the map, whatever room fitGlobe left at its sides. */
+  const glide = (move) => map.easeTo({ padding: FLAT, ...move });
+
+  /** A way over much of the globe: its middle faces you, the globe as large as keeps both ends in the room there is. A box
+   *  round it on a flat map says nothing here: from Asia to America over the Arctic, one end would be behind the globe. */
+  function fitGlobe(measured) {
+    const middle = pointAt(measured, measured.length / 2);
+    const at = { lon: middle[0], lat: middle[1] };
+    const reach = Math.max(...measured.line.map(([lon, lat]) => between(at, { lon, lat }))) / 6371; // the angle from the middle to the farthest point
+    const p = inset();
+    const box = map.getContainer();
+    const room = Math.max(100, Math.min(box.clientWidth - p.left - p.right, box.clientHeight - p.top - p.bottom) / 2);
+    const radius = room / Math.sin(Math.min(reach, Math.PI / 2));
+    // MapLibre draws the globe larger the nearer the middle is to a pole, as a flat map would.
+    const zoom = Math.log2((radius * 2 * Math.PI * Math.cos((at.lat * Math.PI) / 180)) / 512);
+    // Padding, not an offset, which on so small a globe can have no answer.
+    const turn = () => map.easeTo({ center: middle, zoom, padding: p, duration: 1200, pitch: 0, bearing: 0 });
+    // Close up MapLibre draws a flat map, which can't look at the far north from this far out: it would stop at the
+    // equator. So first out to where it is a globe, then on the next frame, unless another way came, round to the middle.
+    if (map.getZoom() <= GLOBE) return turn();
+    const mine = way;
+    map.jumpTo({ zoom: GLOBE });
+    map.once("render", () => mine === way && !nav && turn());
+  }
+
   function fit() {
-    const line = (way?.legs || []).flatMap((leg) => leg.line);
+    const line = through();
     if (!ready || line.length < 2) return;
+    const measured = measure(line);
+    if (measured.length > 6_000_000) return fitGlobe(measured);
+    if (Object.values(map.getPadding()).some(Boolean)) map.setPadding(FLAT); // fitBounds adds its own to it
     const bounds = line.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(line[0], line[0]));
     const p = inset();
     const box = map.getContainer();
@@ -1207,8 +1319,25 @@
     el.className = cls;
     if (cls === "pin") el.innerHTML = PIN;
     if (cls === "puck") el.innerHTML = icon("navigation-2", 16);
+    if (STOPS[at.kind]) {
+      el.innerHTML = `${icon(STOPS[at.kind], 12)}<span>${esc(at.code ?? at.name)}</span>`;
+      el.title = at.name;
+    }
     el.addEventListener("click", (e) => e.stopPropagation()); // a press on a marker drops no pin under it
     return new maplibregl.Marker({ element: el, anchor }).setLngLat([at.lon, at.lat]).addTo(map);
+  }
+
+  /** A name is shown where it covers no other: the airports' first, then the stations', each in the order you come to them. */
+  function label() {
+    const shown = [];
+    const rank = ({ at }) => ["airport", "station", "port", "stop"].indexOf(at.kind);
+    for (const { m, at } of [...stops].sort((a, b) => rank(a) - rank(b))) {
+      const p = map.project([at.lon, at.lat]);
+      const wide = 34 + 7 * Math.min(20, (at.code ?? at.name).length); // about what it takes, in px
+      const clash = shown.some((s) => p.x < s.x + s.wide && s.x < p.x + wide && Math.abs(p.y - s.y) < 24);
+      m.getElement().classList.toggle("bare", clash);
+      if (!clash) shown.push({ x: p.x, y: p.y, wide });
+    }
   }
 
   /** The pin or the way on the map. `move`: it is new, so the camera goes to it. */
@@ -1221,14 +1350,18 @@
     });
     for (const m of markers) m.remove();
     markers = [];
+    stops = [];
     if (!way) return;
+    stops = (way.stops || []).map((at) => ({ at, m: marker(`stop ${at.kind}`, at) })); // under the pin
+    markers.push(...stops.map((s) => s.m));
+    label();
     markers.push(marker("pin", way.to, "bottom"));
     if (way.from && way.from.name !== "you") markers.push(marker("origin", way.from));
     if (!move || nav) return;
     follow = false;
     if (way.kind !== "place") return fit();
     // A dropped pin is where you pressed: already in view.
-    if (!way.dropped) map.flyTo({ center: [way.to.lon, way.to.lat], zoom: searched ? 15 : 9, offset: offset(), duration: 1200 });
+    if (!way.dropped) map.flyTo({ center: [way.to.lon, way.to.lat], zoom: searched ? 15 : 9, offset: offset(), padding: FLAT, duration: 1200 });
     searched = false;
   }
 
@@ -1261,10 +1394,10 @@
   }
 
   $("tilt").addEventListener("click", () => {
-    if (map.getPitch() > 5) return map.easeTo({ pitch: 0, bearing: 0 });
+    if (map.getPitch() > 5) return glide({ pitch: 0, bearing: 0 });
     // Buildings only stand close up: from far out, go to the pin, else to you.
     const at = map.getZoom() < 13 ? (way?.to ?? g.fix) : null;
-    map.easeTo({ pitch: 60, zoom: Math.max(map.getZoom(), 16), ...(at ? { center: [at.lon, at.lat], offset: way ? offset() : home() } : {}) });
+    glide({ pitch: 60, zoom: Math.max(map.getZoom(), 16), ...(at ? { center: [at.lon, at.lat], offset: way ? offset() : home() } : {}) });
   });
 
   /** The line at the foot: offline, what is wrong with the position, or where you are. */
@@ -1363,7 +1496,7 @@
 
   /** Bring a position to the middle (home). No `zoom`: as close as now. */
   function centre(fix, zoom, duration) {
-    map.easeTo({ center: [fix.lon, fix.lat], ...(zoom ? { zoom } : {}), offset: home(), duration });
+    glide({ center: [fix.lon, fix.lat], ...(zoom ? { zoom } : {}), offset: home(), duration });
     aim = map.isMoving() ? zoom : 0; // after: easeTo ends the move before it, which clears it
   }
 
@@ -1468,8 +1601,10 @@
     put("far", toNext >= 1 && !arrived ? metres(toNext) : "");
     put("say", arrived ? `You've arrived at ${way.to.name}` : at.text);
     put("after", !nav.live && toNext < 1 && nav.step < last ? `Next step in ${km(at.km)}` : "");
-    put("time", arrived ? "Arrived" : span(minutes));
-    put("rest", `${km(left / 1000)} · arrive ${arrive}`);
+    // By air there is no saying when: the waits at the airports aren't known.
+    const air = way.mode === "flying";
+    put("time", arrived ? "Arrived" : air ? "" : span(minutes));
+    put("rest", `${km(left / 1000)}${air ? " to go" : ` · arrive ${arrive}`}`);
     $("prev").disabled = nav.step === 0;
     $("next").disabled = nav.step === last;
     $("recenter").hidden = nav.following && nav.live === nav.gps;
@@ -1488,7 +1623,7 @@
     if (!ready || !nav?.following || !g.fix) return;
     const here = [g.fix.lon, g.fix.lat];
     const heading = g.fix.speed > 1 && Number.isFinite(g.fix.heading) ? g.fix.heading : bearing(here, way.steps[nav.step].at);
-    map.easeTo({ center: here, bearing: heading, zoom: CLOSE, pitch: 55, offset: seat(), duration: 800 });
+    glide({ center: here, bearing: heading, zoom: CLOSE, pitch: 55, offset: seat(), duration: 800 });
   }
 
   // —— The ride: stepping through the way yourself ——
@@ -1500,11 +1635,7 @@
 
   /** The way as one line, with the metres along it to each of its points and to where each step is given. */
   function track() {
-    const line = [];
-    for (const [x, y] of way.legs.flatMap((leg) => leg.line)) line.push([x - 360 * Math.round((x - (line.at(-1)?.[0] ?? x)) / 360), y]); // over the date line and on, not back round the world
-    const metres = [0];
-    for (let i = 1; i < line.length; i++) metres.push(metres[i - 1] + gap(line[i - 1], line[i]));
-    const length = metres.at(-1) || 1;
+    const { line, metres, length } = measure(through());
     let [seek, before] = [0, 0];
     const marks = way.steps.map((s) => {
       // A timetable's step or a flight's has no point: it starts where the ones before it end.
@@ -1563,7 +1694,7 @@
     trip.seat = seat();
     trip.puck.setLngLat(here).setRotation(heading);
     const mine = (trip.hop = {}); // pressed again on the way back there: the older move's end starts nothing
-    map.easeTo({ center: here, bearing: heading, zoom: CLOSE, pitch: 55, offset: trip.seat, duration: 1200 });
+    glide({ center: here, bearing: heading, zoom: CLOSE, pitch: 55, offset: trip.seat, duration: 1200 });
     map.once("moveend", () => {
       if (nav !== trip || trip.hop !== mine) return;
       trip.hop = null;
@@ -1600,7 +1731,7 @@
       trip.seat = [trip.seat[0] + (x - trip.seat[0]) * soft(0.25), trip.seat[1] + (y - trip.seat[1]) * soft(0.25)];
       const tilt = Math.min(55, Math.max(0, (next - 6) * 6)) - map.getPitch(); // from far up, straight down
       trip.puck.setLngLat(here).setRotation(heading);
-      map.easeTo({ center: here, zoom: next, bearing: map.getBearing() + turn * soft(0.4), pitch: map.getPitch() + tilt * soft(0.25), offset: trip.seat, duration: 0 });
+      glide({ center: here, zoom: next, bearing: map.getBearing() + turn * soft(0.4), pitch: map.getPitch() + tilt * soft(0.25), offset: trip.seat, duration: 0 });
       drawNav();
       riding = trip.along === goal && Math.abs(closer) < 0.01 && Math.abs(turn) < 0.3 ? 0 : requestAnimationFrame(frame);
     };
@@ -1785,6 +1916,8 @@
     map.on("rotatestart", unfollow);
     map.on("pitch", tilted);
     map.on("moveend", () => (aim = 0));
+    map.on("zoom", label);
+    map.on("moveend", label);
 
     // A press drops a pin, or sets the start being chosen. A moment is left for a second press: that one zooms.
     let press = 0;

@@ -8,14 +8,14 @@ import { scopedKey } from "@/modules/account";
 import { openArtifact } from "@/shared/pane";
 import { Lru } from "@/shared/lru";
 import { Store } from "@/shared/store";
+import { airspace, type Airspace } from "./airway";
+import { airportFor, directFlight, flightPlan, flightRoute, FLY_KM, type Airport, type Ground, type Routes } from "./flights";
 import {
-  airportFor,
   closestCalled,
   coordinates,
   distanceKm,
-  flightPlan,
-  FLY_KM,
   formatKm,
+  formatSpan,
   greatCircle,
   nearest,
   placeLabel,
@@ -24,19 +24,20 @@ import {
   simplify,
   steady,
   suggestions,
+  TERMINAL_KM,
+  terminalAsked,
   wayProgress,
   wayReply,
   whereLine,
   withoutYou,
-  type Airport,
   type Direction,
   type Fix,
-  type Ground,
   type Hit,
   type Leg,
   type Mode,
   type Near,
   type Place,
+  type Stop,
   type TripAsk,
 } from "./geo";
 
@@ -45,12 +46,14 @@ export { coordinates, placeName, stillMap, wayNote, type Fix, type Leg, type Nea
 /** The world map's tab: its file in .arcanus/artifacts/. */
 export const MAP = "world-map.html";
 
+/** How a way by air goes, as flights.ts plans it. `routed`: on routes airlines fly, as of `asOf`; otherwise a guess. */
+type Flown = { path: string; air: number; partial: boolean; routed: boolean; asOf?: string };
 /**
  * What the world map shows, last asked. The bridge sends `current` to the map; the chat reads `reply` as context.
  * `kind`: road, a routed way (road, sea, transit or air) with its turns in `steps` · straight, a great circle where no
  * way is known · place, a pin only. `legs`: the way in stretches, each drawn as what it is (a drive, a walk, a subway
  * line in its colour, a ferry, a flight). `line`: all of them end to end, for a map copy older than legs. `mode`: how it
- * is travelled.
+ * is travelled. `stops`: the stations and airports on the way, where you board, change and get off.
  */
 export type MapWay = {
   kind: "road" | "straight" | "place";
@@ -62,7 +65,10 @@ export type MapWay = {
   steps?: Direction[];
   label: string;
   reply: string;
-  /** The routed way's length and time, how it was asked for (`mode` is how it is travelled), and why the two differ. */
+  stops?: Stop[];
+  flight?: Flown;
+  /** The routed way's length and time, how it was asked for (`mode` is how it is travelled; none when no way of travel
+   *  was named), and why the two differ. */
   km?: number;
   minutes?: number;
   asked?: Mode;
@@ -132,7 +138,8 @@ export function savedCard(value: unknown): MapCard | undefined {
     [way.to.name, way.reply, way.label].every((s) => typeof s === "string") &&
     (!way.from || isAt(way.from)) &&
     Array.isArray(way.legs) &&
-    way.legs.every((leg) => Array.isArray(leg?.line) && leg.line.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1])));
+    way.legs.every((leg) => Array.isArray(leg?.line) && leg.line.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))) &&
+    (way.stops === undefined || (Array.isArray(way.stops) && way.stops.every(isAt)));
   return drawn ? { way, you: card.you === true || undefined } : undefined;
 }
 
@@ -314,6 +321,22 @@ function loadAirports() {
   return airports;
 }
 
+let routes: Promise<Routes> | null = null;
+/** The routes airlines fly between them (scripts/fetch-routes.mjs), from this site too. */
+function loadRoutes() {
+  routes ??= fetch("/geo/routes.json").then((r) => (r.ok ? (r.json() as Promise<Routes>) : Promise.reject(new Error(`routes.json: ${r.status}`))));
+  routes.catch(() => (routes = null));
+  return routes;
+}
+
+let sky: Promise<Airspace> | null = null;
+/** The airspace flights keep out of, from the country outlines the map draws. */
+function loadSky() {
+  sky ??= fetch("/geo/countries.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error(`countries.json: ${r.status}`)))).then((world: { features: Parameters<typeof airspace>[0] }) => airspace(world.features));
+  sky.catch(() => (sky = null));
+  return sky;
+}
+
 type At = { lat: number; lon: number };
 /**
  * A place, and when a way was asked for the router's way to it. `why`: why there is no way, when there isn't. `mode`:
@@ -329,6 +352,7 @@ type Found = {
   km?: number;
   minutes?: number;
   steps?: Direction[];
+  stops?: Stop[];
   ferry?: boolean;
   road?: boolean;
   why?: string;
@@ -345,18 +369,28 @@ async function localFound(query: string, at: At | null): Promise<Found | null> {
   const hit = closestCalled(all, query, at?.lat, at?.lon);
   if (!hit) return null;
   const [, , , lat, lon] = hit.place;
-  return { name: hit.place[0], detail: named(hit.place), lat, lon, road: false, why: "I can't read the roads offline" };
+  return { name: hit.place[0], detail: named(hit.place), lat, lon, road: false, why: navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline" };
+}
+
+/** The nearest airport with scheduled flights, from the ones on this device, and when `route` the way to it. */
+async function nearestAirport(at: At, route: boolean, mode: Mode, via?: string): Promise<Found | null> {
+  const found = airportFor(await loadAirports().catch(() => [] as Airport[]), at);
+  if (!found) return null;
+  const airport = { name: `${found[1]} (${found[0]})`, detail: found[2], lat: found[3], lon: found[4] };
+  const way = route ? await wayAt(at, airport, airport.name, mode, via) : null;
+  return { ...airport, road: false, why: navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline", ...way, detail: airport.detail };
 }
 
 /**
  * The place a name means, and when `route` the router's way from `at` to it. Online, /api/way: a place with that very
  * name close to `at`, else the best known in the world (geo choosePlace). Offline, the cities Arcanus ships.
- * `at` null: no start to measure from or search around, only the world.
+ * `at` null: no start to measure from or search around, only the world. `within`: no way to a place farther than this.
  */
-async function resolvePlace(query: string, at: At | null, route: boolean, mode: Mode, via?: string): Promise<Found | null> {
+async function resolvePlace(query: string, at: At | null, route: boolean, mode: Mode, via?: string, within?: number): Promise<Found | null> {
+  if (at && terminalAsked(query) === "airport") return nearestAirport(at, route, mode, via);
   if (navigator.onLine) {
     try {
-      const params = new URLSearchParams({ q: query, profile: mode, ...(via ? { via } : {}), ...(at ? { lat: String(at.lat), lon: String(at.lon) } : {}), ...(route ? {} : { route: "0" }) });
+      const params = new URLSearchParams({ q: query, profile: mode, ...(via ? { via } : {}), ...(within ? { within: String(within) } : {}), ...(at ? { lat: String(at.lat), lon: String(at.lon) } : {}), ...(route ? {} : { route: "0" }) });
       const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
       if (res.ok) return (await res.json()) as Found;
       if (res.status === 404) return null;
@@ -366,6 +400,12 @@ async function resolvePlace(query: string, at: At | null, route: boolean, mode: 
   }
   return localFound(query, at);
 }
+
+/** That a place wasn't found, said for what was asked: a name, or a kind of place near you. */
+const notFound = (query: string) => {
+  const kind = terminalAsked(query);
+  return kind ? `I found no ${kind} within ${kind === "airport" ? 300 : TERMINAL_KM} km${navigator.onLine ? "" : ", but I'm offline"}.` : `I couldn't find a place called ${query}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
+};
 
 const completed = new Lru<string, Hit[]>(60);
 let heard: Hit[] = []; // the place search's last answer: while you type on, what still fits stays in the list
@@ -391,10 +431,10 @@ export async function suggestPlaces(begun: string, ask: boolean) {
 }
 
 /** The router's answer for the way between two points, found or not (`road`, `why`); null offline or when it fails. */
-async function wayAt(a: At, b: At, name: string, mode: Mode): Promise<Found | null> {
+async function wayAt(a: At, b: At, name: string, mode: Mode, via?: string, daytime = false): Promise<Found | null> {
   if (!navigator.onLine) return null;
   try {
-    const params = new URLSearchParams({ to: `${b.lat},${b.lon}`, name, lat: String(a.lat), lon: String(a.lon), profile: mode });
+    const params = new URLSearchParams({ to: `${b.lat},${b.lon}`, name, lat: String(a.lat), lon: String(a.lon), profile: mode, ...(via ? { via } : {}), ...(daytime ? { daytime: "1" } : {}) });
     const res = await fetch(`/api/way?${params}`, { headers: { "x-arcanus": "way" } });
     return res.ok ? ((await res.json()) as Found) : null;
   } catch {
@@ -412,34 +452,42 @@ async function driveTo(a: At, b: At, name: string): Promise<Found | null> {
 export type Spot = { name: string; lat: number; lon: number };
 let latest = 0; // a newer way, pin or clear wins over one still being found
 
-/** The road between a point and an airport: the router's, else a straight line with no time. None within a km. */
-async function ground(a: At, b: At, name: string): Promise<Ground | null> {
+/** The way between a point and an airport: the router's, else a straight line with no time. None within a km. `by`
+ *  transit: the trains and buses there, with their stations, or the drive where no timetable covers it. */
+async function ground(a: At, b: At, name: string, by: "driving" | "transit"): Promise<Ground | null> {
   const crow = distanceKm(a.lat, a.lon, b.lat, b.lon);
   if (crow < 1) return null;
-  const drive = await driveTo(a, b, name);
-  if (drive?.legs && drive.km != null && drive.minutes != null) return { legs: drive.legs, km: drive.km, minutes: drive.minutes };
+  const way = await wayAt(a, b, name, by, undefined, true); // the flight's hour isn't known, but it isn't now
+  if (way?.road && way.legs && way.km != null && way.minutes != null) return { legs: way.legs, km: way.km, minutes: way.minutes, ...(way.mode === "transit" ? { steps: way.steps, stops: way.stops } : {}) };
   return { legs: [{ mode: "straight", line: [[a.lon, a.lat], [b.lon, b.lat]] }], km: crow, minutes: null };
 }
 
-/** The way by air: the airports either end would use, and the drive to and from them. Null when there is no flight to take. */
-async function fly(from: At, to: At) {
-  const all = await loadAirports().catch(() => [] as Airport[]);
-  const [a, b] = [airportFor(all, from), airportFor(all, to)];
-  if (!a || !b || a[0] === b[0]) return null;
-  const [lead, tail] = await Promise.all([ground(from, { lat: a[3], lon: a[4] }, a[1]), ground({ lat: b[3], lon: b[4] }, to, b[1])]);
-  return flightPlan(a, b, lead, tail);
+/** The way by air, on the routes airlines fly, and the way to and from the airports. Null when no flight goes there. */
+async function fly(from: At, to: At, by: "driving" | "transit") {
+  const [all, flown] = await Promise.all([loadAirports().catch(() => [] as Airport[]), loadRoutes().catch(() => null)]);
+  const flights = flown ? flightRoute(all, flown, from, to) : directFlight(all, from, to);
+  if (!flights) return null;
+  const [a, b] = [flights[0].from, flights[flights.length - 1].to];
+  const [lead, tail, open] = await Promise.all([ground(from, { lat: a[3], lon: a[4] }, a[1], by), ground({ lat: b[3], lon: b[4] }, to, b[1], by), loadSky().catch(() => null)]);
+  const { path, air, partial, ...way } = flightPlan(flights, lead, tail, open);
+  const flight: Flown = { path, air, partial, routed: !!flown, asOf: flown?.updated };
+  return { ...way, flight };
 }
 
 /** Near the start, the town and its city say which ("Toril, Davao City"); far off, the region and country do. */
 const FAR_KM = 300;
+/** With no way of travel named: past this, in a straight line, the road isn't even asked for… */
+const ROAD_KM = 2500;
+/** …and a drive of more minutes than this gives way to a flight. */
+const LONG_DRIVE = 12 * 60;
 const labelOf = (found: Found, at: At | null) => placeLabel(found, !at || distanceKm(at.lat, at.lon, found.lat, found.lon) > FAR_KM);
 
 /**
  * Open the way `ask` describes: this device to a place, or one place to another anywhere in the world, the way it
  * asks to travel. Draws the way and its turns on the world map, each stretch as what it is, and returns only the part
- * that was asked. Asked to fly, or where no road goes and it's far enough (an ocean between), the flight between the
- * airports either end would use. Where there is no way at all, the great circle, and the straight-line distance said
- * as one, with no time.
+ * that was asked. Asked to fly, or where no road goes and it's far enough (an ocean between), or where nobody would drive
+ * and you didn't say to, the flights airlines have between the two ends. Where there is no way at all, the great circle,
+ * and the straight-line distance said as one, with no time.
  *
  * `ends`: points the map already has, in place of names to search. `keep`: draw nothing unless there is a road (a
  * reroute keeps the old way on screen).
@@ -458,36 +506,44 @@ export async function showWay(ask: TripAsk, ends: { from?: Spot; to?: Spot } = {
     const origin = await resolvePlace(ask.from, fix, false, ask.mode);
     if (!origin) {
       set(null);
-      return `I couldn't find a place called ${ask.from}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
+      return notFound(ask.from);
     }
     from = { name: labelOf(origin, fix), lat: origin.lat, lon: origin.lon };
     start = from;
   }
   const flying = ask.mode === "flying";
+  const open = ask.mode === "driving" && !ask.byCar; // no way of travel named: the one that makes sense
   const spot = ends.to;
+  const offered = spot && !flying && !(open && distanceKm(from.lat, from.lon, spot.lat, spot.lon) > ROAD_KM);
   const dest: Found | null = spot
-    ? ((!flying && (await wayAt(from, spot, spot.name, ask.mode))) || { ...spot, detail: "", road: false, why: navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline" })
-    : await resolvePlace(ask.to, start, !flying, ask.mode, ask.via);
+    ? ((offered && (await wayAt(from, spot, spot.name, ask.mode))) || { ...spot, detail: "", road: false, why: !offered ? undefined : navigator.onLine ? "the route service didn't answer" : "I can't read the roads offline" })
+    : await resolvePlace(ask.to, start, !flying, ask.mode, ask.via, open ? ROAD_KM : undefined);
   if (!dest) {
     set(null);
-    return `I couldn't find a place called ${ask.to}${navigator.onLine ? "" : " in the cities I keep offline"}.`;
+    return notFound(ask.to);
   }
   const to = labelOf(dest, start);
   const straight = distanceKm(from.lat, from.lon, dest.lat, dest.lon);
-  type Way = { legs: Leg[]; km: number; minutes: number; mode: Mode; steps?: Direction[]; note?: string; ferry?: boolean; leave?: string };
+  type Way = { legs: Leg[]; km: number; minutes: number; mode: Mode; steps?: Direction[]; stops?: Stop[]; flight?: Flown; note?: string; ferry?: boolean; leave?: string };
   const routed = (f: Found | null): Way | null =>
-    f?.road && f.legs?.length && f.km != null && f.minutes != null ? { legs: f.legs, km: f.km, minutes: f.minutes, steps: f.steps, mode: f.mode ?? ask.mode, note: f.note, ferry: f.ferry, leave: f.leave } : null;
+    f?.road && f.legs?.length && f.km != null && f.minutes != null ? { legs: f.legs, km: f.km, minutes: f.minutes, steps: f.steps, stops: f.stops, mode: f.mode ?? ask.mode, note: f.note, ferry: f.ferry, leave: f.leave } : null;
   let way = routed(dest);
-  let why = dest.why;
+  let why = open && straight > ROAD_KM ? undefined : dest.why; // so far off the road was never a question
   if (flying && straight < FLY_KM) {
     // Too close to fly: the drive, said so.
     const drive = routed(await driveTo(from, dest, to));
     way = drive && { ...drive, mode: "driving", note: "It's too close to fly: this is the drive." };
     if (!drive) why = "it's too close to fly, and the road router didn't answer";
-  } else if (!way && (flying || straight >= FLY_KM)) {
-    const air = await fly(from, dest);
-    if (air) way = { ...air, mode: "flying", note: flying ? undefined : `${why ? `${why.charAt(0).toUpperCase()}${why.slice(1)}` : `There's no way there ${ask.mode === "foot" ? "on foot" : "by road"}`}, so this is by air.` };
-    else if (flying) why = "there's no airport with scheduled flights near one end, or both ends use the same one";
+  } else {
+    // A drive of days nobody asked for: in place of the way named, or with none named.
+    const drive = way?.mode === "driving" && !ask.byCar && way.minutes > LONG_DRIVE ? way : null;
+    if ((!way || drive) && (flying || straight >= FLY_KM)) {
+      const air = await fly(from, dest, ask.mode === "transit" ? "transit" : "driving");
+      const because = [why, drive && `${why ? "the drive is" : "by road it's"} ${formatSpan(drive.minutes)}${drive.ferry ? " with ferries" : ""}`].filter(Boolean).join(", and ");
+      if (air) way = { ...air, mode: "flying", note: flying || !because ? undefined : `${because.charAt(0).toUpperCase()}${because.slice(1)}, so this is by air.` };
+      else if (flying) why = "no airline route I know of joins the airports near the two ends";
+      else if (!way) why ??= "it's too far to drive, and no airline route I know of goes there";
+    }
   }
   const said = wayReply({
     to,
@@ -503,18 +559,21 @@ export async function showWay(ask: TripAsk, ends: { from?: Spot; to?: Spot } = {
     note: way?.note,
     leave: way?.leave,
     also: dest.also,
+    flight: way?.flight,
   });
   if (keep && !way) return said.reply;
   const legs: Leg[] = way ? way.legs : [{ mode: "straight", line: greatCircle(from, dest) }];
   set({
     kind: way ? "road" : "straight",
     mode: way?.mode ?? ask.mode,
-    asked: ask.mode,
+    asked: open ? undefined : ask.mode,
     from,
     to: { name: to, lat: dest.lat, lon: dest.lon },
     legs,
     line: legs.flatMap((leg) => leg.line),
     steps: way?.steps,
+    stops: way?.stops,
+    flight: way?.flight,
     km: way?.km,
     minutes: way?.minutes,
     note: way?.note,
@@ -525,10 +584,12 @@ export async function showWay(ask: TripAsk, ends: { from?: Spot; to?: Spot } = {
   return said.reply;
 }
 
+/** The mode a button on the map asks for. None pressed yet: the way that makes sense. Drive pressed: the drive, however long. */
+const byButton = (mode?: Mode): Pick<TripAsk, "mode" | "byCar"> => (mode === "driving" ? { mode, byCar: true } : { mode: mode ?? "driving" });
 /** The map's Directions button: the way to a point it shows, from this device or a pinned start. Null when it was drawn, else why not. */
-export async function mapRoute(to: Spot, mode: Mode, from?: Spot): Promise<string | null> {
+export async function mapRoute(to: Spot, mode?: Mode, from?: Spot): Promise<string | null> {
   const before = trip.state.current;
-  const said = await showWay({ from: null, to: to.name, mode, part: "way" }, { to, from });
+  const said = await showWay({ from: null, to: to.name, part: "way", ...byButton(mode) }, { to, from });
   return trip.state.current === before ? said : null;
 }
 
@@ -538,7 +599,7 @@ export async function reroute() {
   const way = trip.state.current;
   if (way?.kind !== "road" || !gps.state.fix || Date.now() - rerouted < 15_000) return; // ponytail: at most one every 15 s, for the free router
   rerouted = Date.now();
-  await showWay({ from: null, to: way.to.name, mode: way.asked ?? "driving", part: "way" }, { to: way.to }, true);
+  await showWay({ from: null, to: way.to.name, part: "way", ...byButton(way.asked ?? way.mode ?? "driving") }, { to: way.to }, true);
 }
 
 /** Turn-by-turn: where this device is along the way shown (geo wayProgress). Null with no way or no fix. */
@@ -570,13 +631,16 @@ export function clearWay() {
 /**
  * Where a place in the world is: its region, country and coordinates, and how far it is from you when your position
  * is known (it isn't waited for: the question is about the place). Pins it on the world map. Null when no place has
- * that name, so the question goes to the chat instead. `known`: the very place, picked from the suggestions.
+ * that name, so the question goes to the chat instead. `known`: the very place, picked from the suggestions. The nearest
+ * station or airport is about where you are, so that does wait for your position, and says when there is none.
  */
 export async function showPlace(name: string, known?: Spot & { detail: string }): Promise<string | null> {
   const mine = ++latest;
-  const fix = gps.state.fix;
+  const nearby = !known && terminalAsked(name);
+  const fix = nearby ? await locate() : gps.state.fix;
+  if (nearby && !fix) return noFixReason();
   const found: Found | null = known ?? (await resolvePlace(name, fix, false, "driving"));
-  if (!found) return null;
+  if (!found) return nearby ? notFound(name) : null;
   const km = fix ? distanceKm(fix.lat, fix.lon, found.lat, found.lon) : null;
   const reply = placeLine({ ...found, km, also: found.also });
   if (mine === latest) trip.set({ current: { kind: "place", from: null, to: { name: labelOf(found, null), lat: found.lat, lon: found.lon }, legs: [], line: [], label: reply, reply } });

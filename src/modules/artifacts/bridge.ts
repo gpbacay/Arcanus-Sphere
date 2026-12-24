@@ -112,7 +112,7 @@ const spot = (value: unknown): Spot => {
   if (!(Math.abs(Number(lat)) <= 90 && Math.abs(Number(lon)) <= 180)) throw new Error("That isn't a place on the map.");
   return { name: String(name ?? "the pin").slice(0, 80), lat: Number(lat), lon: Number(lon) };
 };
-const WAYS = ["driving", "transit", "foot", "cycling"] as const;
+const WAYS = ["driving", "transit", "foot", "cycling", "flying"] as const;
 
 // The tile servers the world map draws from, by tile number only, and the world outline Arcanus ships.
 const FETCHABLE = [
@@ -198,7 +198,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
     const at = spot({ lat, lon });
     return dropPin(at.lat, at.lon);
   },
-  "map.route": onGesture((to: unknown, mode: string, from?: unknown) => mapRoute(spot(to), WAYS.find((w) => w === mode) ?? "driving", from ? spot(from) : undefined)),
+  "map.route": onGesture((to: unknown, mode: string, from?: unknown) => mapRoute(spot(to), WAYS.find((w) => w === mode), from ? spot(from) : undefined)),
   "map.reroute": () => reroute(),
   "map.progress": (from: number) => progress(Math.max(0, Math.trunc(Number(from)) || 0)),
   "map.clear": () => clearWay(),
