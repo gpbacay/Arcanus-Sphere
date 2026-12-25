@@ -142,6 +142,10 @@ export function linkGraph(notes: Note[], files: string[] = notes.map((n) => n.pa
   return { nodes: [...nodes.values()], edges };
 }
 
+/** The node a [[link]] in the note `from` leads to, by the same rule: the note it means, else the one not written yet. */
+export const linked = (target: string, from: string, g: Graph) =>
+  resolve(target, g.nodes.map((n) => n.id).filter((id) => MD.test(id)), from) ?? `?${key(target.replace(/#.*$/, "").trim())}`;
+
 /**
  * Folders, the files inside them, and the edges between files (linkGraph). A folder's edge is to each file and folder
  * directly under it. `texts` are the files read: notes for their links, code for its imports.
@@ -277,20 +281,22 @@ const SAID: Record<Exclude<Kind, "folder">, [out: string, back: string]> = {
   mention: ["Names", "Named in"],
 };
 
+/** What a file joins and how, each way a group of its own. Not the folder it is in, nor what a folder holds. */
+export const relations = (id: string, g: Graph): { said: string; ids: string[] }[] =>
+  (Object.keys(SAID) as (keyof typeof SAID)[])
+    .flatMap((kind) => [
+      { said: SAID[kind][0], ids: g.edges.filter(([a, , k]) => a === id && k === kind).map(([, b]) => b) },
+      { said: SAID[kind][1], ids: g.edges.filter(([, b, k]) => b === id && k === kind).map(([a]) => a) },
+    ])
+    .filter((r) => r.ids.length);
+
 /** Where a file sits among the others, in a few lines a model reads in place of the files themselves. "" when nothing joins it. */
 export function describe(id: string, g: Graph, most = 12): string {
   const shown = (ids: string[]) => {
     const names = ids.map((p) => (p.startsWith("?") ? `${p.slice(1)} (not written yet)` : p));
     return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", ");
   };
-  return (Object.keys(SAID) as (keyof typeof SAID)[])
-    .flatMap((kind) => {
-      const out = g.edges.filter(([a, , k]) => a === id && k === kind).map(([, b]) => b);
-      const back = g.edges.filter(([, b, k]) => b === id && k === kind).map(([a]) => a);
-      return [out.length ? `${SAID[kind][0]}: ${shown(out)}` : "", back.length ? `${SAID[kind][1]}: ${shown(back)}` : ""];
-    })
-    .filter(Boolean)
-    .join("\n");
+  return relations(id, g).map(({ said, ids }) => `${said}: ${shown(ids)}`).join("\n");
 }
 
 export type Point = { x: number; y: number; z: number };

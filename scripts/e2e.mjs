@@ -253,9 +253,9 @@ try {
   // The models: a first run downloads them unless `npm run models` put them on this server.
   // The heading is the first button of the trace; its rows are buttons too.
   const heading = () => page(`document.querySelector(".msg[data-kind=boot] .msg-trace button")?.textContent ?? ""`);
-  // Three, or four when speech to text, which loads after them, is already here.
+  // Three, or more when those that load after them (speech to text, then the eyes) are already here.
   const boot = await until("the models to load", async () => ((await heading()).startsWith("Boot log") ? heading() : ""), offline && smollm ? 60 : offline ? 300 : 900);
-  if (!/[34]\/4 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
+  if (!/[3-6]\/6 ready/.test(boot)) throw new Error(`A model failed: ${boot} · ${await text(".msg[data-kind=boot] .msg-trace")}`);
   log(`models ready ${since()}: ${boot}`);
 
   if (shots) {
@@ -272,7 +272,7 @@ try {
     const capital = await ask("what is the capital of the Philippines?", 60).catch((err) => ({ reply: `(no reply: ${err.message})`, trace: "" }));
     log(`shots: capital: ${capital.reply} · trace: ${capital.trace.replace(/\s+/g, " ").slice(0, 300)}`);
     // The Artifacts pane opens its tabs a moment after the chat: wait for the AR Engine, or the chat isn't drawn yet.
-    await until("the AR Engine tab", () => page(`!!document.querySelector(".artifacts-pane[data-float]")`), 30).catch(() => log("shots: the AR Engine tab never showed"));
+    await until("the AR Engine tab", () => page(`!!document.querySelector(".artifacts-pane[data-flush]")`), 30).catch(() => log("shots: the AR Engine tab never showed"));
     await sleep(500);
     await shoot("desktop.png");
     // A message's actions show on hover: the mouse over the first of the two user messages.

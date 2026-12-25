@@ -1,7 +1,7 @@
 // Model weights are downloaded once: a cut download continues from where it stopped, and a file already on the device
 // asks no server. With a cache, a server and a lock made up. Run: node src/shared/model-store.check.ts
 import assert from "node:assert/strict";
-import { keep, keepWeights, modelCache } from "./model-store.ts";
+import { keep, keepSmall, keepWeights, modelCache, modelFile } from "./model-store.ts";
 
 const entries = new Map<string, Response>();
 let full = false;
@@ -109,5 +109,24 @@ reset();
 entries.set("https://huggingface.co/a/b/resolve/main/weights", new Response(BYTES));
 assert.deepEqual(await keepWeights(env, "a/b", [["weights"]], () => {}), ["weights"]);
 assert.deepEqual(asked, []);
+
+// A small file whose length the server doesn't say (it sends it compressed) is kept too, and asked for once.
+reset();
+const lengths = globalThis.fetch;
+Object.defineProperty(globalThis, "fetch", { value: async () => (asked.push("all"), new Response(BYTES)), configurable: true });
+await keepSmall("a/b", ["config.json"]);
+await keepSmall("a/b", ["config.json"]);
+assert.deepEqual(asked, ["all"]);
+assert.deepEqual(await read([...entries.keys()][0]), BYTES);
+Object.defineProperty(globalThis, "fetch", { value: lengths, configurable: true });
+
+// One file as bytes: downloaded once, then read from here, with no network too.
+reset();
+assert.deepEqual(await modelFile("a/b", "weights", () => {}), BYTES);
+online.onLine = false;
+assert.deepEqual(await modelFile("a/b", "weights", () => {}), BYTES);
+assert.deepEqual(asked, ["all"]);
+online.onLine = true;
+await assert.rejects(modelFile("a/b", "missing", () => {}), /Neither this server nor Hugging Face/);
 
 console.log("model store ok");

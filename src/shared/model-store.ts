@@ -15,6 +15,8 @@ const REVISIONS: Record<string, string> = {
   "HuggingFaceTB/SmolLM2-360M-Instruct": "a10cc1512eabd3dde888204e902eca88bddb4951",
   "onnx-community/Qwen3-0.6B-ONNX": "79346d370dfae34801d26993fda9ae2372900fd0",
   "onnx-community/moonshine-tiny-ONNX": "a6da1241cd305dcd64eab1edbd615f2bb9aabb95",
+  "HuggingFaceTB/SmolVLM2-256M-Video-Instruct": "9cda5c165b28c68a52e9bb542d2b89f0f6963709",
+  "Younicorn/rf-detr-seg-nano-ONNX": "ca884e906b9efdcad02547547202cdad3dd50af7",
 };
 
 const partKey = (url: string, n: number) => `${url}?part=${n}`;
@@ -134,6 +136,39 @@ export async function keep(urls: string[], onBytes: (loaded: number, total: numb
   });
 }
 
+const local = (repo: string, file: string) => `${MODELS_PATH}${repo}/${file}`;
+const remote = (repo: string, file: string, revision = REVISIONS[repo] ?? "main") => `https://huggingface.co/${repo}/resolve/${revision}/${file}`;
+
+/** Either address Transformers.js may have kept a file under. */
+const here = async (repo: string, file: string) => Boolean((await modelCache.match(local(repo, file))) ?? (await modelCache.match(remote(repo, file, "main"))));
+const keeps = () => typeof caches !== "undefined" && Boolean(navigator.locks);
+/** Whether all of these are on this device, asked without downloading anything. */
+export const isKept = async (repo: string, files: string[]) => keeps() && (await Promise.all(files.map((file) => here(repo, file)))).every(Boolean);
+const nowhere = (repo: string) => new Error(`Neither this server nor Hugging Face has ${repo}`);
+
+/** Keep a model's small files (its settings, its words) on this device. In one go each: a server may send text compressed,
+ *  and then its length isn't the file's, which `keep` goes by. */
+export async function keepSmall(repo: string, files: string[]) {
+  if (!keeps()) return;
+  await Promise.all(
+    files.map(async (file) => {
+      if (await here(repo, file)) return;
+      const res = await ask([local(repo, file), remote(repo, file)], 0, AbortSignal.timeout(STALL));
+      if (!res) throw nowhere(repo);
+      await modelCache.put(local(repo, file), new Response(await res.blob()));
+    }),
+  );
+}
+
+/** One file of a model as bytes, for a runtime that takes them, kept on this device first where the browser can. */
+export async function modelFile(repo: string, file: string, onBytes: (loaded: number, total: number) => void): Promise<Uint8Array> {
+  const addresses = [local(repo, file), remote(repo, file)];
+  if (keeps()) await keep(addresses, onBytes); // at once when it is here
+  const found = keeps() ? await modelCache.match(addresses[0]) : await ask(addresses, 0, new AbortController().signal);
+  if (!found) throw nowhere(repo);
+  return new Uint8Array(await found.arrayBuffer());
+}
+
 /**
  * Keep one of a model's sets of weight files on this device: the first already here, else the first a server has, so a
  * copy kept before is never downloaded again for a better one. Sets Transformers.js (`env`) to read from here. Null
@@ -145,24 +180,20 @@ export async function keepWeights(
   variants: string[][],
   onBytes: (loaded: number, total: number) => void,
 ): Promise<string[] | null> {
-  if (typeof caches === "undefined" || !navigator.locks) return null;
+  if (!keeps()) return null;
   env.useCustomCache = true;
   env.customCache = modelCache;
-  const local = (file: string) => `${MODELS_PATH}${repo}/${file}`;
-  const remote = (file: string, revision: string) => `https://huggingface.co/${repo}/resolve/${revision}/${file}`;
-  // Either address Transformers.js may have kept it under.
-  const here = async (file: string) => Boolean((await modelCache.match(local(file))) ?? (await modelCache.match(remote(file, "main"))));
   for (const files of variants) {
-    if ((await Promise.all(files.map(here))).every(Boolean)) return files;
+    if ((await Promise.all(files.map((file) => here(repo, file)))).every(Boolean)) return files;
   }
   for (const files of variants) {
     const missing: string[] = [];
-    for (const file of files) if (!(await here(file))) missing.push(file);
+    for (const file of files) if (!(await here(repo, file))) missing.push(file);
     // Together, and nothing is said until each has told its size: the percentage is of the whole download.
     const sizes = new Map<string, [number, number]>();
     const got = await Promise.all(
       missing.map((file) =>
-        keep([local(file), remote(file, REVISIONS[repo] ?? "main")], (loaded, total) => {
+        keep([local(repo, file), remote(repo, file)], (loaded, total) => {
           sizes.set(file, [loaded, total]);
           if (sizes.size < missing.length) return;
           const all = [...sizes.values()];
@@ -172,5 +203,5 @@ export async function keepWeights(
     );
     if (got.every(Boolean)) return files;
   }
-  throw new Error(`Neither this server nor Hugging Face has ${repo}`);
+  throw nowhere(repo);
 }

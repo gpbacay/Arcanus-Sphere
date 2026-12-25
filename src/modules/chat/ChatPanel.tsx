@@ -1,16 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { llm } from "@/modules/llm";
 import { useOnline } from "@/modules/offline";
 import { offlineMode } from "@/shared/net";
 import { voice } from "@/modules/voice";
 import { bars } from "@/shared/bar";
-import { barFor, CHAT, chatBuiltIn, chatDocks, chatInTabs, chatShown, closePane, editorInArtifacts, pane, usePlace } from "@/shared/pane";
+import { barFor, CHAT, chatBuiltIn, chatDocks, chatInTabs, chatShown, closePane, editorInArtifacts, openPane, pane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
 import { AtRight } from "@/shared/ui/panel-icons";
 import { Answer, useKeepRead } from "./Answer";
+import { attachMedia, bringsFiles } from "./attach";
 import { useBarPlace } from "./Bar";
 import { ChatTabs, Recent, toTheRight } from "./ChatTabs";
 import { Composer } from "./Composer";
@@ -35,19 +36,19 @@ function useMood(): Mood {
 export function ChatPanel() {
   const [collapsed, setCollapsed] = useState(false);
   const mood = useMood();
-  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, floating over the AR Engine, which
-  // it is part of, and in the code editor as a column, or as one of its tabs, over the room that has for it (placeChat). Behind
-  // any other tab it is hidden (globals.css), not unmounted.
+  // A tab of the Artifacts, drawn over that pane: under its strip while the tab is chosen, and in the code editor as a column,
+  // or as one of its tabs, over the room that has for it (placeChat). On a phone it floats over the AR Engine, Arcanus's body.
+  // Behind any other tab it is hidden (globals.css), not unmounted.
   const own = usePlace("chat");
   const under = usePlace("artifacts");
   const whole = useStore(pane, (s) => s.artifact === CHAT);
   const among = useStore(pane, chatInTabs); // the code editor's files
   const tab = whole || among; // with a whole pane to itself
-  const builtIn = useStore(pane, (s) => chatBuiltIn(s.artifact));
+  const builtIn = useStore(pane, (s) => chatBuiltIn(s.artifact, s.narrow));
   const docked = useStore(pane, (s) => !s.narrow && chatDocks(s.artifact) && !chatInTabs(s));
   const folded = collapsed && !tab && !docked;
   const fresh = useFresh() && (tab || docked); // over the sphere the field stays at the foot, clear of it
-  // On an artifact with a search field (the map, the search engine, the Graph Engine) the message box is drawn in that field's
+  // On an artifact with a search field (the AR Engine, the map, the search engine, the Graph Engine) the message box is drawn in that field's
   // place and is both (shared/bar.ts), with the answer under it. The header and the conversation aren't there, nor is any of
   // it until the field's place is known.
   const over = useStore(pane, barFor);
@@ -56,6 +57,7 @@ export function ChatPanel() {
   const panel = useRef<HTMLElement>(null);
   const short = useBarPlace(panel, bar);
   const { at, wide, front } = bar ? under : own;
+  const dropping = useDrops();
   useKeepRead(useStore(pane, (s) => (s.narrow ? s.front === CHAT : chatShown(s))) && !folded, over);
 
   // The header stays at the top and the composer at the bottom; minimizing hides only the thread between them.
@@ -63,7 +65,7 @@ export function ChatPanel() {
   // code editor it is at the top, with nothing above it, as in Cursor, and goes to the foot with the first message.
   // One tree for all of it, so the composer (and what you were typing) stays mounted.
   return (
-    <aside ref={panel} className="panel" id="chat-panel" data-bar={bar ? "" : undefined} data-min={folded || undefined} data-new={(fresh && tab) || undefined} data-fresh={(fresh && docked) || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at} aria-label="Arcanus chat">
+    <aside ref={panel} className="panel" id="chat-panel" data-bar={bar ? "" : undefined} data-min={folded || undefined} data-new={(fresh && tab) || undefined} data-fresh={(fresh && docked) || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} data-dropping={dropping || undefined} hidden={!at} aria-label="Arcanus chat">
       {over ? null : docked || among ? <ChatTabs strip={docked} /> : <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} onClose={tab || builtIn ? undefined : () => closePane(CHAT)} onSide={beside ? toTheRight : undefined} />}
       {over || folded ? null : !fresh ? <Thread /> : tab ? <Hello /> : null}
       <Composer bar={bar} short={short} docked={docked && !bar} hint={!docked && !among ? undefined : fresh ? "Plan, build, / for commands, @ for context" : "Add a follow-up"}>
@@ -72,6 +74,39 @@ export function ChatPanel() {
       <div className="ideas">{!fresh ? null : tab ? <Ideas /> : <Recent />}</div>
     </aside>
   );
+}
+
+/** A picture or a video dropped anywhere on Arcanus is attached to your message; left to itself, the browser would go to the
+ *  file and leave Arcanus. True while one is held over the page. */
+function useDrops() {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const watching = new AbortController();
+    const { signal } = watching;
+    window.addEventListener(
+      "dragover",
+      (e) => {
+        if (!bringsFiles(e.dataTransfer)) return; // a tab, moved about
+        e.preventDefault();
+        setOver(true);
+      },
+      { signal },
+    );
+    window.addEventListener("dragleave", (e) => e.relatedTarget === null && setOver(false), { signal });
+    window.addEventListener(
+      "drop",
+      (e) => {
+        setOver(false);
+        if (!bringsFiles(e.dataTransfer) || e.defaultPrevented) return;
+        e.preventDefault();
+        if (!pane.state.narrow && !chatShown(pane.state)) openPane(CHAT);
+        void attachMedia(e.dataTransfer!.files);
+      },
+      { signal },
+    );
+    return () => watching.abort();
+  }, []);
+  return over;
 }
 
 /** What the chat shows when it crashed: the sphere and the models keep running behind it. */

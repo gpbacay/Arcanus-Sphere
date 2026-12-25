@@ -13,6 +13,7 @@ import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lastShown, located, lore,
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
 import { allFound, engine, findFiles, findPc, foundCommand, openFound, noteSought, pcSearch, showQuery, type FoundCommand, type Found, type FoundRow, type PcAsk } from "@/modules/search";
 import { plannerAction, plannerCommand, type PlanCard } from "@/modules/planner";
+import { studioAction, studioCommand, type StudioCard } from "@/modules/studio";
 import { offlineMode, online } from "@/shared/net";
 import { openArtifact, openPane, showWork } from "@/shared/pane";
 import { challenge, plainText, type Page, type Result } from "@/shared/html";
@@ -27,9 +28,9 @@ import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } f
 /**
  * A skill's answer: a reply written without the language model, or facts for the language model to use. `source` names
  * where the facts came from (a web page, a search); without it they are facts about Arcanus. `map`: what the reply used
- * the world map for, shown under it as a small map that opens the real one; `planner`: the same for the Planner.
+ * the world map for, shown under it as a small map that opens the real one; `planner` and `studio`: the same for the Planner and the AR Engine.
  */
-export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; planner?: PlanCard; /** What was found on this computer, listed under the reply as rows to open. */ listed?: FoundRow[]; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
+export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; planner?: PlanCard; studio?: StudioCard; /** What was found on this computer, listed under the reply as rows to open. */ listed?: FoundRow[]; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
 
 export type Skill = Route & {
   /** Handle the message, or return null to hand it to the language model as plain chat. `guard` throws once the turn
@@ -368,6 +369,19 @@ export const SKILLS: Skill[] = [
     ...route("personality"),
     run() {
       return { step: { label: "Personality", description: "From the harness, not the language model" }, reply: personalityReply() };
+    },
+  },
+  {
+    ...route("studio"),
+    async run(text, guard) {
+      const command = studioCommand(text);
+      if (!command) return null;
+      try {
+        const done = await studioAction(command, guard);
+        return { step: { label: done.label, description: done.by ?? "The AR Engine's modeller, not the language model", results: done.results }, reply: done.reply, studio: done.card };
+      } catch (err) {
+        return { step: { label: "The AR Engine", description: errorText(err) }, reply: `I couldn't do that: ${errorText(err)}` };
+      }
     },
   },
   {

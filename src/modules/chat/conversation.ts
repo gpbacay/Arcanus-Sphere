@@ -10,8 +10,11 @@ import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
 import { AGENTS_FILE, automations, claimsPlanWork, closed, draftSentTooSoon, dropAutomations, CODED, goesWith, learnFrom, lessonBook, LINES, planNote, PLANNER, plannerChat, plannerCommand, plans, putAutomation, putBack, session, showPlanner, swarmAuto, team as teamAtWork, toldTo, writing as writingIn, type Automation, type PlanCard, type SessionMsg, type TeamPart } from "@/modules/planner";
+import { claimsStudioWork, studioCommand } from "@/modules/studio";
 import { go, SEARCH } from "@/modules/web";
+import { aboutShown, describe, lookAt, maybeShown, wordless } from "@/modules/vision";
 import { asLinks, type Result } from "@/shared/html";
+import { mediaKind } from "@/shared/media-kind";
 import { online } from "@/shared/net";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { claimsFileWork, lastMade, madeSentTooSoon, makeCommand, runAsked, saveCode, FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Made, type Skill } from "@/modules/workspace";
@@ -248,6 +251,11 @@ function aboutAttached(text: string, { files }: Reading) {
 async function attachedSections({ files }: Reading) {
   const sections: { label: string; text: string; priority: number }[] = [];
   for (const path of files) {
+    if (mediaKind(path)) {
+      // What writes here reads only text: it gets what the picture shows, in words.
+      sections.push({ label: `${FILE_LABEL}${shortPath(path)}`, text: clipAttached(await describe(path).catch((err: unknown) => `I couldn't look at it: ${errorText(err)}`)), priority: 0 });
+      continue;
+    }
     const tab = ide.state.tabs.find((t) => t.path === path);
     // An open tab whose text is still "" has not loaded; the file on disk is the one the user attached.
     const raw = (tab?.text?.trim() ? tab.text : "") || (await readFile(path).catch(() => "")) || "";
@@ -255,6 +263,24 @@ async function attachedSections({ files }: Reading) {
     if (text) sections.push({ label: `${FILE_LABEL}${shortPath(path)}`, text, priority: 0 });
   }
   return sections;
+}
+
+/** The pictures and videos a message came with, when they are all it came with: the message is about them, and what sees
+ *  answers it. With a text file beside them, the language model reads that and what they show (attachedSections). */
+function shownWith({ files, pinned }: Reading) {
+  const all = [...files, ...(pinned && !pinned.href && mediaKind(pinned.label) ? [pinned.label] : [])];
+  return all.every((path) => mediaKind(path)) ? [...new Set(all)] : [];
+}
+
+/** What a message with nothing attached can point back at: the picture open in front, or those looked at last. `just`: what I
+ *  said of them, when that was only now, so "what colour is it?" is about them. */
+function shownEarlier({ quiet }: Reading, prior: Msg[]) {
+  const front = ide.state.focus ? ide.state.activeRight : ide.state.active;
+  const said = (paths: string[]) => prior.filter((m) => m.seen?.some((s) => paths.includes(s.path))).map((m) => m.text).join(" ");
+  if (front && mediaKind(front) && !quiet.includes(front)) return { paths: [front], just: said([front]) };
+  const last = prior.findLast((m) => m.seen?.length);
+  const paths = last?.seen?.map((s) => s.path) ?? [];
+  return { paths, just: last && last === prior.findLast((m) => m.role === "assistant" && !m.kind) ? said(paths) : null };
 }
 
 /** The attached files, then one line that binds the question to them. Empty when nothing was attached. */
@@ -491,12 +517,12 @@ let engines: Engine[] = [];
 export const booting = new Store<{ id: string | null; steps: ThoughtStep[] }>({ id: null, steps: [] });
 
 /** One model as a step of the boot log: its size as the description, its state as the chip. */
-function engineStep({ name, detail, later, state: { state: s } }: Engine): ThoughtStep {
+function engineStep({ name, detail, later, waits = "when you talk", state: { state: s } }: Engine): ThoughtStep {
   if (s.off) return { label: name, description: detail, status: "pending", results: ["off"] };
   if (s.status === "ready") return { label: name, description: detail, results: [s.device === "webgpu" ? "WebGPU" : "ready"] };
   if (s.status === "loading") return { label: name, description: detail, status: "active", results: [loadingText(s)] };
   if (s.status === "error") return { label: name, description: `${detail} · ${s.error ?? "failed"} · /run retries`, results: ["failed"] };
-  if (later) return { label: name, description: detail, status: "pending", results: ["when you talk"] };
+  if (later) return { label: name, description: detail, status: "pending", results: [waits] };
   return { label: name, description: detail, status: "pending", results: ["waiting"] };
 }
 const engineSteps = () => engines.map(engineStep);
@@ -516,7 +542,7 @@ function watchBoot(chatId: string, id: string) {
       if (!done && !stopped) continue;
       settle(t, {
         failed: s.status === "error",
-        detail: s.off ? "off" : s.status === "error" ? s.error : e.later && s.status === "idle" ? "when you talk" : !done ? "boot stopped" : s.device === "webgpu" ? "ready · WebGPU" : "ready",
+        detail: s.off ? "off" : s.status === "error" ? s.error : e.later && s.status === "idle" ? (e.waits ?? "when you talk") : !done ? "boot stopped" : s.device === "webgpu" ? "ready · WebGPU" : "ready",
       });
       loads.delete(e);
     }
@@ -703,6 +729,7 @@ const NOTE_ASK = "Reply with only the text itself, as it should read on the page
 const BROKE = "That didn't run. Try it once more.";
 const NOT_DONE = 'I haven\'t done that: nothing was made or changed. Ask me plainly, like "create a folder named Notes", or use /mkdir and /write.';
 const NOT_PLANNED = "I haven't put anything on your planner for that. Say it with a time, like “I have a meeting at 10pm, mark my calendar and remind me”.";
+const NOT_BUILT = "I haven't made anything in the AR Engine for that. Name the thing, like “make a table 120 cm wide” or “make a 3D dragon”.";
 
 type Answering = {
   skill?: Skill;
@@ -761,9 +788,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
   };
   const warm = (line: string) => aloud() && voice.warm(line);
   const voicing = (parent: string | null, text?: string) => (aloud() ? voiced(parent, text) : () => undefined);
-  const finish = (text: string, trace: ThoughtStep[], { map, planner, listed, link, sources }: Pick<Msg, "map" | "planner" | "listed" | "link" | "sources"> = {}) => {
+  const finish = (text: string, trace: ThoughtStep[], { map, planner, studio, seen, listed, link, sources }: Pick<Msg, "map" | "planner" | "studio" | "seen" | "listed" | "link" | "sources"> = {}) => {
     if (stale()) return;
-    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, planner, listed: listed?.length ? listed : undefined, link: asLinks([link])?.[0], sources: asLinks(sources) });
+    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, planner, studio, seen, listed: listed?.length ? listed : undefined, link: asLinks([link])?.[0], sources: asLinks(sources) });
     setReply(chatId, null);
   };
   write(chatId, (chat) => ({
@@ -783,6 +810,28 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     ? thought("execute", at ? `Reads the ${skill.name}'s instructions` : `Running /${skill.name}`, { parents: [root], detail: skill.path })
     : thought("keep_best", "Hippocampus is deciding what this needs", { parents: [root], active: true });
 
+  /** Answer from pictures and videos, by looking at them (modules/vision): no language model, and nothing leaves this device. */
+  const lookOver = async (paths: string[], question: string) => {
+    const read: ThoughtStep = { label: "Read the message", description: user.text };
+    settle(decision, { content: "It is about what you showed me", detail: "answered by looking" });
+    const looking = thought("retrieve", paths.length === 1 ? `Looking at ${shortPath(paths[0])}` : `Looking at ${paths.length} things you showed me`, { parents: [decision], active: true, detail: "on this device", results: paths.map(shortPath) });
+    try {
+      const { text, shown, steps } = await lookAt(paths, question, { signal: run.signal, show: (now, so) => show([read, ...now], so) });
+      settle(looking, { detail: stale() ? "stopped" : steps.at(-1)?.description });
+      if (stale()) return;
+      const wrote = thought("generate", "Said what I saw", { parents: [looking], detail: "answered without the language model" });
+      say(text);
+      voicing(wrote)();
+      finish(text, [read, ...steps], { seen: shown });
+    } catch (err) {
+      settle(looking, stale() ? { detail: "stopped" } : { failed: true, detail: errorText(err) });
+      if (stale()) return;
+      const line = `I couldn't look at it. ${errorText(err)}`;
+      say(line);
+      finish(line, [read, { label: "Couldn't look at it", description: errorText(err) }]);
+    }
+  };
+
   let trace: ThoughtStep[] = [];
   try {
     // Called by name: "hey Arcanus" alone is answered as a call (answerCall); with more ("Arcanus, what time is it?")
@@ -801,6 +850,11 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     // A follow-up that names only a new subject ("how about America?") is read as the question it shortens, before
     // anything routes it, so Hippocampus, the almanac, the web and the model all get the whole question (brain followUp).
     const given = call?.rest || user.text;
+    // Shown a picture or a video, or asked about "the photo" shown before: looking at it is the answer.
+    const showed = skill || teamTask ? [] : shownWith(reading);
+    const before = skill || teamTask || reading.files.length || reading.pinned ? { paths: [], just: null } : shownEarlier(reading, prior);
+    if (showed.length) return await lookOver(showed, given);
+    if (before.paths.length && aboutShown(given, before.just)) return await lookOver(before.paths, given);
     // A yes to "Shall I open Calculator?" stands for the message it was asked about, which is answered now.
     const resolved = skill ? null : permitted(given, user.at) ?? followUp(given, meantOf(conversed(prior).filter((m) => m.role === "user").map((m) => m.text)));
     // My own name in a question is "you" (harness asYou), for the router and the model alike.
@@ -880,6 +934,8 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
         links = found.links;
       }
     }
+    // "What is it?", right after a picture, and nothing else I do answers it: it is about the picture.
+    if (before.just !== null && plan.route === "chat" && !plan.reply && !plan.facts?.length && !noted && !made && maybeShown(given)) return await lookOver(before.paths, given);
     // What is handed over (a file, a pinned page) is what the message is about.
     const handedOver = reading.files.length > 0 || Boolean(reading.pinned);
     // A new topic gets a conversation of its own, so nothing about the old one is read into its reply. Only for talk:
@@ -1202,6 +1258,10 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       text = NOT_PLANNED; // nor the planner
       say(text);
       voicing(generating, "Speaking what really happened")();
+    } else if (!skill && claimsStudioWork(text)) {
+      text = NOT_BUILT; // nor the AR Engine
+      say(text);
+      voicing(generating, "Speaking what really happened")();
     } else sayWritten();
     settle(generating, { content: "Wrote the reply", detail: result.cached ? "an earlier reply, recalled" : wrote.description });
     const checked = grounded
@@ -1329,7 +1389,7 @@ function forTeam(asked: string): Asked | null {
   if (!swarmAuto() || workspace.state.agents.length < 2 || !(cloudOn() || llm.size() === "qwen")) return null;
   const [planned, made] = [plannerCommand(asked), makeCommand(asked)];
   // "Plan a course, write its first lesson and review it" starts as a plan does, and is more than one.
-  if ((planned && !(planned.kind === "draft" && found.kinds.length > 2)) || deviceCommand(asked) || (made && made.kind !== "code")) return null;
+  if ((planned && !(planned.kind === "draft" && found.kinds.length > 2)) || studioCommand(asked) || deviceCommand(asked) || (made && made.kind !== "code")) return null;
   return found;
 }
 
@@ -2023,7 +2083,9 @@ function command(chatId: string, input: string) {
  *  that conversation, whatever it is about. */
 export function send(text: string, follow = false) {
   const current = currentChat();
-  const trimmed = text.trim().slice(0, MAX);
+  // A picture sent with no words is asked about, in words that show.
+  const kinds = held.state.files.flatMap((path) => mediaKind(path) ?? []);
+  const trimmed = text.trim().slice(0, MAX) || (kinds.length ? wordless(kinds) : "");
   if (!current || !trimmed) return false;
   if (/^\/\w/.test(trimmed)) {
     const run = (chat: Chat) => command(chat.id, trimmed);

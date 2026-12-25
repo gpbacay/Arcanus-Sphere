@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hideStage, showStage } from "@/shared/stage";
-import { startAr, type ArMode } from "./ar";
+import { startAr, type ArMode, type ArThing } from "./ar";
 
-export type ArSession = { kind: "world"; title: string } | { kind: "image"; title: string; imageUrl: string };
+/** `what`: a project of yours, with the orb in it or not. Without it, the orb alone. */
+export type ArSession = ({ kind: "world"; title: string } | { kind: "image"; title: string; imageUrl: string }) & { what?: ArThing };
 
-/** The AR page: a camera view with Arcanus's orb. The camera only starts after a tap. */
+/** "Shown at its own size", "at 12%": what a pinch does to a project. */
+const saySize = (times: number) => (Math.abs(times - 1) < 0.02 ? "Its own size" : times < 1 ? `${times < 0.1 ? (times * 100).toFixed(1) : Math.round(times * 100)}% of its size` : `${times.toFixed(1)} × its size`);
+
+/** The AR page: a camera view with Arcanus's orb, or a project of yours. The camera only starts after a tap. */
 export default function ArView({ session = null, problem = "", analyser = null, activity = 0, listening = 0, hearing = 0, onGesture, onProjected, children }: { session?: ArSession | null; problem?: string; analyser?: AnalyserNode | null; activity?: number; listening?: number; hearing?: number; onGesture?: () => void; onProjected?: () => void; children?: ReactNode }) {
   // The orb reads these every frame, so they live in refs: a new voice or busy state never restarts the camera.
   const analyserRef = useRef(analyser);
@@ -27,6 +31,7 @@ export default function ArView({ session = null, problem = "", analyser = null, 
   const [error, setError] = useState("");
   const [hint, setHint] = useState(true);
   const [locked, setLocked] = useState(false);
+  const [size, setSize] = useState<number | null>(null); // how large a project is shown
   const [seen, setSeen] = useState(false);
   const [placed, setPlaced] = useState(false); // image tracking: the orb has been on the picture at least once this camera run
   const sessionRef = useRef(session);
@@ -75,13 +80,14 @@ export default function ArView({ session = null, problem = "", analyser = null, 
         onReady: () => (showStage(), setPhase("running")),
         onError: fail,
         onLock: setLocked,
+        onSize: setSize,
         onSeen: (value) => {
           setSeen(value);
           if (!value) return;
           setPlaced(true);
           onProjected?.();
         },
-      }, { analyser: () => analyserRef.current, boost: () => activityRef.current, think: () => (activityRef.current > 0 ? 1 : 0), listen: () => listeningRef.current, hear: () => hearingRef.current }, mode);
+      }, { analyser: () => analyserRef.current, boost: () => activityRef.current, think: () => (activityRef.current > 0 ? 1 : 0), listen: () => listeningRef.current, hear: () => hearingRef.current }, mode, current.what);
       if (alive.current) stopRef.current = stop;
       else stop();
     } catch (cause) {
@@ -90,6 +96,8 @@ export default function ArView({ session = null, problem = "", analyser = null, 
     }
   };
 
+  /** What stands there, in words: the orb, or a project by its name. */
+  const it = session?.what?.model ? session.title : "the orb";
   if (!session) {
     return (
       <div className="ar">
@@ -116,11 +124,16 @@ export default function ArView({ session = null, problem = "", analyser = null, 
             !seen && <p className="ar-hint">Point the camera at the image</p>
           ) : locked ? (
             <p className="ar-hint" role="status">
-              Orb locked in place · tap it or anywhere to unlock
+              Locked in place · tap it or anywhere to unlock
             </p>
           ) : (
-            hint && <p className="ar-hint">Tap a surface to place the orb · drag it to move · tap it to lock it in place · pinch to resize · twist to turn</p>
+            hint && <p className="ar-hint">Tap a surface to place {it} · drag it to move · tap it to lock it in place · pinch to resize · twist to turn</p>
           )}
+          {size !== null && session.kind !== "image" ? (
+            <p className="ar-size" role="status">
+              {saySize(size)}
+            </p>
+          ) : null}
           {(session.kind !== "image" || placed) && children}
         </>
       ) : (
@@ -129,9 +142,9 @@ export default function ArView({ session = null, problem = "", analyser = null, 
           {phase === "error" ? (
             <p role="alert">{error}</p>
           ) : session.kind === "image" ? (
-            <p>Allow the camera, then point it at the target image. The orb appears on the image and stays with it.</p>
+            <p>Allow the camera, then point it at the target image. {it.charAt(0).toUpperCase() + it.slice(1)} appears on the image and stays with it.</p>
           ) : (
-            <p>Allow the camera, then move your phone slowly so it can find the floor. The orb appears in front of you.</p>
+            <p>Allow the camera, then move your phone slowly so it can find the floor. {it.charAt(0).toUpperCase() + it.slice(1)} appears in front of you.</p>
           )}
           <button type="button" className="btn btn-primary" disabled={phase === "starting"} onClick={() => (onGesture?.(), void start())}>
             {phase === "starting" ? "Starting…" : phase === "error" ? "Try again" : "Start AR"}

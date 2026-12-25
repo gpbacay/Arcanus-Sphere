@@ -92,7 +92,13 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     id: "smollm2",
     title: "Language model: SmolLM2 or Qwen3",
     content:
-      "I write open answers, including who made me, with Qwen3-0.6B on your graphics chip (WebGPU); it takes a minute or two to start, so SmolLM2-135M answers until it is ready. On a phone or tablet (unless you turn on Load Qwen3 anyway), without WebGPU, or when you choose it in Settings, I use SmolLM2 Q4 on the CPU instead: the 135M model, or the larger 360M one. In live voice that is a sentence or two, written from the conversation so far and the notes I recall for what you said. It reads and writes text only: I cannot look at images.",
+      "I write open answers, including who made me, with Qwen3-0.6B on your graphics chip (WebGPU); it takes a minute or two to start, so SmolLM2-135M answers until it is ready. On a phone or tablet (unless you turn on Load Qwen3 anyway), without WebGPU, or when you choose it in Settings, I use SmolLM2 Q4 on the CPU instead: the 135M model, or the larger 360M one. In live voice that is a sentence or two, written from the conversation so far and the notes I recall for what you said. It reads and writes text only: pictures and videos are seen by two other models of mine.",
+  },
+  {
+    id: "vision",
+    title: "Seeing: pictures, photos, images and videos",
+    content:
+      "Yes, I can see images. Attach a picture or a video to a message with +, paste it, or drop it on me, and ask what is in it. SmolVLM2-256M answers questions about it in words, and RF-DETR Seg Nano finds, counts and outlines 80 everyday kinds of thing in it, like people, cars, cats and cups. Of a video I look at a few moments, not at every frame, and I hear nothing in it. Both models run on your device, so it works offline and your pictures are never uploaded. They are small: I can miss things, and misread small print.",
   },
   {
     id: "arc1",
@@ -119,6 +125,12 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
       "My body is the Arcanus Sphere, a holographic orb of gold circuit traces on three nested shells, with loose broken rings and a glowing core eye. The shape is a GLB model, drawn with Three.js shaders and bloom. Every shell and ring moves on its own axes at its own speed. While I think they turn faster, and while I speak, swells roll across the shells and round the rings in waves, as if the orb were talking.",
   },
   {
+    id: "ar",
+    title: "The AR Engine: AR projects, 3D objects, animation, CAD and blueprints",
+    content:
+      "My AR Engine keeps your AR projects. My orb is the first one; start as many more as you like, each with its own things in it. Ask me for a 3D object and I build it to the size you say, like “make a 3D table 120 cm wide with 4 chairs”, “a gear with 24 teeth” or “a floor plan for a 2 bedroom house”, then change it: “make it taller”, “paint the chairs blue”, “undo”. I animate it too: “make it spin”, “make the rocket take off after 2 seconds”, “twice as fast”, “stop the animation”. The first page has all your projects. Open one and it has its own page: its objects at the left, the inspector at the right with sizes, place and animation, and the timeline at the foot, where you drag clips and record keyframes. I draw the blueprint of any of them with its sizes, and save it as STL for a 3D printer, GLB with its animation for other 3D programs, or SVG and DXF for paper and CAD. View in AR puts a project in your room through your phone's camera, or on a printed picture. I build solids with Manifold, an open source geometry library that runs in your browser, so it works offline and nothing is uploaded. What I have no recipe for, like a dragon, needs Qwen3 or your own cloud model to write it from solids.",
+  },
+  {
     id: "thoughts",
     title: "Chain of thought",
     content:
@@ -128,13 +140,13 @@ export const KNOWLEDGE: { id: string; title: string; content: string }[] = [
     id: "source",
     title: "Source code and the editor",
     content:
-      "My own source code is in my files, at .arcanus/source, whenever I am opened at localhost on the computer I run from. The File System is my IDE: a code editor with tabs, and a Git view that shows what changed and commits, pulls and pushes. Saving a file there changes the code I am running. I can open, search, change and commit my code when you ask: say open your source code, find a word in your code, what branch are you on, or commit your changes saying a message, or use /source, /open, /find, /replace and /git. My language model is too small to write code, so the words of an edit come from you. I am a Next.js and React app: src/app is the page, src/modules/brain is Hippocampus and what I know, src/modules/chat is the conversation, src/modules/llm is SmolLM2, src/modules/voice is Paradee, src/modules/listen is Moonshine, src/modules/sphere is my orb, src/modules/workspace is my files, editor and git, src/modules/web is the browser, and src/modules/harness is who I am allowed to be.",
+      "My own source code is in my files, at .arcanus/source, whenever I am opened at localhost on the computer I run from. The File System is my IDE: a code editor with tabs, and a Git view that shows what changed and commits, pulls and pushes. Saving a file there changes the code I am running. I can open, search, change and commit my code when you ask: say open your source code, find a word in your code, what branch are you on, or commit your changes saying a message, or use /source, /open, /find, /replace and /git. My language model is too small to write code, so the words of an edit come from you. I am a Next.js and React app: src/app is the page, src/modules/brain is Hippocampus and what I know, src/modules/chat is the conversation, src/modules/llm is SmolLM2, src/modules/vision is how I see pictures, src/modules/voice is Paradee, src/modules/listen is Moonshine, src/modules/sphere is my orb, src/modules/studio is my AR projects and what I build in 3D, src/modules/workspace is my files, editor and git, src/modules/web is the browser, and src/modules/harness is who I am allowed to be.",
   },
   {
     id: "stack",
     title: "Tech stack",
     content:
-      "I am a Next.js and React app built with Three.js, Transformers.js, ONNX Runtime Web, Paradee and ARCANE (ARC 1, Hippocampus, Occipital). My language and voice models run in Web Workers so my sphere stays smooth.",
+      "I am a Next.js and React app built with Three.js, Transformers.js, ONNX Runtime Web, Paradee and ARCANE (ARC 1, Hippocampus, Occipital). My language, vision and voice models run in Web Workers so my sphere stays smooth.",
   },
 ];
 

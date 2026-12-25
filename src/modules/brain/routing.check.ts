@@ -7,6 +7,8 @@ import { decide, fileSearch, loreSection, routerMemory, scriptAsk, toMe } from "
 import { parseScript, toolPhrasings } from "../harness/index.ts";
 // eslint-disable-next-line no-restricted-imports -- as above: search/command.ts is pure
 import { noteSought, soughtMovedOn } from "../search/command.ts";
+// eslint-disable-next-line no-restricted-imports -- as above: studio/command.ts is pure
+import { claimsStudioWork, noteStudio } from "../studio/command.ts";
 
 // Set 1 was written to judge routing; sets 2 and 3 separately, to check a change isn't just fitted to set 1.
 // "tool" messages need a registered tool to be claimed (skills.ts), so they aren't measured here.
@@ -253,4 +255,19 @@ for (const text of ["remind me to search for flights at 5pm", "every weekday at 
   assert.equal((await decide(routerMemory(), text)).route, "planner", text);
 }
 for (const text of Object.values(SETS).flatMap((set) => Object.values(set).flat())) assert.notEqual((await decide(routerMemory(), text)).route, "planner", text);
+// The AR Engine's claim: what Arcanus can build, change and draw is built by its modeller, never described by a model. It
+// takes no held-out message either, nor a file, a page, a reminder or a place that only sounds like it.
+for (const text of ["make a table 120 cm wide with 6 legs", "create a 3D model of a rocket", "design a gear with 24 teeth", "draw a floor plan for a 2 bedroom house", "make me a round table with 4 chairs", "generate a 3D dragon", "make a gear with 24 teeth and spin it", "make a rocket 30 cm tall that takes off", "create a new AR project called Kitchen", "list my AR projects", "what can you make in 3D"]) {
+  assert.equal((await decide(routerMemory(), text)).route, "studio", text);
+}
+for (const text of [...Object.values(SETS).flatMap((set) => Object.values(set).flat()), "remind me to buy a table tomorrow", "create a file named table.md", "make a plan for the product launch", "make a mind map about chairs", "search for a dining table", "open the world map", "undo", "make it shorter", "write a poem about a castle"]) {
+  assert.notEqual((await decide(routerMemory(), text)).route, "studio", text);
+}
+// "Make it taller" and "undo" are about the AR Engine only while it is what we talk about.
+noteStudio({ talk: true, project: "Table", projects: ["Arcanus", "Table"], things: [{ name: "Table", recipe: "table" }] });
+for (const text of ["make it taller", "undo", "paint it red", "show the blueprint", "export it as STL", "make it spin", "spin it twice as fast", "stop the animation"]) assert.equal((await decide(routerMemory(), text)).route, "studio", text);
+for (const text of ["what time is it", "thanks", "how do vaccines work"]) assert.notEqual((await decide(routerMemory(), text)).route, "studio", text);
+noteStudio({ talk: false, project: "", projects: [], things: [] });
+for (const text of ["I've created a 3D model of a dragon for you.", "I have just added a new AR project named Kitchen."]) assert.ok(claimsStudioWork(text), text);
+for (const text of ["I have a 3D printer at home.", "A 3D model is made of triangles.", "I made a list of ideas."]) assert.ok(!claimsStudioWork(text), text);
 console.log("routing ok");

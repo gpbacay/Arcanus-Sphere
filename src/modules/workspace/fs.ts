@@ -25,6 +25,7 @@ import { scopedHome, scopedKey } from "@/modules/account";
 import { BUILT_IN_GUARDRAILS, parseAgents, parseScript, parseSkill, slug, stripComments, type AgentFile, type ScriptInfo, type SkillFile } from "@/modules/harness";
 import { kept } from "@/shared/idb";
 import { Store, errorText } from "@/shared/store";
+import { bornIn, carry, gone, made, there, thereBy, touch, type When } from "./born";
 import { plainLinks } from "./links";
 import { templateFor } from "./templates";
 import { PC, artifactsTouched } from "./command";
@@ -81,6 +82,7 @@ let root: Promise<Dir> | null = null;
 
 async function mount(dir: Dir, kind: "home" | "folder") {
   root = Promise.resolve(dir);
+  bornIn(kind === "home" ? kind : `folder ${dir.name}`);
   await setUp();
   workspace.set({ ready: true, kind, name: kind === "home" ? "Arcanus home" : dir.name, reconnect: kind === "folder" ? "" : workspace.state.reconnect, error: "" });
   changed();
@@ -144,7 +146,15 @@ function parts(path: string) {
 
 async function dirAt(names: string[], create: boolean) {
   let dir = await ready();
-  for (const name of names) dir = await dir.getDirectoryHandle(name, { create });
+  for (const [i, name] of names.entries()) {
+    const path = names.slice(0, i + 1).join("/");
+    const found = await dir.getDirectoryHandle(name).catch((err) => {
+      if (create && missing(err)) return null;
+      throw err;
+    });
+    dir = found ?? (await dir.getDirectoryHandle(name, { create }));
+    if (create) await (found ? there(path, Date.now) : made(path));
+  }
   return dir;
 }
 
@@ -220,16 +230,60 @@ export async function readBytes(path: string): Promise<Uint8Array | null> {
   }
 }
 
+/** A file as the browser reads it by itself, a piece at a time: a video isn't taken into memory whole. On this computer's
+ *  disk, pictures and videos only. Null when it isn't there. */
+export async function readBlob(path: string): Promise<Blob | null> {
+  const disk = onDisk(path);
+  if (disk) return disk.at ? disk.on.blob(disk.at) : null;
+  const names = parts(path);
+  const name = names.pop();
+  if (!name) return null;
+  try {
+    return await (await (await dirAt(names, false)).getFileHandle(name)).getFile();
+  } catch (err) {
+    if (missing(err)) return null;
+    throw err;
+  }
+}
+
 /** Write bytes into a browser folder. `notify`: the File System reads the files again. */
-export async function writeBytes(path: string, bytes: Uint8Array, notify = true) {
+export async function writeBytes(path: string, bytes: Uint8Array | Blob, notify = true) {
   const names = parts(path);
   const name = names.pop();
   if (!name) throw new Error("A file needs a name.");
-  const handle = await (await dirAt(names, true)).getFileHandle(name, { create: true });
+  const dir = await dirAt(names, true);
+  const old = await dir.getFileHandle(name).catch(() => null);
+  const handle = old ?? (await dir.getFileHandle(name, { create: true }));
+  await (old ? there(tidy(path), async () => (await old.getFile()).lastModified) : made(tidy(path))); // before it changes
   const out = await handle.createWritable();
-  await out.write(new Uint8Array(bytes));
+  await out.write(bytes instanceof Blob ? bytes : new Uint8Array(bytes));
   await out.close();
   if (notify) changed([path]);
+}
+
+/** Where the pictures and videos you attach are kept. */
+const MEDIA = `${HOME}/media`;
+const ALIKE = 32e6; // bytes: a larger file isn't compared with the one of its name, it is kept beside it
+
+/** Keep a copy of a picture or a video you attached, so the conversation still has it after a reload. Resolves to its path:
+ *  the one it has already, when the same file was attached before. */
+export async function keepMedia(file: Blob, name: string): Promise<string> {
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^[. -]+/, "").slice(-100) || "picture";
+  const at = clean.lastIndexOf(".");
+  const [stem, end] = at > 0 ? [clean.slice(0, at), clean.slice(at)] : [clean, ""];
+  const same = async (kept: Blob) => {
+    if (kept.size !== file.size || file.size > ALIKE) return false;
+    const [a, b] = await Promise.all([kept.arrayBuffer(), file.arrayBuffer()]).then((all) => all.map((bytes) => new Uint8Array(bytes)));
+    return a.every((byte, i) => byte === b[i]);
+  };
+  for (let n = 1; ; n++) {
+    const path = `${MEDIA}/${stem}${n > 1 ? `-${n}` : ""}${end}`;
+    const kept = await readBlob(path);
+    if (kept && (await same(kept))) return path;
+    if (kept) continue;
+    await writeBytes(path, file);
+    return path;
+  }
 }
 
 export async function makeFolder(path: string) {
@@ -247,6 +301,8 @@ export async function remove(path: string) {
     const name = names.pop();
     if (!name) throw new Error("The workspace root can't be deleted.");
     await (await dirAt(names, false)).removeEntry(name, { recursive: true });
+    await gone(tidy(path));
+    if (names.length) await touch(names.join("/"));
   }
   changed([path]);
 }
@@ -254,9 +310,13 @@ export async function remove(path: string) {
 /** Copy a file, or a folder and everything in it, within the browser's folders. */
 async function copyTree(from: string, to: string) {
   const bytes = await readBytes(from);
-  if (bytes) return writeBytes(to, bytes, false);
+  if (bytes) {
+    await writeBytes(to, bytes, false);
+    return carry(tidy(from), tidy(to));
+  }
   const entries = await list(from);
   await dirAt(parts(to), true);
+  await carry(tidy(from), tidy(to));
   for (const e of entries) await copyTree(`${from}/${e.name}`, `${to}/${e.name}`);
 }
 
@@ -273,6 +333,37 @@ export async function rename(from: string, to: string) {
     await remove(from);
   }
   changed([from, to]);
+}
+
+export type Dates = { modified: When | null; created: When | null };
+
+/** When a file or folder was last changed and when it was made. A disk keeps both. A browser keeps the first, of files
+ *  only: a folder is as new as the newest file in it, and Arcanus's own notes say when things were made (born.ts). */
+export async function dates(path: string): Promise<Dates> {
+  const disk = onDisk(path);
+  if (disk) {
+    const { modified, created } = await disk.on.dates(disk.at);
+    return { modified: { at: modified, sure: true }, created: created ? { at: created, sure: true } : null };
+  }
+  const names = parts(path);
+  const name = names.pop();
+  if (!name) return { modified: null, created: null };
+  const dir = await dirAt(names, false);
+  const file = await dir.getFileHandle(name).then((h) => h.getFile(), () => null);
+  if (file) return { modified: { at: file.lastModified, sure: true }, created: await thereBy(tidy(path), file.lastModified) };
+  const times: number[] = [];
+  const walk = async (d: FileSystemDirectoryHandle) => {
+    for await (const h of (d as Permissioned).values()) {
+      if (h.kind === "directory") await walk(h as FileSystemDirectoryHandle);
+      else times.push((await (h as FileSystemFileHandle).getFile()).lastModified);
+    }
+  };
+  await walk(await dir.getDirectoryHandle(name));
+  // In Arcanus's own home a file was written where it is, so its folder was there by then. In a folder of yours it may
+  // have been moved in, older than the folder.
+  const created = await thereBy(tidy(path), workspace.state.kind === "home" ? times.reduce((a, b) => Math.min(a, b), Date.now()) : Date.now());
+  const modified = times.reduce((a, b) => Math.max(a, b), Math.max(created.touched ?? 0, created.sure ? created.at : 0));
+  return { modified: modified ? { at: modified, sure: true } : created, created };
 }
 
 /** One git command on Arcanus's source (see gitArgs in command.ts). Views of the files read them again after it. */
@@ -704,7 +795,7 @@ const SHIPPED_BEFORE: Record<string, string[]> = {
   "search-engine.html": ["2903988870", "567525691", "355730594", "2329954312", "2467542207", "651632212", "700041328", "639920848", "3579143851", "1953341478", "1561230481", "506680092", "2934478586", "3944608090", "4048920593", "2901938289"],
   "planner-engine.html": ["2285902271", "3953136479", "222710762", "733907399", "2889146785", "2985101313", "4081764913", "3151192912", "1968636381"],
   "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185", "3359245771", "2054520817", "352308883", "3570933363", "137645867", "1662713830", "3119855217", "2190187857", "1555335648", "565203469", "2492649152", "232669728", "535368120", "1732639800"],
-  "sphere.html": ["3465289790", "3757367486"],
+  "sphere.html": ["3465289790", "3757367486", "607458110", "2833376627", "2517220828", "1930207409"],
 };
 
 /** Copy a shipped artifact in when it is missing, or when the copy is still one that was shipped before: a new version

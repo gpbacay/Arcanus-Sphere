@@ -2,7 +2,7 @@
 
 // The chat's message box as an artifact's search field (shared/bar.ts): where it is drawn, what the letters typed find,
 // and the list under it. What Enter does is the list's first row: asks.ts decides which.
-import { AppWindow, Circle, CornerDownLeft, FileText, Folder, MapPin, Search, Sparkles, type LucideIcon } from "lucide-react";
+import { AppWindow, Box, Boxes, Circle, CornerDownLeft, FileText, Folder, MapPin, Plus, Search, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import type { Bar, BarHit, BarIcon, Finder } from "@/shared/bar";
 import { cover, pane } from "@/shared/pane";
@@ -15,7 +15,7 @@ const SHORT = 320; // px
 export const BAR_LIST = "bar-rows";
 export const rowId = (i: number) => `bar-row-${i}`;
 
-const ICONS: Record<BarIcon, LucideIcon> = { search: Search, web: AppWindow, place: MapPin, file: FileText, folder: Folder, thought: Circle };
+const ICONS: Record<BarIcon, LucideIcon> = { search: Search, web: AppWindow, place: MapPin, file: FileText, folder: Folder, thought: Circle, project: Boxes, thing: Box, add: Plus };
 const LOW = 40; // px: the least height the bar's buttons fit in; a lower field is grown round its middle
 
 /** Keep the bar where the artifact's own search field is, as the page, the panes or the chat change size: --bar-x, -y, -w

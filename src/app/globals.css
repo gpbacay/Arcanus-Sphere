@@ -685,6 +685,17 @@ select.field option {
 .plan-card {
   container-type: inline-size;
 }
+/* An AR project under a reply: the picture its page took of it, or its kind. */
+.studio-card-shot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 80px;
+  height: 50px;
+  border-radius: var(--shape-sm);
+  background: var(--surface-container-lowest) center / cover;
+  color: var(--on-surface-variant);
+}
 .plan-card-head {
   display: flex;
   align-items: center;
@@ -754,6 +765,209 @@ select.field option {
   .plan-card-open {
     margin-left: 56px;
   }
+}
+
+/* Pictures and videos (chat/Seen.tsx). Over a message of yours: what it came with, pressed to see it large. */
+.msg-shots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.msg-shot {
+  display: block;
+  min-width: 48px;
+  max-width: min(260px, 100%);
+  min-height: 48px;
+  max-height: 220px;
+  overflow: hidden;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-high);
+}
+.msg-shot img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 220px;
+}
+.msg-shots .msg-shot:not(:only-child) img {
+  height: 120px;
+  object-fit: cover;
+}
+.msg-shot[data-gone] {
+  min-height: 0;
+  padding: 6px 12px;
+  color: var(--on-surface-variant);
+  font: var(--body-small);
+}
+/* Under a reply: the picture with what was found in it outlined, then the kinds of thing, each a button that shows it
+   alone. The outlines are in shares of the picture, so they fit it at any size. */
+.seen-card {
+  width: 100%;
+  max-width: 420px;
+  margin: 6px 0 0;
+  overflow: hidden;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-lg);
+  background: var(--surface-container-low);
+  text-shadow: none;
+}
+.seen-view {
+  position: relative;
+  width: 100%;
+  max-width: calc(min(60vh, 420px) * var(--ratio, 1.5));
+  margin-inline: auto;
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  background: var(--surface-container-lowest);
+}
+.seen-view > :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.seen-outlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.seen-outlines svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.seen-outlines path {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  fill-rule: evenodd;
+}
+/* Drawn twice, dark and then bright, so it shows on snow and at night alike. */
+.seen-under {
+  fill: none;
+  stroke: rgb(0 0 0 / 0.55);
+  stroke-width: 4px;
+}
+.seen-line {
+  fill: oklch(0.82 0.15 var(--hue) / 0.24);
+  stroke: oklch(0.85 0.15 var(--hue));
+  stroke-width: 2px;
+}
+.seen-name {
+  position: absolute;
+  padding: 0 6px;
+  border-radius: var(--shape-xs);
+  background: oklch(0.85 0.15 var(--hue));
+  color: #10181c;
+  font: var(--label-small);
+  white-space: nowrap;
+}
+.seen-enlarge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+}
+.seen-enlarge:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.75);
+  color: #fff;
+}
+.seen-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+.seen-row:last-of-type {
+  padding-bottom: 10px;
+}
+.seen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--shape-full);
+  color: var(--on-surface);
+  font: var(--label-medium);
+  font-variant-numeric: tabular-nums;
+  transition: background var(--t-short) var(--ease);
+}
+.seen-chip:hover {
+  background: var(--fill-1);
+}
+.seen-chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.seen-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: oklch(0.85 0.15 var(--hue));
+}
+.seen-chip b {
+  color: var(--on-surface-variant);
+  font-weight: 500;
+}
+.seen-large {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 24px;
+  border: 0;
+  background: none;
+}
+.seen-large[open] {
+  display: grid;
+  place-items: center;
+}
+.seen-large::backdrop {
+  background: rgb(0 0 0 / 0.86);
+}
+.seen-large .seen-view {
+  width: auto;
+  max-width: 100%;
+  background: none;
+}
+/* With outlines over it the box has the picture's own shape, as large as the window lets it be. */
+.seen-large .seen-view[style] {
+  width: min(100%, calc((100vh - 48px) * var(--ratio)));
+}
+.seen-large .seen-view:not([style]) > img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: calc(100vh - 48px);
+}
+.seen-large > .icon-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 40px;
+  height: 40px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+}
+/* A picture or a video open in the code editor. */
+.fs-picture {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  outline: none;
+}
+.fs-picture > :is(img, video) {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 
 .link-card-picture {
@@ -1715,6 +1929,54 @@ img.site-icon {
 .file-pill button:hover {
   background: var(--fill-2);
   color: var(--on-surface);
+}
+/* A picture or a video going with the message: itself, small, and the way to take it off. */
+.media-pill {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-highest);
+}
+.media-pill > :is(img, video) {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.media-pill > svg {
+  z-index: 1;
+  grid-area: 1 / 1;
+  padding: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+}
+.media-pill button {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+}
+.media-pill button:hover {
+  background: rgb(0 0 0 / 0.85);
+}
+/* A picture is held over the page: this is where it will go. */
+.panel[data-dropping] .composer-box {
+  box-shadow: inset 0 0 0 2px var(--primary);
 }
 .composer-box[data-command] textarea {
   font-family: var(--font-mono);
@@ -3822,7 +4084,7 @@ label.settings-row:has(> input):hover {
     transform: translateY(8px) scale(0.98);
   }
 }
-/* View in AR: the experiences on this computer, and the QR code that opens the selected one on a phone. */
+/* View in AR: the open project of the AR Engine, how a phone holds it, and the QR code that opens it there. */
 .ar-link {
   display: flex;
   flex-direction: column;
@@ -3834,48 +4096,51 @@ label.settings-row:has(> input):hover {
 .ar-link > * {
   flex: none;
 }
-.ar-experiences {
+.ar-link p {
   margin: 0;
+  color: var(--on-surface-variant);
+  font: var(--body-small);
 }
-.ar-experiences .ar-exp-name {
+.ar-link .row {
+  flex-wrap: wrap;
+  max-width: none;
+}
+.ar-of {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ar-of strong {
+  min-width: 0;
+  font: var(--title-medium);
+}
+.ar-of span {
+  flex: none;
+  color: var(--on-surface-variant);
+  font: var(--body-small);
+}
+.ar-target {
+  display: flex;
+  gap: 12px;
+}
+.ar-target > div {
+  display: flex;
   flex: 1;
-}
-.ar-experiences .pane-sub {
-  font: var(--label-small);
-  font-family: var(--font-mono);
-}
-.ar-experiences .icon-btn[data-danger] {
-  width: auto;
-  padding: 0 12px;
-  color: var(--error);
-  font: var(--label-medium);
-}
-.pane-body .ar-create,
-.pane-body .ar-rename {
-  margin: 0;
-}
-.ar-rename {
-  flex: 1;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
 }
-.ar-create .row,
-.ar-share .row {
-  max-width: none;
-  flex-wrap: wrap;
-}
-.ar-share .row {
-  justify-content: center;
-}
-.ar-share .row .btn-primary {
-  margin-left: 0;
+.ar-put {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .ar-share {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--outline-variant);
   text-align: center;
 }
 .ar-share .field,
@@ -3884,14 +4149,14 @@ label.settings-row:has(> input):hover {
   width: 100%;
   max-width: 320px;
 }
-.ar-share p {
-  margin: 0;
-  color: var(--on-surface-variant);
-  font: var(--body-small);
+.ar-share .row {
+  justify-content: center;
+}
+.ar-share .row .btn-primary {
+  margin-left: 0;
 }
 .ar-link .ar-warn {
   color: var(--think);
-  font: var(--body-small);
 }
 /* A QR code must be dark on white to scan: its white is the one thing here that is not a token. */
 .ar-qr,
@@ -3899,33 +4164,12 @@ label.settings-row:has(> input):hover {
   padding: 8px;
   border-radius: var(--shape-sm);
   background: #fff;
-  box-shadow: 0 0 0 1px var(--outline-variant);
 }
 .ar-marker {
-  width: 160px;
-  height: 160px;
+  flex: none;
+  width: 112px;
+  height: 112px;
   object-fit: contain;
-}
-.ar-create {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-}
-.ar-create p {
-  margin: 0;
-  color: var(--on-surface-variant);
-  font: var(--body-small);
-}
-.ar-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--on-surface-variant);
-  font: var(--label-medium);
-}
-.ar-field .field {
-  max-width: none;
 }
 .ar-types {
   display: flex;
@@ -3937,8 +4181,8 @@ label.settings-row:has(> input):hover {
   align-items: flex-start;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--outline-variant);
   border-radius: var(--shape-md);
+  background: var(--surface-container-low);
   color: var(--on-surface);
   text-align: left;
   transition: background var(--t-short) var(--ease);
@@ -3958,21 +4202,14 @@ label.settings-row:has(> input):hover {
   font: var(--body-small);
 }
 .ar-type:hover {
-  background: var(--fill-1);
+  background: var(--surface-container-high);
 }
-.ar-type[aria-pressed="true"] {
-  border-color: transparent;
+.ar-type[aria-checked="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.ar-type[aria-pressed="true"] :is(svg, small) {
+.ar-type[aria-checked="true"] :is(svg, small) {
   color: inherit;
-}
-.ar-file {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4051,6 +4288,21 @@ label.settings-row:has(> input):hover {
   height: 40px;
   margin: 12px 0 0;
   padding: 0 24px;
+}
+/* How big it stands in the room, while you resize it. */
+.ar-size {
+  position: absolute;
+  top: max(var(--gap), env(safe-area-inset-top));
+  right: var(--gap);
+  z-index: 3;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  box-shadow: var(--elevation-2);
+  font: var(--label-large);
+  font-variant-numeric: tabular-nums;
 }
 .ar-hint {
   position: absolute;
@@ -4366,6 +4618,7 @@ button.md-wiki:hover {
   position: relative;
   flex: 1;
   min-height: 0;
+  container: graph-view / size;
 }
 .note-graph-stage {
   position: absolute;
@@ -4529,10 +4782,385 @@ button.md-wiki:hover {
 .graph-chip:hover {
   background: var(--fill-1);
 }
-/* Every node's name, just under it: placed by the 3D view as it turns, fainter round the back. Neutral text, so it
-   reads over the scene's own colours; a tight dark outline keeps it readable over lines; no glow. */
+/* The node clicked (NodeCard.tsx): it is in the middle of the view, and its card is a pane of glass at the side where it
+   hides less of what the node joins, or under it in a narrow view, tied to it by a line the
+   stage draws. Its edge is cut like an instrument's (frame.ts), in the node's own colour. */
+.node-card,
+.node-link {
+  --node: #ffb25a; /* the scene's own colours, as in the key */
+}
+:is(.node-card, .node-link)[data-kind="folder"] {
+  --node: #ff7a18;
+}
+.node-card {
+  --gap: clamp(56px, 9cqw, 112px); /* from the node to its card */
+  --hair: color-mix(in srgb, var(--node) 24%, transparent);
+}
+.node-link {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.node-link path {
+  fill: none;
+  stroke: var(--node);
+  stroke-width: 1.5;
+}
+.node-link path:first-child {
+  stroke-dasharray: 1;
+  animation: link-out 450ms var(--ease) backwards;
+}
+@keyframes link-out {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.node-card {
+  position: absolute;
+  top: max(8px, min(50% - var(--gap) - 8px, 100% - 448px)); /* its head is where a line at 45° from the node comes in */
+  left: calc(50% + var(--gap));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(328px, calc(50% - var(--gap) - 8px));
+  max-height: min(440px, calc(100% - 16px));
+  color: var(--on-surface);
+  outline: none;
+  user-select: text;
+}
+/* Each part comes in by itself: a card that is itself see-through for a moment has nothing behind its glass to blur. */
+.node-card > * {
+  position: relative;
+  animation: name-in var(--t-long) var(--ease);
+}
+.node-card > .node-card-glass {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--hair), var(--hair)) 0 40px / 100% 1px no-repeat,
+    linear-gradient(color-mix(in srgb, var(--node) 10%, transparent) 0 0) 0 0 / 100% 40px no-repeat,
+    linear-gradient(135deg, color-mix(in srgb, var(--node) 9%, transparent), transparent 45%),
+    color-mix(in srgb, var(--surface-container) 60%, transparent); /* the first two are its head, cut with the rest */
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.node-card > .node-card-edge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.node-card-edge path:first-child {
+  fill: none;
+  stroke: color-mix(in srgb, var(--node) 60%, transparent);
+  stroke-dasharray: 1;
+  animation: link-out 600ms var(--ease) backwards;
+}
+.node-card-edge path:last-child {
+  fill: var(--node);
+}
+.node-card[data-beside="left"] {
+  right: calc(50% + var(--gap));
+  left: auto;
+}
+/* Expanded: as much of its side as it needs, level with the node. */
+.node-card[data-wide] {
+  top: 8px;
+  bottom: 8px;
+  width: min(560px, calc(50% - var(--gap) - 8px));
+  height: fit-content;
+  max-height: calc(100% - 16px);
+  margin-block: auto;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .node-card > .node-card-glass {
+    background: var(--surface-container);
+    backdrop-filter: none;
+  }
+}
+@container graph-view (max-width: 559px) {
+  .node-card,
+  .node-card[data-beside="left"] {
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    max-height: 64%;
+  }
+  .node-card[data-wide] {
+    top: auto;
+    width: auto;
+    height: auto;
+    max-height: calc(100% - 96px); /* the node keeps the rest */
+    margin-block: 0;
+  }
+}
+.node-card :is(button, .btn) {
+  border-radius: 0;
+}
+/* Only a thumb: Chrome draws arrows and a track on a thin scroll bar, unless it is styled this way instead. */
+@supports selector(::-webkit-scrollbar) {
+  .node-card * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .node-card ::-webkit-scrollbar-button {
+    display: none;
+  }
+  .node-card ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  .node-card ::-webkit-scrollbar-track,
+  .node-card ::-webkit-scrollbar-corner {
+    background: none;
+  }
+  .node-card ::-webkit-scrollbar-thumb {
+    border-radius: 0;
+    background: color-mix(in srgb, var(--node) 45%, transparent);
+  }
+}
+.node-card-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 41px; /* the line from the node comes in at its middle */
+  padding: 3px 8px 0 16px;
+}
+.node-card-head > svg {
+  flex: none;
+  color: var(--node);
+}
+.node-card-head > .icon-btn:hover {
+  color: var(--node);
+}
+.node-card-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  font: var(--title-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 16px 4px;
+  overflow: auto;
+  font: var(--body-small);
+}
+.node-card-body:last-child {
+  padding-bottom: 16px; /* a folder has no foot */
+}
+.node-card-body > * {
+  flex: none;
+}
+.node-card-body p {
+  margin: 0;
+}
+.node-card-where {
+  color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+}
+/* What is in it: a folder's files, or the start of a file. It folds away under its name, and scrolls by itself. */
+.node-card-body > .node-card-fold {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: calc-size(max-content, min(size, 116px)); /* in a short view the list gives way first, down to three rows */
+  border-block: 1px solid var(--hair);
+}
+.node-card-fold[open]::details-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.node-card-fold[open] {
+  padding-bottom: 8px;
+}
+.node-card-fold > summary {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font: var(--label-medium);
+  cursor: pointer;
+  list-style: none;
+}
+.node-card-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.node-card-fold > summary::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin: 0 2px;
+  border-right: 1.5px solid var(--node);
+  border-bottom: 1.5px solid var(--node);
+  transform: rotate(-45deg);
+  transition: transform var(--t-short) var(--ease);
+}
+.node-card-fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+.node-card-fold > summary:hover {
+  color: var(--node);
+}
+.node-card-fold > summary > span {
+  margin-left: auto;
+  font: var(--body-small);
+  color: var(--on-surface-variant);
+}
+.node-card-fold > :is(ul, pre, .md) {
+  min-height: 0;
+  max-height: 182px; /* six rows and a half, so you see there are more */
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  outline-offset: -2px;
+}
+.node-card[data-wide] .node-card-fold > :is(ul, pre, .md) {
+  max-height: none;
+}
+.node-card-fold > p {
+  flex: none;
+  color: var(--on-surface-variant);
+}
+.node-card-fold > :is(ul, pre, .md) + p {
+  margin-top: 8px;
+}
+.node-card-fold > :is(pre, .md) {
+  padding-right: 10px; /* clear of the scroll bar */
+}
+.node-card-fold > ul {
+  padding: 0;
+  list-style: none;
+}
+.node-card-fold > ul button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  text-align: left;
+  outline-offset: -2px;
+}
+.node-card-fold > ul button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--node) 18%, transparent);
+  box-shadow: inset 2px 0 var(--node);
+}
+.node-card-fold > ul svg {
+  flex: none;
+  color: #ffb25a;
+}
+.node-card-fold > ul svg[data-kind="folder"] {
+  color: #ff7a18;
+}
+.node-card-fold > ul span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-card-fold > pre {
+  font: 11px/16px var(--font-mono);
+  color: var(--on-surface-variant);
+  white-space: pre-wrap;
+}
+.node-card-fold > .md :is(h1, h2, h3) {
+  font: var(--label-large);
+}
+.node-card-fold > .md :is(.md-note, .md-props) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.node-card-trouble {
+  color: var(--error);
+}
+.node-card-dates {
+  margin: 0;
+}
+.node-card-joins,
+.node-card-dates > div {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+}
+.node-card-dates dd {
+  margin: 0;
+}
+.node-card-dates > div {
+  line-height: 20px;
+}
+.node-card-joins + .node-card-joins,
+.node-card-dates + .node-card-joins {
+  margin-top: -10px; /* one table, with the dates */
+}
+:is(.node-card-joins h3, .node-card-dates dt) {
+  margin: 0;
+  font: inherit;
+  line-height: 20px;
+  color: var(--on-surface-variant);
+}
+.node-card-joins > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-width: 0;
+}
+.node-card-name,
+.node-card-more {
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--label-medium);
+  line-height: 20px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-card-name:hover {
+  color: var(--node);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.node-card-more {
+  color: var(--on-surface-variant);
+}
+.node-card-more:hover {
+  color: var(--on-surface);
+}
+.node-card-foot {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 4px 16px 12px;
+}
+.node-card-foot .btn {
+  height: 28px;
+  padding: 0 12px;
+  border-color: color-mix(in srgb, var(--node) 50%, transparent);
+  font: var(--label-medium);
+  color: var(--on-surface);
+}
+.node-card-foot .btn:hover {
+  background: color-mix(in srgb, var(--node) 14%, transparent);
+}
+/* Every node's name, beside it: placed by the 3D view as it turns (names.ts), a little fainter round the back. It is
+   bigger in a big view, in the two sizes the font is clear at (at 13px its i's lose their dots). Neutral text, so it reads
+   over the scene's own colours, on a patch of the stage's tone, so a line behind it does not run through the letters. */
 .note-graph-labels {
-  isolation: isolate; /* the names lie over one another by depth (NoteGraph.tsx), but not over the chat's bar and its list */
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -4542,17 +5170,24 @@ button.md-wiki:hover {
   position: absolute;
   top: 0;
   left: 0;
+  padding: 0 3px;
   opacity: 0;
-  font-size: 11px;
-  line-height: 1;
+  border-radius: var(--shape-xs);
+  background: color-mix(in srgb, var(--surface-container-lowest) 72%, transparent);
+  font: var(--body-small);
   color: var(--on-surface-variant);
   white-space: nowrap;
-  text-shadow: 0 0 1px #000, 0 1px 1px #000, 0 -1px 1px #000, 1px 0 1px #000, -1px 0 1px #000;
+  transition: opacity var(--t-short) linear;
   /* A long file name is cut short, so it does not cover its neighbours; lit, it shows whole. */
-  max-width: 22ch;
+  max-width: 24ch;
   overflow: hidden;
   text-overflow: ellipsis;
   animation: name-in var(--t-medium) var(--ease); /* a name that was hidden (Settings, Auto-hide file names) fades in */
+}
+@container graph-view (min-width: 560px) and (min-height: 480px) {
+  .note-graph-labels span {
+    font: var(--body-medium);
+  }
 }
 @keyframes name-in {
   from {
@@ -5312,12 +5947,12 @@ button.md-wiki:hover {
   }
 }
 
-/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine it
-   floats: its header, messages and composer take clicks, and the page can be dragged between them. In the code editor it is
-   a column (data-dock, below), or one of its tabs (data-among). On the map, the search engine and the Graph Engine only its message box is drawn, as their search field
-   (data-bar, below). Behind any other tab it waits, hidden. */
+/* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. In the code editor it is
+   a column (data-dock, below), or one of its tabs (data-among). On the AR Engine, the map, the search engine and the Graph
+   Engine only its message box is drawn, as their search field (data-bar, below). Behind any other tab it waits, hidden. On a
+   phone it floats over the AR Engine (data-float, in the phone's part). */
 @media (min-width: 768px) {
-  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat], [data-dock], [data-among]))) > .panel[data-at]:not([data-bar]) {
+  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-chat], [data-dock], [data-among]))) > .panel[data-at]:not([data-bar]) {
     display: none;
   }
   /* A tab of the code editor: over the room its files have, which says where that is (shared/chat-strip.ts). */
@@ -5334,57 +5969,18 @@ button.md-wiki:hover {
     z-index: 1;
     margin-top: var(--strip-h);
   }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel {
-    --chat-w: min(620px, 100%);
-    --msg-shadow: 0 1px 3px rgb(0 0 0 / 0.7); /* the messages have no backing now: this keeps the words readable over the scene */
-    --msg-trace-w: 100%;
-    --code-bg: var(--surface-container);
-    z-index: 20;
-    align-items: center;
-    margin: calc(var(--strip-h) + 8px) 0 8px;
-    border: 0;
-    background: none;
-    pointer-events: none;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > * {
-    pointer-events: auto;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .thread {
-    pointer-events: none; /* its messages scroll it */
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel .thread > * {
-    pointer-events: auto;
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > :is(.thread, .composer) {
-    width: 100%;
-    max-width: var(--chat-w);
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
-    width: calc(100% - 16px);
-    max-width: calc(var(--chat-w) - 16px);
-  }
-  .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
-    min-height: 48px; /* as tall as the composer under it */
-    border: 1px solid var(--outline-variant);
-    border-radius: var(--shape-lg);
-    background: var(--surface-container);
-  }
 }
-/* The chat floating in a narrow pane. The AR Engine's toolbar is a row across its top there (sphere.html, up to 767px; two
-   rows under 366px), so the chat's header starts under it, as on a phone. */
-@media (min-width: 768px) {
-  .panel {
-    container: chat / inline-size;
-  }
-  @container chat (max-width: 768px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
-      margin-top: 48px;
-    }
-  }
-  @container chat (max-width: 366px) {
-    .app-shell:has(> .artifacts-pane[data-at][data-float]) > .panel > .panel-head {
-      margin-top: 80px;
-    }
+/* On a phone, among the things of an AR project (data-lit): the messages keep to the lower part of the page, and what was made
+   is shown above them (sphere.html, freeRoom). */
+.app-shell:has(> .artifacts-pane[data-at][data-lit]) > .panel[data-at]:not([data-bar]) > .thread {
+  flex: 0 1 auto;
+  max-height: max(32%, 168px);
+  margin-top: auto;
+}
+/* View in AR is under the page there, and tall: the chat waits until it is closed. */
+@media (max-width: 767px) {
+  .app-shell:has(> .artifacts-pane[data-at][data-ar]) > .panel[data-at]:not([data-bar]) {
+    visibility: hidden;
   }
 }
 /* —— The chat in the code editor, as Cursor's: a column at its right from the strip to the foot, on the code's own tone. Its
@@ -5735,6 +6331,25 @@ button.md-wiki:hover {
     position: relative;
   }
 }
+/* The AR Engine is an editor, and nothing lies over it: the answer is a strip across it, square and flush under its bar (48px),
+   and what is under it moves down for it (sphere.html, --below). */
+.app-shell:has(> .artifacts-pane[data-flush]) > .panel[data-bar] > .composer > .bar-answer {
+  position: relative;
+  left: calc(var(--bar-col-x, 0px) - var(--bar-x));
+  width: var(--bar-col-w, var(--bar-room));
+  max-width: none;
+  max-height: min(240px, 34vh);
+  margin-top: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: var(--surface-container-low);
+}
+.app-shell:has(> .artifacts-pane[data-flush]) > .panel[data-bar] > .composer > .bar-answer[data-whole] {
+  max-height: min(440px, 52vh);
+}
+.app-shell:has(> .artifacts-pane[data-flush]) > .panel[data-bar] > .composer > .bar-answer :is(.msg, .thread > *) {
+  max-width: 720px;
+}
 .composer:has(> .commands) > .bar-answer {
   display: none;
 }
@@ -5873,6 +6488,10 @@ button.found-row:focus-visible {
 .app-shell:has(> .panel[data-bar] .bar-answer) > .artifacts-pane .graph-note {
   top: auto;
   bottom: 40px;
+}
+.app-shell:has(> .panel[data-bar] .bar-answer) > .artifacts-pane .node-card {
+  top: 50%;
+  max-height: calc(50% - 8px);
 }
 /* —— On the search engine's page the answer is the first of the results (chat/InPage.tsx, Overview.tsx): on their own column
    (--bar-col-x and -w, from Bar.tsx), with a head as theirs and no box of its own. What was said, over a box to go on from it,
@@ -6366,7 +6985,7 @@ button.found-card:is(:hover, :focus-visible) {
 .ar-drawer {
   position: relative;
   display: flex;
-  flex: 0 0 min(380px, 50%);
+  flex: 0 0 min(320px, 50%);
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
@@ -6476,10 +7095,6 @@ button.found-card:is(:hover, :focus-visible) {
   }
   .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .panel-head {
     border-radius: var(--shape-lg);
-  }
-  /* The sphere's toolbar is a row across the top of the screen (sphere.html, 40px high at 8px): the header starts under it. */
-  .app-shell:has(> .panel[data-front]):has(> .artifacts-pane[data-at][data-float]) > .panel[data-front] > .panel-head {
-    margin-top: 56px;
   }
   /* The conversations menu is as wide as the header. */
   .panel-menu > .menu {
@@ -6676,8 +7291,16 @@ button.found-card:is(:hover, :focus-visible) {
   .side-chats .field {
     height: 48px;
   }
-  .graph-chip {
+  .graph-chip,
+  .node-card-foot .btn {
     height: 32px;
+  }
+  .node-card-joins :is(h3, button) {
+    line-height: 32px;
+  }
+  .node-card-fold > ul button,
+  .node-card-fold > summary {
+    min-height: 36px;
   }
 
   /* Message actions are always shown, where there is no hover. */
@@ -6699,6 +7322,13 @@ button.found-card:is(:hover, :focus-visible) {
   .ed-tools .icon-btn {
     width: 40px;
     height: 40px;
+  }
+  .media-pill button {
+    width: 24px;
+    height: 24px;
+  }
+  .seen-chip {
+    min-height: 32px;
   }
   .file-pill button {
     position: relative;

@@ -9,7 +9,7 @@
 // - Files that change under the same URL (the orb's shape) go network first, like pages, so a new deploy shows at once.
 // - Model files pass straight through, from Hugging Face or from /models/ here: Transformers.js
 //   ("transformers-cache") and the Paradee voice worker ("paradee-v1.2") already keep them in Cache Storage and read
-//   that before the network. Caching them here too would store ~250 MB twice.
+//   that before the network. Caching them here too would store ~1 GB twice.
 const CACHE = "arcanus-v2"; // v2: the runtime moved from jsDelivr to /ort/, so the old CDN copies are dropped
 const LIST = "/offline.json";
 const PAGES = ["/", "/login", "/signup", "/ar"];

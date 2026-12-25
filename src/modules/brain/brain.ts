@@ -11,6 +11,7 @@ import { HOME, madeMovedOn, readFile, scripts, workspace, writeFile } from "@/mo
 import { listTools, toolPhrasings } from "@/modules/harness";
 import { movedOn } from "@/modules/device";
 import { plannerMovedOn, type PlanCard } from "@/modules/planner";
+import { noteStudio, type StudioCard } from "@/modules/studio";
 import { soughtMovedOn, type FoundRow } from "@/modules/search";
 import type { MapCard } from "@/modules/location";
 import type { Result } from "@/shared/html";
@@ -54,6 +55,8 @@ export interface Plan {
   map?: MapCard;
   /** What it was about in the Planner, shown under it. */
   planner?: PlanCard;
+  /** What it made or changed in the AR Engine, shown under it. */
+  studio?: StudioCard;
   /** What was found on this computer, listed under it as rows to open. */
   listed?: FoundRow[];
   /** The page it opened, read or found, shown as a card; and the sites behind what it says. */
@@ -192,6 +195,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   if (decided.route !== "device") movedOn(); // a question left open ("Shall I click Delete?") is dropped, not answered by a later yes
   if (decided.route !== "make") madeMovedOn(); // and so is "Shall I create …?", and what "it" was
   if (decided.route !== "planner") plannerMovedOn(); // and a drafted plan waiting for a yes
+  noteStudio({ talk: decided.route === "studio" }); // whether "make it taller" and "undo" are about what the AR Engine just made
   if (decided.route !== "files" && decided.route !== "device" && decided.route !== "make") soughtMovedOn(); // and what "find it" and "open the second one" are about
   if (decided.route !== "location" && decided.route !== "web") setSubject(null); // the skills that run set the next one
   const ms = Math.max(0, Math.round(performance.now() - t0));
@@ -199,7 +203,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   // A claim is certain: remember how it was worded, so similar requests are routed without one. Not math: its claims
   // are bare expressions, whose only words are numbers, and numbers would vote math for any message holding them. Not
   // device or source: they are decided by their claim alone (routes.ts). Not a follow-up: its words came from before.
-  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script" && decided.route !== "make" && decided.route !== "files" && decided.route !== "planner") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
+  if (decided.claimed && decided.claimed !== FORECASTED && !followed &&decided.route !== "math" && decided.route !== "text" && decided.route !== "device" && decided.route !== "source" && decided.route !== "artifact" && decided.route !== "location" && decided.route !== "script" && decided.route !== "make" && decided.route !== "files" && decided.route !== "planner" && decided.route !== "studio") void memory.observe(text, decided.route).then((id) => (id ? save(memory) : undefined), () => undefined);
   const voters = decided.neighbors.slice(0, 3);
   const why = decided.claimed
     ? ` · ${decided.claimed}, so ${decided.route}`
@@ -248,7 +252,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   if (opts?.conversation) talkingIn = opts.conversation;
   if (outcome) {
     trace.push(outcome.step);
-    return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source, map: outcome.map, planner: outcome.planner, listed: outcome.listed, link: outcome.link, sources: outcome.sources, open: outcome.open };
+    return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source, map: outcome.map, planner: outcome.planner, studio: outcome.studio, listed: outcome.listed, link: outcome.link, sources: outcome.sources, open: outcome.open };
   }
   // Answered as chat. A question about Arcanus that missed the "about" route is still grounded in its own notes, so
   // the model answers from them instead of inventing a self.

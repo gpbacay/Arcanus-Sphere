@@ -22,7 +22,7 @@ let registered: Promise<void> | null = null;
 export const offlineReady = () => (registered ??= register());
 
 async function register() {
-  // Ask the browser not to evict ~270 MB of models under storage pressure, so they download once per device.
+  // Ask the browser not to evict ~1 GB of models under storage pressure, so they download once per device.
   // First, and in development too: the model caches (Cache API) don't depend on the service worker.
   void navigator.storage?.persist?.();
   if (!("serviceWorker" in navigator)) return appKept.set({ off: "unsupported" });

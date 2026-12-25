@@ -59,12 +59,18 @@ export const runs = [], learned = [], LINES = { "not-found": "Each item the task
 export const learnFrom = async (run) => (runs.push(run), []), lessonBook = async () => ({}), toldTo = (_, role) => learned.filter((l) => l.role === role);
 export const undos = [];
 export const plans = { undoable: (label, back) => undos.push([label, back]), addBoard: async (title, steps) => (boards.push([title, steps]), { id: "b", title }), boardPath: (id) => id };
+// studio
+export const claimsStudioWork = no, studioCommand = nothing, savedStudioCard = nothing;
 // workspace
 export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, runAsked = later, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
 export const writeFile = later, createSkill = later, fileCommand = nothing, guardrails = later, instructions = later, linkedNotes = list, memories = list;
 export const plainLinks = same, readFile = later, remember = later, saveArtifact = later, shortPath = same, whereItSits = later;
 export const ide = { state: { tabs: [], focus: false, active: "", activeRight: "" } };
 export const workspace = { state: { skills: [], agents: [{ name: "planner", description: "", body: "" }], brief: "" } };
+// vision
+export const seenAt = [], mediaKind = (path) => (/\\.jpg$/.test(path) ? "picture" : null), savedShown = same, wordless = () => "What is in this picture?";
+export const aboutShown = (text, just) => /photo/.test(text) || (just !== null && /the cat/.test(text)), maybeShown = (text) => /what is it/.test(text), describe = async (path) => "seen: " + path;
+export const lookAt = async (paths, question) => (seenAt.push([paths, question]), { text: "Two cats.", steps: [], shown: paths.map((path) => ({ path, kind: "picture", width: 1, height: 1, moments: [] })) });
 // voice, listen
 export const voice = {
   state: new Store({ off: false, speaking: false, analyser: null, caption: "" }),
@@ -95,9 +101,9 @@ Object.defineProperties(globalThis, {
 });
 
 const load = (name: string) => import(pathToFileURL(join(out, `${name}.mjs`)).href);
-const { send, stop, queued, discard } = await load("conversation");
+const { attach, send, stop, queued, discard } = await load("conversation");
 const { chatStore, listed, newChat, select, togglePin, undo } = await load("chats");
-const { asked, spoken, graph, boards, model, automations, session, writing, undos, shownInPlanner, workspace, web, lookedUp, runs, learned, recalled, plannerChat } = await load("stubs");
+const { asked, seenAt, spoken, graph, boards, model, automations, session, writing, undos, shownInPlanner, workspace, web, lookedUp, runs, learned, recalled, plannerChat } = await load("stubs");
 type Auto = { id: string; task: string; from: string; own?: true; state: string; parts: { id: string; role: string; by?: string; chat?: string; stage: number; state: string; now?: string }[] };
 const autos = () => automations.state.all as Auto[];
 const working = () => autos().filter((x) => x.state === "working");
@@ -448,6 +454,48 @@ spin.end("A wheel is a disc that turns on an axle, and it goes round round round
 await tick();
 assert.equal(spin.opts.signal.aborted, true);
 assert.equal(chats().find((x) => x.id === chatStore.state.currentId)!.messages.at(-1)!.text, "A wheel is a disc that turns on an axle, and it goes round");
+
+// Pictures: a message that comes with one is answered by looking, with no language model; so is a question about it after
+// that, for as long as it is what was talked about last, and one that names it whenever it is asked.
+web.on = false;
+const pics = newChat();
+const written = asked.length;
+attach("cats.jpg");
+send("");
+await tick();
+assert.deepEqual(seenAt, [[["cats.jpg"], "What is in this picture?"]], "sent with no words, it is still a question");
+assert.deepEqual(replies(pics), ["Two cats."]);
+const pic = chatStore.state.chats.find((x: { id: string }) => x.id === pics).messages.at(-1);
+assert.deepEqual([pic.seen[0].path, spoken.at(-1)], ["cats.jpg", "Two cats."], "what was seen is kept with the reply, and it is spoken");
+send("what is the cat doing?");
+await tick();
+send("what is it?");
+await tick();
+assert.deepEqual([seenAt.length, asked.length], [3, written], "sure or not, nothing else answers it");
+send("what time is it");
+await tick();
+assert.deepEqual([replies(pics).at(-1), seenAt.length], ["noon", 3], "what I answer another way is not about the picture");
+send("is it cold on the moon?");
+await tick();
+asked.at(-1).end("Very.");
+await tick();
+send("what is the cat doing?");
+await tick();
+assert.deepEqual([seenAt.length, asked.length], [3, written + 2], "nor is what comes after talk of something else");
+asked.at(-1).end("Which cat?");
+await tick();
+send("describe the photo again");
+await tick();
+assert.deepEqual(seenAt.at(-1), [["cats.jpg"], "describe the photo again"]);
+// With a text file beside it, the language model reads both: the picture in words.
+attach("cats.jpg");
+attach("notes.md");
+send("do these agree?");
+await tick();
+assert.equal(seenAt.length, 4);
+assert.match(JSON.stringify(asked.at(-1).turns), /seen: cats\.jpg/);
+asked.at(-1).end("They do.");
+await tick();
 
 rmSync(out, { recursive: true, force: true });
 console.log("parallel chats ok");

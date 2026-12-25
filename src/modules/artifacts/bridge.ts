@@ -8,11 +8,13 @@
 // In the artifact (seal.ts gives every page these):
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", "live" (after arcanus.call("live.watch")),
 //                                           "bar" (the chat's bar stands in for this page's search field, shared/bar.ts),
-//                                           and "plan", which only the Planner is told, and "pc" and "slide", only the search engine
+//                                           and "plan", which only the Planner is told, "studio", only the AR Engine, and
+//                                           "pc" and "slide", only the search engine
 //   await arcanus.modules(name, [paths])    a library's ES modules, linked inside the page: "three" and its addons (MODULES)
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
 //     "planner.task.set" | …                 what is on the Planner (./planner.ts), for the Planner alone
+//     "studio.make" | "studio.set" | …      the AR projects and what is in them (./studio.ts), for the AR Engine alone
 //     "video.play" | "search.picture" | …    what was found on the web or this computer, for the search engine alone (SEARCH_CALLS)
 //     "bar.place" | "bar.focus"             where this page's search field is, and the cursor in the bar that stands there:
 //                                           for the pages the bar can find things in (./finders.ts)
@@ -40,11 +42,12 @@ import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, pi
 import { located, openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
 import { answerScroll, bars, below, dropBar, focusBar, offerBar, pageScroll, standsIn } from "@/shared/bar";
 import { mapTile, online, watchNet } from "@/shared/net";
-import { cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
+import { AR_ENGINE, cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { barAsk, FINDERS } from "./finders";
 import { linkModules } from "./modules";
+import { studioCalls, studioStores, studioTopic } from "./studio";
 import { automationsStores, automationsTopic, plannerCalls, planStores, planTopic, sessionStores, sessionTopic, teamStores, teamTopic, writingStores, writingTopic } from "./planner";
 
 type Subscribable = { subscribe: (fn: () => void) => () => void };
@@ -97,6 +100,8 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: (artifact: string) 
   automations: { stores: automationsStores, read: automationsTopic, only: PLANNER },
   session: { stores: sessionStores, read: sessionTopic, only: PLANNER },
   writing: { stores: writingStores, read: writingTopic, only: PLANNER },
+  // The AR projects, and what is in the one that is open, for the AR Engine (./studio.ts).
+  studio: { stores: studioStores, read: studioTopic, only: AR_ENGINE },
   // The way drawn on the world map: from, to, the line, and the short label. Null until a distance is asked.
   trip: { stores: [trip], read: () => ({ current: trip.state.current }) },
   // This device's position (modules/location), the place it is in or near, and whether the map is on its own (offline).
@@ -228,7 +233,7 @@ const CALLS: Record<string, (...args: never[]) => unknown> = {
   // The AR Engine's own buttons: Arcanus's power switch, and View in AR beside it (Artifacts.tsx draws that: the camera
   // and the QR code can't work sealed).
   power: onGesture((on: boolean) => setPower(Boolean(on))),
-  "ar.view": onGesture(() => showAr(true)),
+  "ar.view": onGesture((open?: boolean) => showAr(open !== false)),
   fetch: async (url: string) => {
     if (!FETCHABLE.some((ok) => ok.test(String(url)))) throw new Error(`${url} can't be fetched from an artifact.`);
     const res = await (/^https:/.test(url) ? mapTile(url) : fetch(String(url)));
@@ -265,6 +270,9 @@ const SEARCH_CALLS: typeof CALLS = {
 
 /** The Planner's own calls. */
 const PLANNER_CALLS = plannerCalls(onGesture);
+
+/** The AR Engine's own calls. */
+const STUDIO_CALLS = studioCalls(onGesture);
 
 /** The calls of a page the chat's bar can stand in: where its search field is and what that shows, or null while it has none. */
 function barCalls(artifact: string): typeof CALLS {
@@ -367,7 +375,7 @@ export function connect(frame: () => Window | null | undefined, artifact: string
 
   const asked = new Map<string, () => void>(); // the topics this frame asked for, and how to stop each
   const wanted = (name: string) => (!TOPICS[name].only || TOPICS[name].only === artifact) && (!TOPICS[name].asked || asked.has(name));
-  const calls = { ...CALLS, ...(artifact === PLANNER ? PLANNER_CALLS : artifact === SEARCH ? SEARCH_CALLS : {}), ...barCalls(artifact) };
+  const calls = { ...CALLS, ...(artifact === PLANNER ? PLANNER_CALLS : artifact === SEARCH ? SEARCH_CALLS : artifact === AR_ENGINE ? STUDIO_CALLS : {}), ...barCalls(artifact) };
   const sendTopic = async (name: string) => wanted(name) && post({ ...((await TOPICS[name].read(artifact)) as object), arcanus: name });
   const sendAll = () => Object.keys(TOPICS).forEach((name) => void sendTopic(name));
   const WATCH: Record<string, () => () => void> = { live: watchLive };
@@ -407,12 +415,13 @@ export function connect(frame: () => Window | null | undefined, artifact: string
       const kept = typeof name === "string" && name.startsWith("store.");
       if (!run && !kept && !(typeof name === "string" && known(name))) throw new Error(`Arcanus has no call named ${name}.`);
       const result = run ? await (run as (...a: unknown[]) => unknown)(...given) : kept ? await store(name, given) : await asScript(name, given);
-      // The Planner looks for what it just made as soon as it is told its id: what the call changed goes first.
-      const plan = queued.get("plan");
-      if (plan !== undefined) {
-        cancelAnimationFrame(plan);
-        queued.delete("plan");
-        await sendTopic("plan");
+      // The Planner and the AR Engine look for what they just made as soon as they are told its id: what the call changed goes first.
+      for (const topic of ["plan", "studio"]) {
+        const coming = queued.get(topic);
+        if (coming === undefined) continue;
+        cancelAnimationFrame(coming);
+        queued.delete(topic);
+        await sendTopic(topic);
       }
       post({ arcanus: "reply", id, result }, result instanceof ArrayBuffer ? [result] : []);
     } catch (err) {

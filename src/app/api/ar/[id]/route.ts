@@ -1,10 +1,11 @@
-// One AR experience.
-//   GET    /api/ar/:id                 -> the experience, with its target image (a data URL) when it has one
-//   PATCH  /api/ar/:id  form: name?, image?  -> the experience
+// One AR project, as a phone gets it.
+//   GET    /api/ar/:id         -> it, with its target image (a data URL) when it has one
+//   GET    /api/ar/:id/model   -> its things, as one .glb (./model/route.ts)
+//   PUT    /api/ar/:id  form: name, type, orb, image?, model?  -> it, made or replaced
 //   DELETE /api/ar/:id
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
-import { deleteExperience, readExperience, updateExperience } from "@/modules/sphere/experience-store";
-import { arAllowed, arFail, arImage, arJson } from "../http";
+import { deleteExperience, readExperience, saveExperience } from "@/modules/sphere/experience-store";
+import { arAllowed, arFail, arFile, arJson } from "../http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,12 +21,13 @@ export async function GET(request: Request, ctx: Ctx) {
   }
 }
 
-export async function PATCH(request: Request, ctx: Ctx) {
+export async function PUT(request: Request, ctx: Ctx) {
   if (!arAllowed(request)) return arJson({ error: "Not available to other sites." }, 403);
   try {
     const form = await request.formData();
-    const name = form.get("name");
-    return arJson(await updateExperience((await ctx.params).id, { ...(name != null ? { name: String(name) } : {}), image: await arImage(form) }));
+    const type = form.get("type");
+    if (type !== "world" && type !== "image") return arJson({ error: "Choose world tracking or image tracking." }, 400);
+    return arJson(await saveExperience((await ctx.params).id, { name: String(form.get("name") ?? ""), type, orb: form.get("orb") === "1", image: await arFile(form, "image"), model: await arFile(form, "model") }));
   } catch (err) {
     return arFail(err);
   }

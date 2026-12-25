@@ -24,7 +24,7 @@ const under = (dir, base) =>
     .map((entry) => join(entry.parentPath, entry.name))
     .map((file) => ({ file, path: encodeURI(`${base}/${relative(dir, file).replaceAll("\\", "/")}`) }));
 
-const NAMED_BY_VERSION = /^\/(?:_next\/static|ort|maplibre|three)\//;
+const NAMED_BY_VERSION = /^\/(?:_next\/static|ort|maplibre|three|manifold)\//;
 // The models keep themselves (shared/model-store.ts); the logo's original is only what its sizes are made from (logo.mjs).
 const SKIPPED = /^\/(?:sw\.js|offline\.json|arcanus-white-logo\.png|models\/)|\.pdf$/;
 // The runtime is read from /ort/ and ARC 1 from /arcane/ (shared/served.ts); the bundler copies both beside the chunks.

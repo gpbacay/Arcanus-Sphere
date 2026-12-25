@@ -1,6 +1,6 @@
 // Run: node src/modules/sphere/experience.check.ts
 import assert from "node:assert/strict";
-import { experienceName, imageMime, MAX_NAME, validExperienceId, WORLD_ID } from "./experience.ts";
+import { experienceName, hasOrb, imageMime, isGlb, MAX_NAME, validExperienceId, WORLD_ID } from "./experience.ts";
 
 assert.equal(experienceName("  Desk   marker "), "Desk marker");
 assert.equal(experienceName("a"), "a");
@@ -24,5 +24,16 @@ assert.equal(imageMime(png), "image/png");
 assert.equal(imageMime(webp), "image/webp");
 assert.equal(imageMime(gif), null);
 assert.equal(imageMime(new Uint8Array()), null);
+
+// A project's .glb: its own first bytes say it is one, and that none of it is missing.
+const glb = new Uint8Array(24);
+new DataView(glb.buffer).setUint32(0, 0x46546c67, true);
+new DataView(glb.buffer).setUint32(4, 2, true);
+new DataView(glb.buffer).setUint32(8, 24, true);
+assert.equal(isGlb(glb), true);
+assert.equal(isGlb(glb.subarray(0, 22)), false);
+assert.equal(isGlb(png), false);
+// The ones saved before there were projects are the orb alone, and don't say so.
+assert.deepEqual([hasOrb({ id: "", name: "", type: "world" }), hasOrb({ id: "", name: "", type: "world", model: true, orb: false }), hasOrb({ id: "", name: "", type: "image", model: true, orb: true })], [true, false, true]);
 
 console.log("experience.check: ok");

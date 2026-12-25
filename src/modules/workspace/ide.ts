@@ -6,8 +6,9 @@
 import { COMPOSER_ID } from "@/shared/bar";
 import { chatStrip } from "@/shared/chat-strip";
 import { closeDock, EDITOR, editorInArtifacts, moveChat, openArtifact, openDock, openPane, pane } from "@/shared/pane";
+import { mediaKind } from "@/shared/media-kind";
 import { Store } from "@/shared/store";
-import { read, remove, SOURCE, write } from "./fs";
+import { read, readBlob, remove, SOURCE, write } from "./fs";
 import { splitInto } from "./split";
 import { joinedGraph, keptGraph, openedGraph, shiftTabs } from "./tabs";
 
@@ -174,7 +175,8 @@ const patch = (path: string, change: Partial<Tab>) => ide.set({ tabs: ide.state.
  */
 export async function openFile(at: string, behind = false) {
   const path = tidy(at);
-  const text = await read(path);
+  // A picture or a video has no text: its tab shows it (Picture.tsx), and holds none, so nothing can save over it.
+  const text = mediaKind(path) ? ((await readBlob(path)) ? "" : null) : await read(path);
   if (text === null) throw new Error(`${path} isn't a file I can open.`);
   const g = ide.state.focus;
   const open = ide.state.tabs.find((t) => t.path === path);

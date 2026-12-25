@@ -11,11 +11,14 @@ import { LinkCard, Sources } from "./Links";
 import { MapCard } from "./MapCard";
 import { linkMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
+import { SeenCards, Shots } from "./Seen";
+import { StudioCard } from "./StudioCard";
 import { Markdown } from "@/shared/ui/markdown";
 import { MAX, chatStore, selectCurrent, setEditing, setReplyTo, type Msg } from "./store";
 import { MAP } from "@/modules/location";
 import { SEARCH } from "@/modules/web";
 import { showFile } from "@/modules/workspace";
+import { mediaKind } from "@/shared/media-kind";
 
 const clock = (at: number) =>
   new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
@@ -155,13 +158,18 @@ export function Said({ message, over = "" }: { message: Msg; over?: string }) {
             <Markdown text={message.text} end={message.sources ? <Sources links={message.sources} /> : null} />
           </div>
         ) : message.role === "user" ? (
-          <UserText text={message.text} files={message.files} />
+          <>
+            {message.files?.some((path) => mediaKind(path)) ? <Shots paths={message.files.filter((path) => mediaKind(path))} /> : null}
+            <UserText text={message.text} files={message.files} />
+          </>
         ) : (
           <div className="msg-bubble">{message.text}</div>
         )
       ) : null}
       {message.map && over !== MAP ? <MapCard card={message.map} /> : null}
       {message.planner ? <PlanCard card={message.planner} /> : null}
+      {message.studio ? <StudioCard card={message.studio} /> : null}
+      {message.seen ? <SeenCards seen={message.seen} /> : null}
       {message.listed?.length && over !== SEARCH ? <FoundList rows={message.listed} /> : null}
       {message.link && over !== SEARCH ? <LinkCard page={message.link} /> : null}
     </>

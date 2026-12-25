@@ -7,6 +7,8 @@ import { scopedKey } from "@/modules/account";
 import { savedCard, type MapCard } from "@/modules/location";
 import { savedPlanCard, type PlanCard } from "@/modules/planner";
 import type { FoundRow } from "@/modules/search";
+import { savedStudioCard, type StudioCard } from "@/modules/studio";
+import { savedShown, type Shown } from "@/modules/vision";
 import { asLinks, type Result } from "@/shared/html";
 import { kept } from "@/shared/idb";
 import { Store } from "@/shared/store";
@@ -25,12 +27,16 @@ export interface Msg {
   /** Written by me to an agent of mine: a part of a task, with what others wrote and what the web says in it. You never said
    *  it, so nothing about you is read from it. */
   brief?: true;
-  /** Full paths of files attached with @. The names in `text` open these. */
+  /** Full paths of the files that came with it. The names in `text` open those attached with @; pictures and videos show over it. */
   files?: string[];
   /** The world map as this reply used it: a small map under it that opens the real one. */
   map?: MapCard;
   /** What this reply added, moved or looked up in the Planner: a card under it that opens the Planner there. */
   planner?: PlanCard;
+  /** What this reply made or changed in the AR Engine: a card under it that opens it there. */
+  studio?: StudioCard;
+  /** The pictures and videos this reply looked at, with what was found in each: drawn over them in a card under it. */
+  seen?: Shown[];
   /** What was found on this computer, as rows under the reply, each opened by its press. */
   listed?: FoundRow[];
   /** The page this reply opened, read or found: a card under it. */
@@ -167,6 +173,8 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
               files: files.length ? files : undefined,
               map: savedCard(m.map),
               planner: savedPlanCard(m.planner),
+              studio: savedStudioCard(m.studio),
+              seen: savedShown(m.seen),
               listed: savedListed(m.listed),
               link: asLinks([m.link])?.[0],
               sources: asLinks(m.sources),

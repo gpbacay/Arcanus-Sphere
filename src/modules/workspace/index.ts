@@ -6,6 +6,7 @@ export { FILE_COMMANDS, fileCommand, sourceAction } from "./terminal";
 export { fileCatalog, fileNames, searchFiles, shortPath, type FileResults } from "./search";
 export type { FileHit, FindOptions, LineHit, PcHit } from "./find";
 export { chatTo, ide, openFile, showFile } from "./ide";
+export { useFileUrl } from "./Picture";
 export { graphNames, hideGraphNames, linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
 export { claimsFileWork, lastMade, lastShown, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
@@ -36,6 +37,8 @@ export {
   memories,
   newArtifact,
   read as readFile,
+  keepMedia,
+  readBlob,
   readBytes,
   ready as workspaceReady,
   remember,

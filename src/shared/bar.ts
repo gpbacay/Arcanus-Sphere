@@ -6,7 +6,7 @@
 import { barFor, pane } from "./pane";
 import { Store } from "./store";
 
-export type BarIcon = "search" | "web" | "place" | "file" | "folder" | "thought";
+export type BarIcon = "search" | "web" | "place" | "file" | "folder" | "thought" | "project" | "thing" | "add";
 /** One thing found for the letters typed. `far`: how far away it is. `data`: the artifact's own, handed back to `go`. */
 export type BarHit = { id: string; label: string; detail?: string; far?: string; icon: BarIcon; data?: unknown };
 

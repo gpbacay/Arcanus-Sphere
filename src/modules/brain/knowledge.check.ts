@@ -21,6 +21,7 @@ for (const [text, id] of Object.entries({
   "which language model are you": "smollm2", "what is hippocampus": "memory", "how do you remember things": "memory", "what is arc 1": "arc1", "where is your source code": "source",
   "what tech stack are you built with": "stack", "can you use my computer": "device", "what is your planner": "planner", "can you edit your own files": "files", "how do you search": "browser",
   "where does your name come from": "origin", "how do you decide what to do": "thoughts",
+  "can you see images": "vision", "can you look at a photo": "vision", "can you watch a video": "vision", "are my pictures uploaded": "vision",
 })) assert.ok(ids(text).includes(id), `${text} -> ${ids(text)}`);
 // Nothing of mine is about these.
 for (const text of ["I love you", "you are wrong"]) assert.deepEqual(ids(text), [], text);

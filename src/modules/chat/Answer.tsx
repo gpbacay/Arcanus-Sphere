@@ -9,6 +9,7 @@ import { ChevronRight, MessageSquare, Sparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { below } from "@/shared/bar";
 import { browser, SEARCH } from "@/modules/web";
+import { AR_ENGINE } from "@/shared/pane";
 import { Store, useStore } from "@/shared/store";
 import { followed, unread } from "./asks";
 import { live, useBusyHere } from "./conversation";
@@ -22,6 +23,8 @@ import { LiveReply, Said, Thread } from "./Thread";
 const GAP = 8; // px: between the bar, the answer and what the page has under it (globals.css, .bar-answer)
 
 const ANSWER = 340; // px: the most the answer takes of the page. The whole conversation is drawn over what is under that.
+/** The AR Engine is an editor: nothing is drawn over it. The answer is a strip across it, and it makes room for all of that. */
+const strip = (over: string) => over === AR_ENGINE;
 
 /** How far the conversation on screen is read: its last message then. `whole`: all of it is unfolded under the bar. `first`:
  *  the question the answer on the search engine's page began with, once you have gone on from it there. */
@@ -102,13 +105,13 @@ export function Answer({ over, box: followUp }: { over: string; box: ReactNode }
     const el = box.current;
     if (!el || inPage) return; // InPage.tsx does
     // Not while the bar's list has its place: what the page has under it stays where it is.
-    const sizes = new ResizeObserver(() => el.offsetHeight && below.set({ px: Math.min(el.offsetHeight, ANSWER) + GAP }));
+    const sizes = new ResizeObserver(() => el.offsetHeight && below.set({ px: strip(over) ? el.offsetHeight : Math.min(el.offsetHeight, ANSWER) + GAP }));
     sizes.observe(el);
     return () => {
       sizes.disconnect();
       below.set({ px: 0 });
     };
-  }, [shown, inPage]);
+  }, [shown, inPage, over]);
 
   if (!chat || !shown) return null;
   if (inPage) {

@@ -3,7 +3,7 @@
 // The Graph Engine: Arcanus's root folder as the core, and its thinking round it as a web. It holds still until you turn it. The root sits on the
 // center point and every folder and file branches outward. Flat and plain: a folder is a cuboctahedron, a file a small
 // ball, every edge a thin line (dashed for a link, dotted for a mention). A folder is named where it sits, a file once you
-// point at it or at what it joins (always, when Settings says so: notes.ts graphNames). Click a node to open it; click an edge to light the two nodes it joins; the search finds one. When the files change, the picture moves
+// point at it or at what it joins (always, when Settings says so: notes.ts graphNames), and no name is written over another (names.ts). Click a node and the view comes in to it, the rest fades, and a card tied to it by a line says what it is and opens it (NodeCard.tsx); click an edge to light the two nodes it joins; the search finds one. When the files change, the picture moves
 // to the new shape instead of starting over: what is new grows out of its folder and shows bright for a moment.
 //
 // Round the files, on a shell, is the Graph of Thought (links.ts thoughtNet), in blue where the files are orange, and in
@@ -14,7 +14,7 @@
 // mind's `pointed`; click it to light the files it used too: one picked in either is picked in both, the mind's `picked`.
 // Drawn while this artifact is the open tab. Capped at 30 frames so it does not starve the models the way a free loop would.
 import { Circle, FileText, Folder, Maximize, Search, Tags, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
@@ -25,7 +25,10 @@ import { errorText, useStore } from "@/shared/store";
 import { Info } from "@/shared/ui/info";
 import { workspace } from "./fs";
 import { ide, openDir, openFile } from "./ide";
-import { arc, coreLayout, graphRoot, NET, neighbors, path, REASONINGS, threads, thoughtNet, thoughtTargets, thoughtWeb, type Edge, type Graph, type Kind, type Placed, type Point, type Web } from "./links";
+import { arc, coreLayout, graphRoot, NET, neighbors, path, REASONINGS, threads, thoughtNet, thoughtTargets, thoughtWeb, type Edge, type Graph, type Kind, type Node, type Placed, type Point, type Web } from "./links";
+import { offset, placeNames, type Disc, type Name, type Side } from "./names";
+import { lead, meets, type Corner } from "./frame";
+import { NodeCard } from "./NodeCard";
 import { graphAsk, graphNames, hideGraphNames, noteGraph, openNote } from "./notes";
 
 const GOLD = new THREE.Color("#ff9a2e");
@@ -45,6 +48,11 @@ const FADE = 2_000; // ms: a thought's hold on a file fades out over its last tw
 const MOVE = 650; // ms: a node takes to reach its new place
 const SWING = 700; // ms: the view takes to turn to what you picked
 const START = new THREE.Vector3(0.55, 0.72, 2.15); // where the view starts from
+const ASIDE = new THREE.Vector3(0.3, 0.3, 0); // how far past a node the view turns to it
+const CLOSE = 0.4; // how near the view comes to the node you clicked, of the distance that shows the whole
+const GROWN = 1.35; // how much bigger that node is drawn
+const GHOST = 0.14; // how much of the rest is left meanwhile
+const HAZE = 300; // ms: it takes to fade
 const FRESH = 2_500; // ms: what is new shows bright
 const REACH = NET + 0.14; // the whole picture's radius, for the camera and for how far round a thought faces you
 
@@ -137,12 +145,18 @@ type Stage = {
   render: () => void;
   face: (id: string) => void;
   faceThought: (id: string) => void;
+  /** Come in to a node and turn round it. `around`: from its own side, not from where you are looking now. Says which side
+   *  of it has less of what it joins, for its card. */
+  visit: (id: string, around: boolean) => "left" | "right";
+  /** Back out from the node visited, to as far as you were. */
+  leave: () => void;
   /** The whole graph in view again, from where it started. */
   reset: () => void;
   /** The files as they are now: the ones that stay glide to their places, new ones grow out of their folder. */
   files: (graph: Graph, at: Map<string, Point>, root: string, size: (id: string) => number) => void;
-  /** Light `near` and the edges in `lit`, dim the rest; nothing lit when `near` is empty. */
-  paint: (near: Set<string>, lit: Edge[], current: string) => void;
+  /** Light `near` and the edges in `lit`, dim the rest; nothing lit when `near` is empty. `picked`: the node clicked, the
+   *  one bright thing while all but `near` fades. */
+  paint: (near: Set<string>, lit: Edge[], current: string, picked: string) => void;
   /** Put the Graph of Thought round the files. */
   think: (web: Web) => void;
   /** Light one thought's links. */
@@ -150,14 +164,16 @@ type Stage = {
   pick: (x: number, y: number) => string | null;
   pickThought: (x: number, y: number) => string | null;
   pickEdge: (x: number, y: number) => Edge | null;
+  /** The names changed: they are measured and placed again. */
+  rename: () => void;
   dispose: () => void;
 };
 
-type Labels = { files: Map<string, HTMLSpanElement>; thoughts: Map<string, HTMLSpanElement> };
+/** What the page puts over the picture and the stage places: the names, and the card of the node picked with its line. */
+type Labels = { files: Map<string, HTMLSpanElement>; thoughts: Map<string, HTMLSpanElement>; card: HTMLElement | null; link: SVGSVGElement | null };
 
 function build(mount: HTMLElement, labels: Labels): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
   mount.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
@@ -211,6 +227,9 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   const folderGeo = keep(cuboctahedron());
   const fileGeo = keep(new THREE.IcosahedronGeometry(1, 1));
   const nodeMat = keep(new THREE.MeshLambertMaterial({ flatShading: true }));
+  // What fades behind the node picked: seen through, and never hiding it.
+  const ghostMat = keep(new THREE.MeshLambertMaterial({ flatShading: true, transparent: true, depthWrite: false }));
+  const beadMat = keep(new THREE.MeshLambertMaterial({ flatShading: true, transparent: true }));
   const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 0.6, 0)); // a folder shows a corner, not a flat face
   const straight = new THREE.Quaternion();
 
@@ -221,21 +240,25 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   let sizeOf: (id: string) => number = () => 0.02;
   let dirs = new Set<string>();
   let missing = new Set<string>();
-  let meshes: { ids: string[]; mesh: THREE.InstancedMesh }[] = [];
+  let meshes: { ids: string[]; mesh: THREE.InstancedMesh; ghost: boolean }[] = []; // each node is in two, the plain and the faded, and drawn in one
   let moving: { from: Map<string, THREE.Vector3>; born: Set<string>; start: number } | null = null;
   const fresh = new Map<string, number>(); // new nodes, and until when they show bright
   let near = new Set<string>();
   let litEdges: Edge[] = [];
   let open = "";
   let radius = 1;
+  let picked = ""; // the node clicked
+  let ghosts = new Set<string>(); // the nodes faded behind it
+  let haze = 0; // how far they have: 0 not at all, 1 all the way
+  const sizeNow = (id: string) => sizeOf(id) * (id === picked ? GROWN : 1);
 
   /** Put the meshes and lines where the nodes are now; `k` is how far a new node has grown. */
   const lay = (k = 1) => {
     const m = new THREE.Matrix4();
     const size = new THREE.Vector3();
-    for (const { ids, mesh } of meshes) {
+    for (const { ids, mesh, ghost } of meshes) {
       ids.forEach((id, i) => {
-        const s = sizeOf(id) * (moving?.born.has(id) ? Math.max(k, 0.01) : 1);
+        const s = ghosts.has(id) !== ghost ? 0 : sizeNow(id) * (moving?.born.has(id) ? Math.max(k, 0.01) : 1);
         mesh.setMatrixAt(i, m.compose(here.get(id)!, dirs.has(id) ? turned : straight, size.set(s, s, s)));
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -253,14 +276,14 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     const c = new THREE.Color();
     for (const { ids, mesh } of meshes) {
       ids.forEach((id, i) => {
-        const bright = id === root || id === open || near.has(id) || fresh.has(id);
+        const bright = fresh.has(id) || (picked ? id === picked : id === root || id === open || near.has(id));
         c.copy(bright ? HOT : missing.has(id) ? DIM : dirs.has(id) ? FOLDER : FILE);
-        if (dimmed && !bright) c.multiplyScalar(0.3);
+        if (dimmed && !bright && !picked) c.multiplyScalar(0.3);
         mesh.setColorAt(i, c);
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-    DRAWN.forEach((style, i) => ((lines[i].material as THREE.LineBasicMaterial).opacity = dimmed ? style.opacity * 0.3 : style.opacity));
+    tint();
   };
 
   // ---- the thinking, the web round the core
@@ -270,6 +293,16 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   scene.add(webLines, afterLines);
   const tieLines = lineSegments(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
   scene.add(tieLines);
+  /** How much of everything but the lit is left, as the haze comes and goes. */
+  const tint = () => {
+    const left = THREE.MathUtils.lerp(1, GHOST, haze);
+    ghostMat.opacity = beadMat.opacity = left;
+    const fade = (segs: THREE.LineSegments, opacity: number) => ((segs.material as THREE.LineBasicMaterial).opacity = opacity);
+    DRAWN.forEach((style, i) => fade(lines[i], style.opacity * THREE.MathUtils.lerp(near.size && !picked ? 0.3 : 1, GHOST, haze)));
+    fade(webLines, 0.8 * left);
+    fade(afterLines, 0.35 * left);
+    fade(tieLines, 0.9 * left);
+  };
 
   let model: Web = { placed: [], edges: [], after: [], ties: [] };
   let net = new Map<string, Point>(); // where each thought belongs
@@ -328,47 +361,110 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   const world = new THREE.Vector3();
   const projected = new THREE.Vector3();
   const toward = new THREE.Vector3();
-  /** Where a point (in world space) is on the screen, and how far round it faces you: 1 nearest you, -1 farthest. */
+  /** Where a point (in world space) is on the screen, and how far round it faces you: 1 nearest you, -1 farthest.
+   *  One behind the camera is nowhere on it. */
   const screenOf = (w: THREE.Vector3, reachOf: number) => {
-    toward.copy(camera.position).normalize();
+    toward.copy(camera.position).sub(controls.target).normalize();
     projected.copy(w).project(camera);
-    return { x: ((projected.x + 1) / 2) * mount.clientWidth, y: ((1 - projected.y) / 2) * mount.clientHeight, facing: w.dot(toward) / reachOf };
+    return { x: projected.z > 1 ? Infinity : ((projected.x + 1) / 2) * mount.clientWidth, y: ((1 - projected.y) / 2) * mount.clientHeight, facing: w.dot(toward) / reachOf };
   };
   const screen = (p: Point) => screenOf(world.set(p.x, p.y, p.z), radius);
+  /** The pixels a length takes on the screen, at a point. */
+  const drawnAs = (length: number, w: THREE.Vector3) => (length * mount.clientHeight) / 2 / Math.tan((camera.fov * Math.PI) / 360) / camera.position.distanceTo(w);
   /** The thought at a point on the screen: within PICK of it, or on it where it is drawn bigger. `over`: only one on this
    *  side of the web with the point on it, which covers the files behind it. */
   const thoughtAt = (x: number, y: number, over = false) => {
-    const scale = mount.clientHeight / 2 / Math.tan((camera.fov * Math.PI) / 360); // the pixels a length of 1 takes, 1 away
     let best: string | null = null;
     let score = Infinity;
     for (const p of model.placed) {
       const w = spot.get(p.id)!;
       const s = screenOf(w, REACH);
-      const drawn = (beadSize(p) * scale) / camera.position.distanceTo(w);
+      const drawn = drawnAs(beadSize(p), w);
       const d = Math.hypot(s.x - x, s.y - y);
       if (over ? d > drawn || s.facing < 0 : d > Math.max(PICK, drawn)) continue;
       if (d - s.facing < score) [best, score] = [p.id, d - s.facing]; // of two under the pointer, the one in front
     }
     return best;
   };
-  const place = (el: HTMLElement, s: { x: number; y: number; facing: number }, below: number, faint: boolean) => {
-    el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, ${below}px)`;
-    const front = 0.35 + 0.65 * Math.max(0, Math.min(1, (s.facing + 1) / 2));
-    el.style.opacity = String(faint ? front * 0.3 : front);
-    el.style.zIndex = String(Math.round((s.facing + 1) * 100));
+  const MARK = 8; // px between a picked node and the mark round it
+  let stale = true; // something other than the camera moved, or the names themselves changed
+  const seenFrom = new THREE.Matrix4();
+  let sides = new Map<HTMLElement, Side>();
+  /**
+   * Write the names beside their nodes. Those round the back are a little fainter, and the unlit while something is lit,
+   * but not too faint to read, unless a node is picked and they are only its background. Where there is no room for all of them, what is lit is named first, then folders, then
+   * what is nearest you (names.ts).
+   */
+  const writeNames = () => {
+    if (!stale && camera.matrixWorld.equals(seenFrom)) return;
+    stale = false;
+    seenFrom.copy(camera.matrixWorld);
+    const room = { w: mount.clientWidth, h: mount.clientHeight };
+    const discs: Disc[] = [];
+    const names: Name<HTMLElement>[] = [];
+    const shade = new Map<HTMLElement, number>();
+    const add = (el: HTMLElement | undefined, w: THREE.Vector3, size: number, reachOf: number, rank: number, faint: boolean) => {
+      const s = screenOf(w, reachOf);
+      if (!(s.x >= 0 && s.x <= room.w && s.y >= 0 && s.y <= room.h)) return;
+      const r = drawnAs(size, w);
+      discs.push({ x: s.x, y: s.y, r });
+      if (!el?.offsetWidth) return; // not named now
+      names.push({ key: el, x: s.x, y: s.y, gap: r + 3, w: el.offsetWidth, h: el.offsetHeight, rank: rank + s.facing * 0.4 });
+      shade.set(el, faint ? (picked ? 0.4 : 0.6) : 0.85 + 0.15 * Math.max(-1, Math.min(1, s.facing)));
+    };
+    const [first] = near; // the one pointed at, found or open: the rest of `near` is what it joins
+    for (const [id, w] of here) {
+      const rank = id === first ? 5 : near.has(id) ? 4 : id === root || id === open ? 3 : dirs.has(id) ? 1 : 0;
+      const el = id === picked ? undefined : labels.files.get(id); // its card names it
+      add(el, w, sizeNow(id), radius, rank, near.size > 0 && !near.has(id));
+    }
+    for (const p of model.placed) add(labels.thoughts.get(p.id), spot.get(p.id)!, beadSize(p), REACH, picked ? 0 : 6, !!picked);
+    const { card } = labels;
+    const under = card ? [{ l: card.offsetLeft, t: card.offsetTop, r: card.offsetLeft + card.offsetWidth, b: card.offsetTop + card.offsetHeight }] : [];
+    sides = placeNames(names, discs, room, sides, under);
+    for (const el of [...labels.files.values(), ...labels.thoughts.values()]) if (!sides.has(el)) el.style.opacity = "0";
+    for (const n of names) {
+      const side = sides.get(n.key);
+      if (!side) continue;
+      const { dx, dy } = offset(n, side);
+      // On whole pixels: between two, small letters blur and lose the dots of their i's.
+      n.key.style.transform = `translate(${Math.round(n.x)}px, ${Math.round(n.y)}px) translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+      n.key.style.opacity = shade.get(n.key)!.toFixed(2);
+    }
+  };
+  let tied = "";
+  /**
+   * The mark round the node picked and the line from it to its card: out from the mark's corner at 45°, then level into the
+   * card (frame.ts); or straight down to it where the card is under the node.
+   */
+  const tie = () => {
+    const { card, link } = labels;
+    const w = here.get(picked);
+    if (!card || !link || !w) return;
+    const s = screen(w);
+    if (!Number.isFinite(s.x)) return;
+    const [x, y, r] = [Math.round(s.x) + 0.5, Math.round(s.y) + 0.5, Math.round(drawnAs(sizeNow(picked), w)) + MARK];
+    const [left, top] = [card.offsetLeft, card.offsetTop];
+    const now = [x, y, r, left, top, card.offsetWidth, card.offsetHeight].join();
+    if (now === tied) return;
+    tied = now;
+    stale = true; // the names keep clear of the card
+    const arm = Math.round(r * 0.45);
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => `M${x + i * r} ${y + j * (r - arm)}V${y + j * r}H${x + i * (r - arm)}`).join("");
+    const far = left + card.offsetWidth;
+    const out = left > x ? 1 : far < x ? -1 : 0; // the way to the card: 0 is under the node
+    const side = out > 0 ? left : far;
+    const level = meets(top, y, Math.abs(side - x));
+    const end: Corner = out ? [side, level] : [x, top];
+    const line = out ? lead([x + out * r, level > y ? y + r : y - r], end) : [[x, y + r], end];
+    link.children[0].setAttribute("d", `M${line.map((p) => p.join(" ")).join("L")}`);
+    link.children[1].setAttribute("d", `${corners}M${end[0] - 2.5} ${end[1] - 2.5}h5v5h-5z`);
   };
   const render = () => {
     scene.updateMatrixWorld();
     renderer.render(scene, camera);
-    // Every name shows; those round the back are fainter, and the unlit fade further while something is lit.
-    for (const [id, el] of labels.files) {
-      const p = here.get(id);
-      if (p) place(el, screen(p), id === root ? 14 : 7, near.size > 0 && !near.has(id));
-    }
-    for (const [id, el] of labels.thoughts) {
-      const w = spot.get(id);
-      if (w) place(el, screenOf(w, REACH), 8, false);
-    }
+    tie();
+    writeNames();
   };
   controls.addEventListener("change", render);
 
@@ -397,27 +493,61 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     redraw(tieLines, pos, col);
   };
 
-  /** Swing the view round until `to` is in front, so you see where you are taken. */
+  const away = () => camera.position.distanceTo(controls.target);
+  /** Swing the view round until `to` is in front, so you see where you are taken, or keep to this side (null). */
   let turn: { from: THREE.Vector3; by: THREE.Quaternion; near: number; far: number; at: number } | null = null;
-  const swing = (to: THREE.Vector3, far = camera.position.length()) => {
-    const near = camera.position.length();
-    const from = camera.position.clone().normalize();
-    turn = { from, by: new THREE.Quaternion().setFromUnitVectors(from, to.clone().normalize()), near, far, at: performance.now() - (reduced ? SWING : 0) };
+  const swing = (to: THREE.Vector3 | null, far = turn?.far ?? away()) => {
+    const near = away();
+    const from = camera.position.clone().sub(controls.target).normalize();
+    const by = new THREE.Quaternion();
+    if (to) by.setFromUnitVectors(from, to.clone().normalize());
+    turn = { from, by, near, far, at: performance.now() - (reduced ? SWING : 0) };
   };
   controls.addEventListener("start", () => (turn = null)); // your hand on it wins
+  /** Move what the view turns round. Your hand doesn't stop this one: it can turn the view on the way. */
+  let glide: { from: THREE.Vector3; to: THREE.Vector3; at: number } | null = null;
+  const glideTo = (to: THREE.Vector3) => {
+    glide = { from: controls.target.clone(), to, at: performance.now() - (reduced ? SWING : 0) };
+  };
+  const CENTER = new THREE.Vector3();
+  let visited = ""; // the node the view is round, or "" for the whole graph
+  let rest = 1.4; // how far away you were before
+  const side = (p: Point) => {
+    const w = vec(p);
+    // The root is at the center, in no direction. The rest are seen a little from the side, or they would hide it.
+    return w.length() < 0.05 ? START : w.normalize().add(ASIDE);
+  };
+  /** Where the card is under the node (a narrow view), the picture moves up, so the node is in the middle of what is left. */
+  let raised = 0;
+  const lens = () => {
+    const [w, h] = [mount.clientWidth, mount.clientHeight];
+    camera.aspect = w / h; // the pane's own shape, or the picture is stretched to it
+    if (raised) camera.setViewOffset(w, h, 0, raised, w, h);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    stale = true;
+  };
   let whole = 1.4; // the distance that shows all of it
+  camera.position.setLength(whole);
 
+  const sharpness = () => Math.min(window.devicePixelRatio, 2);
   const fit = () => {
     const [w, h] = [mount.clientWidth, mount.clientHeight];
     if (w < 2 || h < 2) return;
-    const half = Math.min(camera.fov / 2, (Math.atan((Math.tan((camera.fov * Math.PI) / 360) * w) / h) * 180) / Math.PI);
+    lens();
+    const half = Math.min(camera.fov / 2, (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180) / Math.PI);
     const distance = REACH / Math.sin((half * Math.PI) / 180);
-    whole = Math.max(distance, 1.4);
-    if (turn) turn.far = whole; // still on its way to what you picked: it gets there, at the new distance
-    else camera.position.setLength(whole);
+    const by = Math.max(distance, 1.4) / whole;
+    whole *= by;
+    // As near as you had come, at the new size too; so is where a turn on its way ends.
+    if (turn) [turn.near, turn.far] = [turn.near * by, turn.far * by];
+    rest *= by;
+    camera.position.sub(controls.target).multiplyScalar(by).add(controls.target);
     controls.maxDistance = distance * 2.4;
     controls.update();
+    renderer.setPixelRatio(sharpness());
     renderer.setSize(w, h, false);
+    stale = true;
     render();
   };
   const resize = new ResizeObserver(fit);
@@ -429,16 +559,41 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   const loop = (now: number) => {
     raf = requestAnimationFrame(loop);
     if (document.hidden || mount.clientWidth < 2 || now - drawn < FRAME) return;
+    const since = now - drawn;
     drawn = now;
+    if (renderer.getPixelRatio() !== sharpness()) fit(); // on another screen now, with the pane the size it was
+    const { card } = labels;
+    const middle = mount.clientWidth / 2;
+    const up = picked && card && card.offsetLeft < middle && card.offsetLeft + card.offsetWidth > middle ? Math.round((mount.clientHeight - card.offsetTop) / 2) : 0;
+    if (up !== raised) {
+      raised = reduced || Math.abs(up - raised) < 2 ? up : raised + (up - raised) * 0.25;
+      lens();
+    }
+    if (haze !== (picked ? 1 : 0)) {
+      haze = reduced ? (picked ? 1 : 0) : Math.max(0, Math.min(1, haze + ((picked ? 1 : -1) * since) / HAZE));
+      tint();
+      if (!haze && ghosts.size) {
+        ghosts = new Set();
+        lay();
+      }
+    }
+    if (glide) {
+      const k = Math.max(0, Math.min(1, (now - glide.at) / SWING));
+      world.lerpVectors(glide.from, glide.to, ease(k)).sub(controls.target);
+      controls.target.add(world);
+      camera.position.add(world);
+      if (k >= 1) glide = null;
+    }
     if (turn) {
       const k = Math.max(0, Math.min(1, (now - turn.at) / SWING));
-      camera.position.copy(turn.from).applyQuaternion(new THREE.Quaternion().slerp(turn.by, ease(k))).setLength(turn.near + (turn.far - turn.near) * ease(k));
+      camera.position.copy(turn.from).applyQuaternion(new THREE.Quaternion().slerp(turn.by, ease(k))).setLength(turn.near + (turn.far - turn.near) * ease(k)).add(controls.target);
       if (k >= 1) turn = null;
     }
     if (moving) {
       const k = Math.min(1, (now - moving.start) / MOVE);
       for (const [id, p] of home) here.get(id)!.lerpVectors(moving.from.get(id)!, world.set(p.x, p.y, p.z), ease(Math.max(0, k)));
       lay(ease(Math.max(0, k)));
+      stale = true;
       if (k >= 1) moving = null;
     }
     let settled = false;
@@ -450,6 +605,7 @@ function build(mount: HTMLElement, labels: Labels): Stage {
         spot.get(id)!.lerpVectors(b.from, world.copy(vec(net.get(id)!)), ease(k));
         if (k >= 1) born.delete(id);
       }
+      stale = true;
       weave();
       seat();
     }
@@ -478,15 +634,39 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     render,
     face(id) {
       const p = home.get(id);
-      if (!p) return;
-      world.set(p.x, p.y, p.z);
-      swing(world.length() < 0.05 ? START : world); // the root is at the center, in no direction
+      if (p && !visited) swing(side(p));
+    },
+    visit(id, around) {
+      const p = home.get(id);
+      if (!p) return "right";
+      if (!visited) rest = turn?.far ?? away();
+      visited = id;
+      glideTo(vec(p));
+      swing(around ? side(p) : null, Math.max(controls.minDistance, Math.min(rest, whole * CLOSE)));
+      // Which way is right, once the view is there; then how far that way what it joins lies.
+      const from = around ? side(p) : camera.position.clone().sub(controls.target);
+      const right = new THREE.Vector3().crossVectors(camera.up, from);
+      const joined = graph.edges.filter(([a, b]) => a === id || b === id).map(([a, b]) => home.get(a === id ? b : a));
+      return joined.reduce((sum, q) => (q ? sum + Math.sign(Math.round(vec(q).sub(vec(p)).dot(right) * 20)) : sum), 0) > 0 ? "left" : "right";
+    },
+    leave() {
+      if (!visited) return;
+      visited = "";
+      glideTo(CENTER);
+      swing(null, rest);
     },
     faceThought(id) {
       const p = net.get(id);
-      if (p) swing(vec(p));
+      if (!p) return;
+      swing(vec(p), visited ? rest : undefined);
+      if (visited) glideTo(CENTER);
+      visited = "";
     },
-    reset: () => swing(START, whole),
+    reset() {
+      visited = "";
+      glideTo(CENTER);
+      swing(START, whole);
+    },
     files(next, at, rootId, size) {
       const was = new Map(here);
       graph = next;
@@ -511,28 +691,36 @@ function build(mount: HTMLElement, labels: Labels): Stage {
       }
       // Bright for a moment, so you see what changed. Not the first time, when everything is new.
       if (was.size) for (const id of added) fresh.set(id, performance.now() + FRESH);
+      const visiting = home.get(visited);
+      if (visiting) glideTo(vec(visiting)); // it may have moved
       dropMeshes();
       meshes = [false, true].flatMap((dir) => {
         const ids = graph.nodes.filter((n) => !!n.dir === dir && at.has(n.id)).map((n) => n.id);
         if (!ids.length) return [];
-        const mesh = new THREE.InstancedMesh(dir ? folderGeo : fileGeo, nodeMat, ids.length);
-        mesh.renderOrder = 2;
-        mesh.frustumCulled = false;
-        scene.add(mesh);
-        return [{ ids, mesh }];
+        return [false, true].map((ghost) => {
+          const mesh = new THREE.InstancedMesh(dir ? folderGeo : fileGeo, ghost ? ghostMat : nodeMat, ids.length);
+          mesh.renderOrder = 2;
+          mesh.frustumCulled = false;
+          scene.add(mesh);
+          return { ids, mesh, ghost };
+        });
       });
       moving = reduced ? null : { from, born: added, start: performance.now() };
       color();
       lay(reduced ? 1 : 0);
+      stale = true;
       render();
     },
-    paint(lit, edges, current) {
+    paint(lit, edges, current, clicked) {
       near = lit;
       litEdges = edges;
       open = current;
+      picked = clicked;
+      if (picked) ghosts = new Set([...here.keys()].filter((id) => !near.has(id))); // let go, they stay so until the haze is gone
+      tied = "";
       color();
-      litLines.geometry.dispose();
-      litLines.geometry = segments(edges, here);
+      lay();
+      stale = true;
       render();
     },
     think(next) {
@@ -556,7 +744,7 @@ function build(mount: HTMLElement, labels: Labels): Stage {
       beads = [true, false].flatMap((root) => {
         const list = next.placed.filter((p) => p.root === root);
         if (!list.length) return [];
-        const mesh = new THREE.InstancedMesh(root ? folderGeo : fileGeo, nodeMat, list.length);
+        const mesh = new THREE.InstancedMesh(root ? folderGeo : fileGeo, beadMat, list.length);
         list.forEach((p, i) => mesh.setColorAt(i, THOUGHT[p.status]));
         mesh.frustumCulled = false;
         scene.add(mesh);
@@ -564,21 +752,25 @@ function build(mount: HTMLElement, labels: Labels): Stage {
       });
       weave();
       seat();
+      stale = true;
       render();
     },
     light(thought) {
       litThought = thought;
       weave();
       seat();
+      stale = true;
       render();
     },
     pick(x, y) {
-      if (thoughtAt(x, y, true)) return null; // a thought in front of it
+      if (!picked && thoughtAt(x, y, true)) return null; // a thought in front of it
       let best: string | null = null;
-      let score = PICK;
+      let score = Infinity;
       for (const [id, p] of here) {
         const s = screen(p);
-        const d = Math.hypot(s.x - x, s.y - y) - s.facing; // of two under the pointer, the one in front
+        const off = Math.hypot(s.x - x, s.y - y);
+        if (off > Math.max(PICK, drawnAs(sizeNow(id), p))) continue; // near it, or on it where it is drawn bigger
+        const d = off - s.facing; // of two under the pointer, the one in front
         if (d < score) [best, score] = [id, d];
       }
       return best;
@@ -597,6 +789,7 @@ function build(mount: HTMLElement, labels: Labels): Stage {
       }
       return best;
     },
+    rename: () => void (stale = true),
     dispose() {
       cancelAnimationFrame(raf);
       resize.disconnect();
@@ -645,9 +838,13 @@ export function NoteGraph({ current }: { current: string }) {
   const [hover, setHover] = useState<string | null>(null);
   const [hoverThought, setHoverThought] = useState<string | null>(null);
   const [overEdge, setOverEdge] = useState(false);
-  // The edge clicked: its two ends stay lit until another click. The node found by the search: lit until then too.
+  // The edge clicked: its two ends stay lit until another click. The node clicked, or found by the search: lit until then too.
   const [chosen, setChosen] = useState<Edge | null>(null);
+  // The view comes in to it, and a card beside it says what it is (NodeCard.tsx). `keys`: the keyboard goes to the card.
   const [found, setFound] = useState<string | null>(null);
+  const [keys, setKeys] = useState(false);
+  const [beside, setBeside] = useState<"left" | "right">("right");
+  const around = useRef(false); // whether the view turns to that node's own side, as when you couldn't see it to click it
   // The thought picked, in the web or in the list beside it: the files it used stay lit until another click.
   const picked = useStore(mind, (s) => s.picked);
   const heldThought = useMemo(() => thoughts.find((t) => t.id === picked), [thoughts, picked]);
@@ -657,7 +854,7 @@ export function NoteGraph({ current }: { current: string }) {
   const mount = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
-  const labels = useRef<Labels>({ files: new Map(), thoughts: new Map() });
+  const labels = useRef<Labels>({ files: new Map(), thoughts: new Map(), card: null, link: null });
   const field = useRef<HTMLDivElement>(null);
   const offered = useStore(bars, (s) => !!s[GRAPH]);
   const barred = useStore(pane, (s) => barFor(s) === GRAPH) && offered; // the chat's bar stands over the search and does its work
@@ -721,22 +918,29 @@ export function NoteGraph({ current }: { current: string }) {
     stage.current?.faceThought(held);
   }, [held, ready]);
 
-  const route = useMemo(() => (graph && !chosen && hover && current && hover !== current ? path(graph, current, hover) : []), [graph, chosen, hover, current]);
-  const lit = chosen || held ? null : (hover ?? found ?? (current || null));
+  const route = useMemo(() => (graph && !chosen && !found && hover && current && hover !== current ? path(graph, current, hover) : []), [graph, chosen, found, hover, current]);
+  const lit = chosen || held ? null : (found ?? hover ?? (current || null));
   const used = useMemo(() => (heldThought && graph ? thoughtTargets(heldThought.results, graph.nodes.map((n) => n.id)) : []), [heldThought, graph]);
   // What is lit: a chosen edge's two ends; else the node pointed at, found or open, what it connects to, and the way to it.
   const near = useMemo(() => {
     if (chosen) return new Set([chosen[0], chosen[1]]);
     if (held) return new Set(used);
-    return new Set(graph && lit ? [lit, ...route, ...neighbors(lit, graph), ...graph.edges.filter(([a]) => a === lit).map(([, b]) => b)] : []);
-  }, [graph, chosen, held, used, lit, route]);
+    return new Set(graph && lit ? [lit, ...route, ...neighbors(lit, graph), ...graph.edges.filter(([a]) => a === lit).map(([, b]) => b), ...(hover ? [hover] : [])] : []);
+  }, [graph, chosen, held, used, lit, route, hover]);
 
   useEffect(() => {
     if (!graph) return;
     const steps = new Set(route.slice(1).map((id, i) => `${route[i]}>${id}`));
     const edges = chosen ? [chosen] : held ? [] : graph.edges.filter(([a, b]) => a === lit || b === lit || steps.has(`${a}>${b}`) || steps.has(`${b}>${a}`));
-    stage.current?.paint(near, edges, current);
-  }, [graph, chosen, held, lit, near, route, current]);
+    stage.current?.paint(near, edges, current, found ?? "");
+  }, [graph, chosen, held, lit, near, route, current, found]);
+  // In to the node picked, and back out when it is let go. Before it is drawn, so its card doesn't change sides in sight.
+  useLayoutEffect(() => {
+    if (found) setBeside(stage.current?.visit(found, around.current) ?? "right");
+    else stage.current?.leave();
+  }, [found, ready]);
+  // Every change of a name (shown, hidden, lit, a thought's) is a render of this: the stage places them again.
+  useEffect(() => stage.current?.rename());
   // Turn to the open file when another one is opened, not every time the files change.
   const faced = useRef("");
   useEffect(() => {
@@ -744,31 +948,32 @@ export function NoteGraph({ current }: { current: string }) {
     faced.current = current;
     if (current) stage.current?.face(current);
   }, [current, at]);
-  /** Turn to a file or folder and light it, letting go of what was picked before. */
-  const turnTo = useCallback((id: string) => {
+  /** Light a file or folder and show its details, letting go of what was picked before. */
+  const show = useCallback((id: string, how: { keys: boolean; around: boolean }) => {
     pickThought(null);
     setChosen(null);
+    around.current = how.around;
+    setKeys(how.keys);
     setFound(id);
-    stage.current?.face(id);
   }, []);
   // "View in graph" in the File System. After the effects above, so it wins over the open file and the thought picked;
   // it waits for the files to be read, when that is what opened the graph.
   useEffect(() => {
     if (!asked || !at.has(asked)) return;
     graphAsk.set({ path: "" });
-    turnTo(asked);
-  }, [asked, at, turnTo]);
+    show(asked, { keys: false, around: true });
+  }, [asked, at, show]);
 
   /** Pick a thought: the view turns to it, and the list shows it, opened if it was minimized or hidden. */
   const openThought = (id: string) => {
     pickThought(id);
     showThoughts();
   };
-  /** Go to what the search found: the view turns to it and lights it. Clicking a file or folder then opens it. */
+  /** Go to what the search found: the view turns to it, lights it and shows its details. */
   const go = ({ id, kind }: Hit) => {
     setQuery("");
     if (kind === "thought") return openThought(id);
-    turnTo(id);
+    show(id, { keys: false, around: true });
   };
   const letGo = () => {
     pickThought(null);
@@ -799,15 +1004,15 @@ export function NoteGraph({ current }: { current: string }) {
   if (error) return <p className="pane-note" role="alert">{error}</p>;
   if (!graph) return <p className="pane-note">Reading the files…</p>;
 
-  const open = (id: string) => {
-    const node = graph.nodes.find((n) => n.id === id);
-    if (!node) return;
-    if (node.dir) return void openDir(id);
-    if (!node.missing) return void openFile(id).catch((err) => setError(errorText(err)));
-    const from = graph.edges.find(([, b]) => b === id)?.[0] ?? "";
-    void openNote(node.name, from).catch((err) => setError(errorText(err)));
+  /** From a node's card: a file opens in the code editor, a folder in the File System; a note not written yet is made. */
+  const open = async ({ id, name, dir, missing }: Node) => {
+    if (dir) return openDir(id);
+    if (!missing) return openFile(id);
+    await openNote(name, graph.edges.find(([, b]) => b === id)?.[0] ?? "");
   };
-  const local = (e: React.PointerEvent) => {
+  const about = graph.nodes.find((n) => n.id === found);
+  const goTo = (id: string) => at.has(id) && show(id, { keys: true, around: true });
+  const local = (e: React.MouseEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
@@ -819,14 +1024,12 @@ export function NoteGraph({ current }: { current: string }) {
   // The thoughts named where they are: those still running, and the one pointed at.
   const named = web.placed.filter((p) => p.status === "active" || p.id === hoverThought || p.id === held);
   // With names hidden, a file is named while something you pointed at, clicked or searched for lights it, or while it is open.
-  // What is picked, in words, and the files it concerns, each a way to open one.
+  // The edge or thought picked, in words, and the files it concerns, each a way to its details.
   const card = chosen
     ? { text: `${name(chosen[0])} ${SAID[chosen[2]]} ${name(chosen[1])}`, files: [chosen[0], chosen[1]] }
     : heldThought
       ? { text: said(heldThought) + (used.length ? " · used" : ""), files: used }
-      : found
-        ? { text: `Found in ${found.split("/").slice(0, -1).join("/") || rootName}`, files: [found] }
-        : null;
+      : null;
   const pointed = !!(hover || found || chosen || held);
   const nameless = (n: Graph["nodes"][number]) => hideNames && !n.dir && n.id !== current && !(pointed && near.has(n.id));
   const short = (p: Placed) => {
@@ -900,7 +1103,7 @@ export function NoteGraph({ current }: { current: string }) {
         >
           <Tags size={15} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Show the whole graph" title="Show the whole graph" onClick={() => stage.current?.reset()}>
+        <button type="button" className="icon-btn" aria-label="Show the whole graph" title="Show the whole graph" onClick={() => (setFound(null), stage.current?.reset())}>
           <Maximize size={15} />
         </button>
         <Info label="How to read this graph">
@@ -910,7 +1113,7 @@ export function NoteGraph({ current }: { current: string }) {
           <p>
             <b>Arcanus&apos;s thoughts.</b> Its {REASONINGS} latest reasonings are a web round the files, and all of them are in the list; an older one joins the web while you have it picked. The thought a reasoning grew from has a folder&apos;s shape, the rest a file&apos;s. While a thought reads a file, a line joins the two.
           </p>
-          <p>Point at a thought in the graph to see it in the list. Pick one in either: the graph turns to it and lights the files it used, and the list opens at it. Click a file to open it. Drag to look round, scroll to come closer.</p>
+          <p>Point at a thought in the graph to see it in the list. Pick one in either: the graph turns to it and lights the files it used, and the list opens at it. Click a file or folder to come in to it: the rest fades, and a card shows what is in it, its dates and what it joins, and opens it. Drag to look round, scroll to come closer.</p>
         </Info>
       </div>
       <div className="graph-view">
@@ -944,16 +1147,19 @@ export function NoteGraph({ current }: { current: string }) {
             press.current = null;
             const p = local(e);
             if (!from || Math.hypot(p.x - from.x, p.y - from.y) > 4) return; // a drag, not a click
-            // A node opens. A thought lights the files it used; an edge, the two it joins. Empty space lets go of all that.
+            // A node shows its details. A thought lights the files it used; an edge, the two it joins. Empty space lets go of all that.
             const id = stage.current?.pick(p.x, p.y);
-            if (id) return open(id);
+            if (id) return show(id, { keys: true, around: false });
             const thought = stage.current?.pickThought(p.x, p.y) ?? null;
             if (thought) openThought(thought);
             else pickThought(null);
             setFound(null);
             setChosen(thought ? null : (stage.current?.pickEdge(p.x, p.y) ?? null));
           }}
-          onDoubleClick={() => current && stage.current?.face(current)}
+          onDoubleClick={(e) => {
+            const p = local(e);
+            if (current && !stage.current?.pick(p.x, p.y)) stage.current?.face(current);
+          }}
         />
         <div className="note-graph-labels" aria-hidden>
           {graph.nodes.map((n) =>
@@ -993,7 +1199,7 @@ export function NoteGraph({ current }: { current: string }) {
               {card.text}
             </p>
             {card.files.map((id) => (
-              <button key={id} type="button" className="graph-chip" title={`Open ${id.replace(/^\?/, "")}`} onClick={() => open(id)}>
+              <button key={id} type="button" className="graph-chip" title={`About ${id.replace(/^\?/, "")}`} onClick={() => goTo(id)}>
                 {name(id)}
               </button>
             ))}
@@ -1001,6 +1207,15 @@ export function NoteGraph({ current }: { current: string }) {
               <X size={14} />
             </button>
           </div>
+        ) : null}
+        {about ? (
+          <>
+            <svg key={about.id} ref={(el) => void (labels.current.link = el)} className="node-link" data-kind={about.dir ? "folder" : "file"} aria-hidden>
+              <path pathLength={1} />
+              <path />
+            </svg>
+            <NodeCard node={about} graph={graph} beside={beside} keys={keys} hold={(el) => (labels.current.card = el)} onGo={goTo} onOpen={open} onClose={letGo} />
+          </>
         ) : null}
         <ul className="graph-key" aria-hidden>
           <li data-kind="folder">
@@ -1023,9 +1238,9 @@ export function NoteGraph({ current }: { current: string }) {
                   stage.current?.face(n.id);
                 }}
                 onBlur={() => setHover(null)}
-                onClick={() => open(n.id)}
+                onClick={() => show(n.id, { keys: true, around: true })}
               >
-                {n.dir ? `Open folder ${n.name}` : n.missing ? `${n.name}, not written yet: make it` : `Open ${n.name}`}
+                {n.dir ? `Folder ${n.name}: details` : n.missing ? `${n.name}, not written yet: details` : `${n.name}: details`}
               </button>
             </li>
           ))}

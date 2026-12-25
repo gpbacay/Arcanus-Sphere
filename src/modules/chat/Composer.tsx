@@ -1,6 +1,6 @@
 "use client";
 
-import { Paperclip, Search } from "lucide-react";
+import { AtSign, ImagePlus, Paperclip, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canListen, listen } from "@/modules/listen";
 import { chosenModel, cloudModel, cloudSaved, llm, llmEngine, MODELS, runsQwen, setModelSize, type ModelSize } from "@/modules/llm";
@@ -8,16 +8,19 @@ import { voice } from "@/modules/voice";
 import { SEARCH } from "@/modules/web";
 import { fileCatalog, fileNames, ide, shortPath, workspace } from "@/modules/workspace";
 import { bars, below, COMPOSER_ID, showInBar, type Bar } from "@/shared/bar";
+import { mediaKind } from "@/shared/media-kind";
 import { barFor, pane, pin, runningArtifact } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { Store, useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { askAnew, followOn, markRead } from "./Answer";
 import { asks, rowsFor, type Row } from "./asks";
+import { attaching, attachMedia, filesIn, pickMedia } from "./attach";
 import { BAR_LIST, BarList, HINT, rowId, SHORT_HINT, useHits } from "./Bar";
 import { COMMANDS, attach, detach, held, queued, send, stop, talk, unqueue, useBusyHere } from "./conversation";
 import { mentionQuery, rankFiles, withMention } from "./mention";
 import { heardLine, Icon } from "./parts";
+import { MediaPill } from "./Seen";
 import { MAX, awaitsAnswer, chatStore, setReplyTo } from "./store";
 
 /** What is typed and not sent. Kept here, so it is still there when the chat moves between its panel and the Graph Engine. */
@@ -98,6 +101,9 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   const running = useStore(pane, runningArtifact);
   const files = useStore(held, (s) => s.files);
   const quiet = useStore(held, (s) => s.quiet);
+  const coming = useStore(attaching, (s) => s.busy); // pictures and videos being read
+  const refused = useStore(attaching, (s) => s.problem);
+  const pictured = files.some((path) => mediaKind(path)); // a picture says enough: it can be sent with no words
   const drafts = follow ? following : drafting;
   const draft = useStore(drafts, (s) => s.text);
   const setDraft = (text: string) => drafts.set({ text });
@@ -168,6 +174,7 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   }
 
   function submit(text = draft) {
+    if (coming.length) return; // or the message would go without them
     if (follow) followOn();
     else askAnew();
     if (send(text, follow)) empty();
@@ -248,7 +255,13 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   // What Arcanus is reading: the pinned page, the files you attached, the file in front, the artifact running.
   const reading = [
     pinned ? <Reading key="\0pinned" label={pinned.label} title={pinned.href ?? pinned.label} onClose={() => pin(null)} /> : null,
-    ...files.filter((path) => !covers(path)).map((path) => <Reading key={path} label={shortPath(path)} title={path} onClose={() => detach(path)} />),
+    ...files.filter((path) => mediaKind(path)).map((path) => <MediaPill key={path} path={path} onClose={() => detach(path)} />),
+    ...coming.map((name, i) => (
+      <span key={`\0coming${i}`} className="file-pill" role="status">
+        <span className="truncate">Opening {name}…</span>
+      </span>
+    )),
+    ...files.filter((path) => !mediaKind(path) && !covers(path)).map((path) => <Reading key={path} label={shortPath(path)} title={path} onClose={() => detach(path)} />),
     front && !quiet.includes(front) && !files.includes(front) && !covers(front) ? (
       <Reading key={`\0front${front}`} label={shortPath(front)} title={front} onClose={() => detach(front, ...(running && front.endsWith(`/${running}`) ? [running] : []))} />
     ) : null,
@@ -258,9 +271,15 @@ export function Composer({ children, bar = null, short = false, docked = false, 
     ) : null,
   ].filter(Boolean);
   const attachButton = (
-    <button type="button" className="icon-btn" aria-label="Attach a file" title="Attach a file (@)" onClick={mentionFile}>
-      {docked ? <Paperclip size={16} aria-hidden /> : <Icon name="plus" />}
-    </button>
+    <PopMenu
+      label="Attach"
+      title="Attach a picture, a video or a file"
+      trigger={docked ? <Paperclip size={16} aria-hidden /> : <Icon name="plus" />}
+      items={[
+        { label: "Picture or video", title: "From this device. You can also paste one, or drop it here", icon: ImagePlus, run: pickMedia },
+        { label: "One of my files", icon: AtSign, kbd: "@", run: mentionFile },
+      ]}
+    />
   );
 
   const Root = follow ? "div" : "form";
@@ -308,6 +327,14 @@ export function Composer({ children, bar = null, short = false, docked = false, 
         <div className="attachment" role="alert">
           <p>{problem}</p>
           <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => listen.state.set({ problem: "" })}>
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      ) : null}
+      {refused && !follow ? (
+        <div className="attachment" role="alert">
+          <p>{refused}</p>
+          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => attaching.set({ problem: "" })}>
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -389,6 +416,12 @@ export function Composer({ children, bar = null, short = false, docked = false, 
             e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
           }}
           onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
+          onPaste={(e) => {
+            const pasted = filesIn(e.clipboardData);
+            if (!pasted.length) return;
+            e.preventDefault();
+            void attachMedia(pasted, true);
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return; // Enter ends a word being composed, not the message
             if (choosingFile && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -474,13 +507,13 @@ export function Composer({ children, bar = null, short = false, docked = false, 
             </button>
           ) : null}
           {/* One button, three jobs: stop a reply, send what is typed, or (nothing typed) start or end live voice chat. */}
-          {draft.trim() ? (
+          {draft.trim() || pictured ? (
             rows.length && rows[rowPick].kind !== "ask" ? (
               <button type="submit" className="send" aria-label="Search" title="Search (Enter)" onClick={press}>
                 <Search size={16} aria-hidden />
               </button>
             ) : (
-              <button type="submit" className="send" aria-label="Send" title="Send (Enter)" onClick={press}>
+              <button type="submit" className="send" aria-label="Send" title="Send (Enter)" disabled={coming.length > 0} onClick={press}>
                 <Icon name="send" />
               </button>
             )

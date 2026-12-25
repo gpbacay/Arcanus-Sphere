@@ -20,6 +20,8 @@ const MODELS = {
   smollm2: "https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct",
   paradee: "https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.2",
   moonshine: "https://huggingface.co/onnx-community/moonshine-tiny-ONNX",
+  smolvlm2: "https://huggingface.co/HuggingFaceTB/SmolVLM2-256M-Video-Instruct",
+  rfdetr: "https://huggingface.co/Roboflow/rf-detr-seg-nano",
 };
 
 /** The foot of the page: where to go, and what Arcanus is made of. */
@@ -41,6 +43,8 @@ export const FOOT = [
       { href: MODELS.smollm2, label: "SmolLM2" },
       { href: MODELS.paradee, label: "Paradee" },
       { href: MODELS.moonshine, label: "Moonshine" },
+      { href: MODELS.smolvlm2, label: "SmolVLM2" },
+      { href: MODELS.rfdetr, label: "RF-DETR" },
     ],
   },
 ];

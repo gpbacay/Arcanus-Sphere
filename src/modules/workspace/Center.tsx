@@ -10,6 +10,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COMPOSER_ID } from "@/shared/bar";
 import { chatInHand, chatStrip, isChat, placeChat } from "@/shared/chat-strip";
 import { chatInTabs, EDITOR, openPane, pane, pin, shownAt } from "@/shared/pane";
+import { mediaKind } from "@/shared/media-kind";
 import { errorText, useStore } from "@/shared/store";
 import { arranged, movedTo } from "@/shared/tab-order";
 import { Markdown, WikiLinks } from "@/shared/ui/markdown";
@@ -18,6 +19,7 @@ import { TabDrop, tabId, TabStrip, type StripTab, type Take } from "@/shared/ui/
 import { SOURCE } from "./fs";
 import { chatTo, closeFile, discard, editTab, ide, moveTab, openDir, openIn, saveTab, show, showTerminal, togglePreview, type Group } from "./ide";
 import { openNote } from "./notes";
+import { Picture } from "./Picture";
 import { RUNNERS } from "./command";
 import { runFile } from "./run";
 import { source } from "./source";
@@ -32,7 +34,7 @@ const baseName = (path: string) => path.split("/").pop() ?? path;
  * A markdown file as it reads. Its HTML comments show as notes, not hidden: in Arcanus's own files (ARCANUS.md,
  * guardrails/rules.md) the comment is the guide to the file, and until you write under it, all there is.
  */
-function Preview({ text }: { text: string }) {
+export function Preview({ text }: { text: string }) {
   if (!text.trim()) return <p className="pane-note">This file is empty.</p>;
   // A skill's front matter (name, description) shows as its properties, the way a notes app shows them.
   const front = /^---\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(text);
@@ -271,6 +273,8 @@ function EditorGroup({ g, chat, take }: { g: Group; chat: boolean; take?: Take }
                 <Preview text={tab.text} />
               </WikiLinks.Provider>
             </div>
+          ) : mediaKind(tab.path) ? (
+            <Picture path={tab.path} />
           ) : (
             <Editor path={tab.path} text={tab.text} onChange={(text) => editTab(tab.path, text)} onSave={act(() => saveTab(tab.path))} />
           )}

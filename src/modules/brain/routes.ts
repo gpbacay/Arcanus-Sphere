@@ -33,6 +33,8 @@ import { foundCommand, pcSearch } from "../search/command.ts";
 
 // eslint-disable-next-line no-restricted-imports -- as above: planner/command.ts is pure
 import { plannerCommand, type PlannerCommand } from "../planner/command.ts";
+// eslint-disable-next-line no-restricted-imports -- as above: studio/command.ts is pure
+import { studioCommand, type StudioCommand } from "../studio/command.ts";
 
 export { artifactCommand, builtInPage, matchArtifact, type ArtifactCommand };
 
@@ -43,6 +45,14 @@ const PLANNING: Record<PlannerCommand["kind"], string> = {
   tasks: "asked about the tasks", jobs: "asked what is scheduled", open: "asked for the planner", board: "asked for a board", note: "a note to keep", map: "asked for a mind map",
   branch: "added to a mind map", draft: "asked for a plan", answer: "answered what I asked", snooze: "snoozed a reminder",
   nudge: "asked for a reminder before something", offer: "told me of something coming up", unclear: "about the planner, but not clear", agent: "asked about my agents",
+};
+
+/** The same of an AR Engine command. */
+const STUDIO: Record<StudioCommand["kind"], string> = {
+  make: "asked for a 3D object", plan: "asked for a floor plan", model: "asked for a 3D object", change: "a change to a 3D object", remove: "asked to take a 3D object out",
+  copy: "asked for a copy of a 3D object", size: "asked how big a 3D object is", things: "asked what is in the AR project", abilities: "asked what I can make in 3D", undo: "asked to undo in the AR Engine",
+  animate: "asked for a 3D object to move", still: "asked for a 3D object to stand still", pace: "asked for another pace in the AR Engine", play: "asked to play the animation",
+  redo: "asked to redo in the AR Engine", projects: "asked about the AR projects", blueprint: "asked for a blueprint", export: "asked to save a 3D file", project: "about an AR project",
 };
 
 export type Route = {
@@ -159,6 +169,18 @@ export const ROUTES: Route[] = [
       "are you funny or serious",
       "what's your mood like",
     ],
+  },
+  {
+    // Before everything it could be read as: "make a box 10 cm wide" is no file, "export it as STL" no document, and "undo"
+    // right after a chair is about the chair.
+    route: "studio",
+    description: "Asks for a 3D object, a CAD part, a blueprint or a floor plan, for a change to one, or for an AR project",
+    // No seeds, and no vote, like make: studioCommand() reads every request it can carry out.
+    seeds: [],
+    claim(text) {
+      const command = studioCommand(text);
+      return command ? STUDIO[command.kind] : undefined;
+    },
   },
   {
     // Before make, about, device and web: "remind me to search for flights at 5" is a reminder, not a search, and
@@ -423,7 +445,7 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   let route = claim?.route ?? (voted.label && voted.confidence >= SURE ? voted.label : "chat");
   // Seeds hold numbers ("what is 12 * 7"), so any "12" votes math. Math with nothing to compute is chat.
   if (route === "math" && !findExpression(text)) route = "chat";
-  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files" || route === "make" || route === "planner") && !claim) route = "chat";
+  if ((route === "device" || route === "source" || route === "artifact" || route === "location" || route === "connection" || route === "files" || route === "make" || route === "planner" || route === "studio") && !claim) route = "chat";
   if (route === "script" && !claim && !aboutScript(text, voted.neighbors.filter((n) => n.label === "script").map((n) => n.text))) route = "chat";
   // Looked up, unless a tool or a script of yours does it: it votes above the clock and the model, which would guess.
   let claimed = claim?.why;

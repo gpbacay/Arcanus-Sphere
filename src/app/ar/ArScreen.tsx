@@ -8,7 +8,7 @@ import { ArChat, cancelGreet, greet, hydrateChats, useBusy } from "@/modules/cha
 import { listen, listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { offlineReady } from "@/modules/offline";
-import { ArView, readExperience, WORLD_ID, validExperienceId, type ArSession } from "@/modules/sphere";
+import { ArView, hasOrb, readExperience, readExperienceModel, WORLD_ID, validExperienceId, type ArSession } from "@/modules/sphere";
 import { voice, voiceEngine } from "@/modules/voice";
 import { bootInTurn, engineSettled, useStore } from "@/shared/store";
 
@@ -41,7 +41,9 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
     }
     setSession(null);
     void readExperience(id)
-      .then((experience) => {
+      .then(async (experience) => {
+        // A project of yours: its things, and the orb only if it is one of them.
+        const what = experience?.model ? { orb: hasOrb(experience), model: await readExperienceModel(id) } : undefined;
         if (!live) return;
         if (!experience) {
           setProblem("That experience is not on this computer.");
@@ -52,10 +54,10 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
             setProblem("This image experience has no target image. Replace the image, then open the link again.");
             return;
           }
-          setSession({ kind: "image", title: experience.name, imageUrl: experience.image });
+          setSession({ kind: "image", title: experience.name, imageUrl: experience.image, what });
           return;
         }
-        setSession({ kind: "world", title: experience.name });
+        setSession({ kind: "world", title: experience.name, what });
       })
       .catch((err: unknown) => {
         if (live) setProblem(err instanceof Error ? err.message : "Could not load this experience.");
@@ -65,9 +67,11 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
     };
   }, [experienceId]);
 
+  /** Arcanus is there to talk to. A project without its orb is a thing to look at: no voice, no models to load. */
+  const here = !!session && (session.what?.orb ?? true);
   useEffect(() => {
     // World tracking boots with the page. Image tracking boots once the orb is on the picture, and stays booted if tracking drops.
-    if (!session || (session.kind === "image" && !projected)) return;
+    if (!here || (session?.kind === "image" && !projected)) return;
     voice.restore();
     let current = true;
     void hydrateChats().then(() => current && greet(ENGINES)); // the boot message goes into a conversation
@@ -81,12 +85,12 @@ export function ArScreen({ experienceId }: { experienceId?: string }) {
       unwatch();
       cancelGreet();
     };
-  }, [session, projected]);
+  }, [session, projected, here]);
 
   // Same inputs as the studio's sphere: the thinking boost only until the voice starts, then the voice drives it.
   return (
     <ArView session={session} problem={problem} analyser={analyser} activity={busy && !speaking ? 0.55 : 0} listening={listening && !busy && !speaking ? 1 : 0} hearing={hearing} onGesture={() => voice.unlock()} onProjected={() => setProjected(true)}>
-      <ArChat />
+      {here ? <ArChat /> : null}
     </ArView>
   );
 }

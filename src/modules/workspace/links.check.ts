@@ -1,6 +1,6 @@
 // Run: node src/modules/workspace/links.check.ts
 import assert from "node:assert/strict";
-import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linkGraph, neighbors, path, NET, PER_REASONING, plainLinks, resolve, sphereLayout, threads, thoughtNet, thoughtWeb, thoughtTargets, wikiLinks, type ThoughtLike } from "./links.ts";
+import { arc, communities, coreLayout, describe, fileGraph, graphRoot, hubs, LINGER, linked, linkGraph, neighbors, path, NET, PER_REASONING, plainLinks, relations, resolve, sphereLayout, threads, thoughtNet, thoughtWeb, thoughtTargets, wikiLinks, type ThoughtLike } from "./links.ts";
 
 assert.deepEqual(wikiLinks("See [[Plan]], [[ideas/Sky#Blue|the sky]] and [[Plan]] again."), ["Plan", "ideas/Sky"]);
 assert.deepEqual(wikiLinks("`[[not]]`\n```\n[[nor]]\n```\n<!-- see [[self]] -->"), ["self"]); // code isn't linked; a comment is
@@ -64,6 +64,7 @@ const code = fileGraph(["src", "src/lib"], ["src/app.tsx", "src/lib/a.ts", "src/
 const kinds = (k: string) => code.edges.filter(([, , x]) => x === k).map(([a, b]) => `${a}>${b}`);
 assert.deepEqual(kinds("import"), ["src/app.tsx>src/lib/a.ts", "src/app.tsx>src/lib/index.ts", "src/app.tsx>src/style.css", "src/lib/a.ts>src/lib/b.ts", "src/lib/a.ts>src/app.tsx", "src/style.css>src/base.css"]);
 assert.equal(describe("src/lib/a.ts", code), "Imports: src/lib/b.ts, src/app.tsx\nImported by: src/app.tsx");
+assert.deepEqual(relations("src/lib/a.ts", code), [{ said: "Imports", ids: ["src/lib/b.ts", "src/app.tsx"] }, { said: "Imported by", ids: ["src/app.tsx"] }]);
 assert.equal(describe("src/lib", code), ""); // a folder is joined by holding, which says nothing new
 
 // Notes: [text](links) are links; a note named in prose and not linked is an inferred mention, once, never to itself.
@@ -145,5 +146,10 @@ const mesh = threads(net, real);
 assert.equal(new Set(mesh.map(pair)).size, mesh.length);
 assert.ok(mesh.every((e) => !real.map(pair).includes(pair(e))));
 for (const id of net.keys()) assert.ok([...real, ...mesh].filter((e) => e.includes(id)).length >= 2, `${id} is woven in`);
+
+// A link on a note's card goes to the node the graph drew for it.
+const notesGraph = linkGraph([{ path: "a/one.md", text: "[[two]] [[Not Yet#part]]" }, { path: "a/two.md", text: "" }, { path: "two.md", text: "" }]);
+assert.deepEqual(["two", "Not Yet#part"].map((t) => linked(t, "a/one.md", notesGraph)), ["a/two.md", "?not yet"]);
+assert.ok(notesGraph.nodes.some((n) => n.id === "?not yet"));
 
 console.log("links ok");

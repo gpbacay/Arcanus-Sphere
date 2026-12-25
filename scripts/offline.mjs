@@ -3,9 +3,10 @@
 // tries Offline mode too (shared/net.ts): with a network there, nothing but this server may be asked for anything.
 // scripts/e2e.mjs --offline blocks other sites but keeps this server up; here it is gone too.
 // Run: npm run build && npm run e2e:offline      about half a minute; other sites are blocked and no model is downloaded
-//      npm run e2e:offline -- --models           the models instead: the small ones are downloaded once (~270 MB, kept in
+//      npm run e2e:offline -- --models           the models instead: the small ones are downloaded once (~540 MB, kept in
 //                                                the temp folder for later runs), then Chrome is started anew with no
 //                                                server and no internet, and Arcanus has to write a reply
+//                                                and read a picture
 //      --shot <file>                             a picture of the page at the end
 // CHROME=<path> picks the browser.
 import { spawn, spawnSync } from "node:child_process";
@@ -262,8 +263,8 @@ async function reply() {
   await b.signUp("models-tester");
   await b.tabs();
   await b.page(`document.querySelector(".status-net").click()`);
-  const here = async () => (await Promise.all(["Language model", "Voice", "Speech to text"].map(b.fact))).join(" / ");
-  const ready = (text) => text.split("On this device").length === 4;
+  const here = async () => (await Promise.all(["Language model", "Voice", "Speech to text", "Seeing pictures"].map(b.fact))).join(" / ");
+  const ready = (text) => text.split("On this device").length === 5;
   check("online, the models are downloaded", await until(async () => ready(await here()), 600), await here());
   const app = await kept(b, 60);
   check("and the whole app", app && !app.lacking.length);
@@ -283,6 +284,13 @@ async function reply() {
     const answer = await until(() => b.answer(message), 90);
     check(`"${message}" is answered`, right.test(answer ?? ""), (answer ?? "nothing").replace(/\s+/g, " ").slice(0, 160));
   }
+  // A picture with a word on it, pasted: the models that see answer, from this device.
+  await b.page(`(async () => { const c = document.createElement("canvas"); c.width = c.height = 500; const x = c.getContext("2d"); x.fillStyle = "#c00"; x.fillRect(0, 0, 500, 500); x.fillStyle = "#fff"; x.font = "bold 150px Arial"; x.textAlign = "center"; x.fillText("STOP", 250, 300); const d = new DataTransfer(); d.items.add(new File([await new Promise((r) => c.toBlob(r))], "image.png", { type: "image/png" })); document.querySelector(".composer textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+  check("a picture is attached", await until(() => b.page(`!!document.querySelector(".media-pill")`), 10));
+  const read = "what does the sign say?";
+  await b.say(read);
+  const seen = await until(() => b.answer(read), 120);
+  check("and read, offline", /stop/i.test(seen ?? ""), (seen ?? "nothing").replace(/\s+/g, " ").slice(0, 160));
   check("every file it asked for was kept", !b.missing.size, [...b.missing].join(", "));
   await b.shot();
   await b.close();

@@ -3,7 +3,9 @@
 //   GET  /api/source                          -> { name, branch }
 //   POST /api/source { op: "list", path }     -> { entries }
 //   POST /api/source { op: "read", path }     -> { text }          (404 when it isn't there)
+//   POST /api/source { op: "media", path }    -> the bytes of a picture or a video (404 when it isn't there)
 //   POST /api/source { op: "write", path, text } | { op: "mkdir", path } | { op: "remove", path } | { op: "rename", path, to }
+//   POST /api/source { op: "dates", path }    -> { modified, created }   (ms; created null where the disk doesn't keep it)
 //   POST /api/source { op: "files" }          -> { files }         (every file git tracks or would track)
 //   POST /api/source { op: "places" }         -> { folders }       (your home, Desktop, Documents, Downloads …)
 //   POST /api/source { op: "search", query, matchCase?, wholeWord?, regex?, limit? } -> { hits, more } (git grep)
@@ -19,7 +21,7 @@
 //   POST /api/source { op: "github-connect", token } -> { login }  (kept in git's credential store, never sent back)
 //   POST /api/source { op: "github-disconnect" } | { op: "github-repos" } -> { repos } | { op: "github-create", name, private }
 //
-// With pc: true, list, read, write, mkdir, remove, rename and run work on This PC instead: the computer's own drives,
+// With pc: true, list, read, media, write, mkdir, remove, rename, dates and run work on This PC instead: the computer's own drives,
 // a path starting with one ("C:/Users"); listing "" lists the drives.
 //
 // Like /api/device it is a pages/ route that answers only this machine (shared/loopback.ts). Paths in the source never
@@ -27,15 +29,17 @@
 // file is the running code a moment later.
 // ponytail: a symlink inside the project that points outside it is followed. Check realpath if the project ever holds one.
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { createReadStream, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { NextApiRequest, NextApiResponse } from "next";
 // eslint-disable-next-line no-restricted-imports -- the public API also carries the browser client; the server needs only this pure part
 import { diskParts, gitArgs, hidden, sourceParts } from "@/modules/workspace/command";
 // eslint-disable-next-line no-restricted-imports -- as above, and Node's own: the browser never loads it
 import { findOnDisk, type DiskAsk, type Root } from "@/modules/workspace/disk";
 import { fromThisMachine } from "@/shared/loopback";
+import { mediaKind } from "@/shared/media-kind";
 import { disks } from "./device";
 
 const ROOT = process.cwd();
@@ -285,6 +289,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (bytes.includes(0)) throw new Error(`${path.basename(file)} isn't text.`);
         return res.json({ text: bytes.toString("utf8") });
       }
+      case "media": {
+        const file = at(body.path, true, pc);
+        if (!mediaKind(file)) throw new Error(`${path.basename(file)} isn't a picture or a video.`);
+        const stat = await fs.stat(file);
+        if (!stat.isFile()) return res.status(404).json({ error: `${body.path} is a folder.` });
+        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": stat.size });
+        return void (await pipeline(createReadStream(file), res).catch(() => undefined)); // closed early: nobody wants the rest
+      }
       case "write": {
         if (typeof body.text !== "string") throw new Error("Text is needed.");
         const file = at(body.path, true, pc);
@@ -306,6 +318,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await fs.mkdir(path.dirname(to), { recursive: true });
         await fs.rename(from, to);
         return res.json({ ok: true });
+      }
+      case "dates": {
+        const stat = await fs.stat(at(body.path ?? "", false, pc));
+        return res.json({ modified: stat.mtimeMs, created: stat.birthtimeMs || null });
       }
       case "files": {
         const listed = await git(["ls-files", "--cached", "--others", "--exclude-standard"]);
@@ -345,7 +361,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       default: {
         const answer = await githubOp(body);
         if (answer) return res.json(answer);
-        return res.status(400).json({ error: "Send { op } as list, read, write, mkdir, remove, rename, files, search, find, git, copy, run, or github, github-connect, github-disconnect, github-repos, github-create." });
+        return res.status(400).json({ error: "Send { op } as list, read, media, write, mkdir, remove, rename, dates, files, search, find, git, copy, run, or github, github-connect, github-disconnect, github-repos, github-create." });
       }
     }
   } catch (err) {

@@ -10,6 +10,7 @@ import { ArrowLeft, ArrowRight, CalendarCheck, AppWindow, CodeXml, EllipsisVerti
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, ide, openFile, restoreArtifact, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
+import { studio } from "@/modules/studio";
 import { chatInHand, chatStrip } from "@/shared/chat-strip";
 import { AR_ENGINE, CHAT, chatBuiltIn, chatDocks, chatEdge, chatInTabs, closePane, closeSettings, cover, DOCKED, EDITOR, GRAPH, moveChat, pane, showAr, showThoughts, pickArtifact, pressChatTab, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
@@ -129,10 +130,12 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     observer.observe(el);
     return () => observer.disconnect();
   }, [docks]);
-  // Over the AR Engine it floats (data-float). The page inside is told how much of it that covers, measured from where the
-  // composer is drawn: across the foot on a phone, else down one side. As an artifact's search field (shared/bar.ts) the
-  // composer covers nothing: the page has the place for it.
-  const floats = !!active && chatBuiltIn(shown);
+  // On a phone it floats over the AR Engine (data-float). The page inside is told how much of it that covers, measured from
+  // where the composer is drawn. As an artifact's search field (shared/bar.ts) the composer covers nothing: the page has the
+  // place for it.
+  const floats = !!active && chatBuiltIn(shown, narrow);
+  // Among the things of an AR project, lit as in a room, the chat's messages keep to the foot, under what was made (globals.css).
+  const lit = useStore(studio, (s) => s.page === "editor" && !!s.projects.find((p) => p.id === s.open)?.things.some((t) => t.kind !== "orb" && !t.hidden));
   const main = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = main.current;
@@ -147,21 +150,28 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
       const across = over && chat.width > page.width * 0.8;
       const aside = over && !across;
       const onLeft = aside && chat.left + chat.right < page.left + page.right;
+      // Its header and its messages: what is made in the AR Engine is shown between them. The messages come and go (it is
+      // minimized, or a conversation is new), so they are watched from when they are there.
+      const [top, thread] = [":scope > .panel-head", ":scope > .thread"].map((part) => (over ? document.querySelector(".panel")?.querySelector(part) : null));
+      if (thread && thread !== watched) observer.observe((watched = thread));
       const next = {
         left: onLeft ? Math.round(chat!.right - page.left) : 0,
         right: aside && !onLeft ? Math.round(page.right - chat!.left) : 0,
         bottom: across ? Math.round(page.bottom - chat.top) : 0,
+        head: top ? Math.max(0, Math.round(top.getBoundingClientRect().bottom - page.top)) : 0,
+        foot: over ? Math.max(0, Math.round(page.bottom - Math.min(chat!.top, thread?.getBoundingClientRect().top ?? Infinity))) : 0,
       };
       const now = cover.state;
-      if (next.left !== now.left || next.right !== now.right || next.bottom !== now.bottom) cover.set(next);
+      if (Object.entries(next).some(([side, px]) => px !== now[side as keyof typeof next])) cover.set(next);
     };
+    let watched: Element | null = null;
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     const panel = document.querySelector(".panel");
     const composer = panel?.querySelector(":scope > .composer");
     if (composer) observer.observe(composer);
     const folded = new MutationObserver(measure); // minimized or opened again, or the composer gone to the page's search field and back
-    if (panel) folded.observe(panel, { attributes: true, attributeFilter: ["data-min", "data-bar"] });
+    if (panel) folded.observe(panel, { attributes: true, attributeFilter: ["data-min", "data-bar"], childList: true });
     // A page moved, closed or brought to the front can move the chat without resizing either: once it has drawn.
     const off = pane.subscribe(() => requestAnimationFrame(() => requestAnimationFrame(measure)));
     return () => {
@@ -213,7 +223,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     : [];
 
   return (
-    <section ref={whole} className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-dock={(docks && beside) || undefined} data-among={(docks && among) || undefined} data-tight={(docks && tight) || undefined} data-map={file?.name === MAP || undefined} data-chat={shown === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
+    <section ref={whole} className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-lit={(floats && lit) || undefined} data-flush={shown === AR_ENGINE || undefined} data-ar={(floats && arOpen && !!ar) || undefined} data-dock={(docks && beside) || undefined} data-among={(docks && among) || undefined} data-tight={(docks && tight) || undefined} data-map={file?.name === MAP || undefined} data-chat={shown === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
         <TabStrip name="artifact" label="Artifacts" tabs={tabs} active={active} front={front} choose={choose} move={(key, before) => rearrange(movedTo(order, key, before))} take={take} />
         <div className="art-controls">

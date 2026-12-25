@@ -10,14 +10,16 @@ import { account, Gate, signOut } from "@/modules/account";
 import { Artifacts, Dock, type ArtifactPage } from "@/modules/artifacts";
 import { brainEngine } from "@/modules/brain";
 import { cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
-import { listen, listenEngine } from "@/modules/listen";
-import { llmEngine } from "@/modules/llm";
+import { canListen, listen, listenEngine } from "@/modules/listen";
+import { llm, llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
 import { mind } from "@/modules/mind";
 import { offlineReady } from "@/modules/offline";
 import { plans, startClock, startIdeas } from "@/modules/planner";
 import { AppNav, NothingOpen, SectionEdges, SETTINGS_PAGE, StatusBar } from "@/modules/shell";
-import { ArLink, useBody } from "@/modules/sphere";
+import { useBody } from "@/modules/sphere";
+import { ArLink } from "@/modules/studio";
+import { eyesEngine, finderEngine, prepareEyes } from "@/modules/vision";
 import { voice, voiceEngine } from "@/modules/voice";
 import { Player } from "@/modules/web";
 import { EDITOR_PAGE, FileSystem, workspaceReady } from "@/modules/workspace";
@@ -28,8 +30,8 @@ import { power, restorePower } from "@/shared/power";
 import { showStage } from "@/shared/stage";
 import { bootInTurn, engineSettled, useStore } from "@/shared/store";
 
-// Speech waits until the mic is opened and stays on the CPU. The others start together.
-const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine];
+// Speech waits until the mic is opened and stays on the CPU, and what sees waits until you show it something. The others start together.
+const ENGINES = [brainEngine, voiceEngine, llmEngine, listenEngine, eyesEngine, finderEngine];
 
 // The pages shown as artifacts, after the ones that are files in .arcanus/artifacts/ (the AR Engine, the search engine,
 // the world map). The Graph Engine is app code, a WebGL scene of the open files with the thoughts round them, and draws
@@ -124,10 +126,20 @@ function Home() {
     // Once the language model has loaded, the detectors the microphone needs load too, so the first tap is ready.
     const prepare = () => engineSettled(llmEngine) && (listen.prepare(), true);
     const unwatch = prepare() ? () => undefined : llmEngine.state.subscribe(() => prepare() && unwatch());
+    // What sees pictures is put on this device last, once no other model is on its way, so it is here with no network too.
+    const eyes = () => {
+      const [writer, better, ears] = [llm.state.state, llm.next.state, listen.state.state].map((s) => s.status);
+      const waits = better !== "error" && llm.standIn(); // Qwen3 is still to come
+      const heard = ears === "ready" || ears === "error" || !canListen(); // it starts a little after SmolLM2, and is a fifth of the size
+      if (writer === "ready" && !waits && heard) void prepareEyes();
+    };
+    eyes();
+    const watching = [llm.state.subscribe(eyes), llm.next.subscribe(eyes), listen.state.subscribe(eyes), onReconnect(eyes)];
     return () => {
       current = false;
       settle();
       unwatch();
+      watching.forEach((stop) => stop());
       cancelGreet();
     };
   }, [on, hydrated]);

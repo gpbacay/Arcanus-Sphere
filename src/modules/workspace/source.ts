@@ -34,7 +34,7 @@ export async function connectSource() {
   if (found) source.set({ available: true, ...found });
 }
 
-/** The same six operations fs.ts has for a browser folder, on the source (paths relative to the project), or with
+/** The same operations fs.ts has for a browser folder, on the source (paths relative to the project), or with
  *  `pc` on This PC (paths start with the drive: "C:/Users"). */
 const files = (pc: boolean) => ({
   list: async (path: string) => (await call<{ entries: Entry[] }>({ op: "list", path, pc })).entries,
@@ -46,10 +46,18 @@ const files = (pc: boolean) => ({
         throw err;
       },
     ),
+  /** A picture or a video, as it is. */
+  blob: async (path: string) => {
+    const res = await fetch("/api/source", { method: "POST", headers: { "x-arcanus": "source", "content-type": "application/json" }, body: JSON.stringify({ op: "media", path, pc }) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `My source answered ${res.status}.`);
+    return res.blob();
+  },
   write: (path: string, text: string) => call({ op: "write", path, text, pc }),
   makeFolder: (path: string) => call({ op: "mkdir", path, pc }),
   remove: (path: string) => call({ op: "remove", path, pc }),
   rename: (path: string, to: string) => call({ op: "rename", path, to, pc }),
+  dates: (path: string) => call<{ modified: number; created: number | null }>({ op: "dates", path, pc }),
 });
 export const sourceFs = files(false);
 export const pcFs = files(true);

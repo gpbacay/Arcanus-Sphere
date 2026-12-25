@@ -1,119 +1,1993 @@
 <!--
-  The AR Engine: Arcanus's body, a holographic orb of gold circuit traces standing in a 3D space grid, and the way to see
-  it in your space (AR). It is an artifact like the others, so this page is Arcanus's own to read, edit and run: change a
-  colour, a speed or the grid, save, and the orb is the new one. It runs sealed, so it is told everything through the
-  bridge (src/modules/artifacts/bridge.ts lists it all):
+  The AR Engine: every AR project, and the editor of the one you open. It has two pages. "AR projects" is the first: a card
+  for each project, Arcanus's own first (its body, a holographic orb of gold circuit traces, drawn live in its card). Open
+  one and you are in its editor: its details and its objects at the left, the 3D view in the middle, what is picked at the
+  right (the Inspector), and along the foot the timeline, where the objects are made to move. Everything is docked, edge to
+  edge, like the code editor and the graph beside it: nothing lies over anything else.
+  A project holds what you and Arcanus make: things built from their numbers (a table, a gear, a floor plan), .glb files you
+  bring, and the orb among them if you like.
+  It is an artifact like the others, so this page is Arcanus's own to read, edit and run: change a colour, a speed or the
+  grid, save, and the engine is the new one. It runs sealed, so it is told everything through the bridge
+  (src/modules/artifacts/bridge.ts and studio.ts beside it list it all):
+    arcanus.on("studio", (s) => …)   s: { ready, error, page, play, picked, making, sheet, undo, redo, behind, ar,
+                                          projects: [{ id, name, count, track, live, moves, made, changed, thumb, home }],
+                                          project: { id, name, track, home, things: [{ id, name, kind, is, print, pose, hidden,
+                                                     size, measures, volume, motion, clips, recipe?, set?, color?, look?, by? }] } }
+        page "projects" or "editor"; play: one more each time the chat asks for the animation from the start
+        kind "made", "file" or "orb"; print: another one means its shape changed; pose { p, r, s }: metres, radians, times
+        its own size, from the floor; sheet: the blueprint shown, a thing's id, "" for the whole project, null for none
+        motion: its track, a list of clips { id, move, at, length, plays, speed, hold, amount?, keys?, smooth?, clip?, from? }
+        (src/shared/motion.ts says what each is); clips: the animations its file came with, [{ name, length }]
+        behind: a phone's chat is in front of the page, so only what stands in the project is drawn; ar: View in AR is open
+    await arcanus.call("studio.mesh", id)      a thing as .glb bytes, standing on its own floor. The modeller is Arcanus's
+                                               (src/modules/studio): WebAssembly can't run sealed, so none of it is here
+    studio.library()                           what Arcanus can build, and how a thing can move:
+                                               { groups, recipes: [{ id, name, group, color, forms, params }], moves: [{ id, name, group, length, plays, hold, unit, amount, size, most, frames }] }
+    studio.make(recipe, form?), studio.orb(), studio.file(name, bytes)      put one in the open project (or start one with it)
+    studio.set(id, { set, color, look, name, pose, hidden, motion }, as?)   change one; `as` keeps a drag one step to undo
+    studio.pick(id), studio.thing.copy(id), studio.thing.remove(id), studio.thing.order(id, before?), studio.undo(), studio.redo()
+    studio.projects(), studio.open(id)         back to the page of them all; into one
+    studio.new(name?), studio.name(id, name), studio.track(id, "world" | "image"), studio.copy(id), studio.remove(id)
+    studio.sheet(id | "" | null), studio.drawing(id | "", blue)             show a blueprint; its SVG
+    studio.export("stl" | "glb" | "svg" | "dxf", id?)                       save it to your downloads
+    studio.thumb(id, dataUrl), studio.picture(id)                           a project's small picture
+    studio.ask(line)                           say it to Arcanus in the chat
+    arcanus.on("bar", ({ on, below }) => …)      on: the chat's own bar stands where the field at the top is, and does its work;
+                                               below: how far its answer reaches down from there, kept free under the bar
+    bar.place({ x, y, width, height, … } | null)   where that field is
+    arcanus.on("cover", ({ head, foot }) => …)   `behind` a phone's chat: how far down its header reaches, and how far up from
+                                               the foot its messages do. What is made is shown between them
     arcanus.on("orb", ({ state, on, awake, boost, cap, level, hear }) => …)
-        state  "idle" | "thinking" | "speaking"      on     Arcanus's power switch (it plays the boot-up and shutdown)
+        state  "idle" | "listening" | "thinking" | "speaking"      on     Arcanus's power switch (it plays the boot-up and shutdown)
         awake  opened again on a device it booted on: the orb starts lit, without the boot-up
         boost  0..1, how busy while it thinks         level  0..1, the voice's loudness while it speaks
         cap    the frames a second the models leave it while one works, 0 for no limit. Drawing more slows the reply.
     await arcanus.modules("three", [paths])   three.js (build/three.module.min.js) and its addons (examples/jsm/…)
     await arcanus.call("fetch", "/orb.glb")   the orb's shape (made by scripts/export-orb.mjs)
-    await arcanus.call("store.get" | "store.set", "orb", …)   where you saved the orb, in this artifact's own file
-    arcanus.call("power", on)   switch Arcanus on or off        arcanus.call("ar.view")   open View in AR beside it
+    arcanus.call("power", on)   switch Arcanus on or off        arcanus.call("ar.view", open?)   View in AR beside it, or away
+    store.get(key), store.set(key, value)     how you left the page: which sections are open, how the projects are listed
     parent.postMessage({ arcanus: "stage" }, "*")   the first frame is on screen: Arcanus speaks its greeting then
-  Drag to orbit, the wheel to come closer. The toolbar down the right side (across the top on a phone): power; orbit, move, rotate or resize the orb with
-  a gizmo; undo (Ctrl+Z), redo (Ctrl+Y) and save (Ctrl+S) where it stands; and view it in AR.
+  In the view: drag to look round, the wheel to come closer, press a thing to pick it. Over it: undo (Ctrl+Z) and redo
+  (Ctrl+Y); orbit, or move, rotate or resize what is picked with a gizmo (hold Shift to snap); fit it all on screen (F); its
+  blueprint. In the timeline: Space plays it; drag a clip to say when it starts and its end for how long it takes; press the
+  ruler to stand at a moment; with Record on, moving a thing writes where it is at that moment. All of it is kept as you go.
   An error in this page shows at the top of its pane. "Restore the original" in the pane's menu puts it back.
 -->
 <title>AR Engine</title>
-<meta name="description" content="Arcanus's body, the orb that moves with its voice, in a 3D space grid, and the way to see it in AR.">
+<meta name="description" content="Your AR projects: Arcanus's orb, and the 3D things you and Arcanus make and set moving, from the first idea to your room.">
 <style>
-  /* Material 3 for the controls (tokens handed in by Arcanus, src/modules/artifacts/seal.ts); the orb's own colours are its own.
-     The toolbar floats over the scene: --surface-container-high with the 28px corner and --elevation-2; its buttons are 28px circles. */
-  html, body { overflow: hidden; background: var(--surface-container-lowest); }
-  #stage { position: fixed; inset: 0; }
+  /* Material 3 (tokens handed in by Arcanus, src/modules/artifacts/seal.ts), laid out as Arcanus's own editors are: a 48px bar,
+     40px heads, columns that meet the window's edge square with one line between them. Only what sits inside a pane is rounded,
+     and only a menu floats. The orb's colours are its own. */
+  * { box-sizing: border-box; }
+  html, body { overflow: hidden; background: var(--surface); }
+  button { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  svg { flex: none; }
+  .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  [hidden] { display: none !important; }
+  .truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grow { flex: 1; min-width: 0; }
+
+  .app { display: grid; grid-template: auto var(--below, 0px) minmax(0, 1fr) auto / minmax(0, 1fr); height: 100vh; }
+  body[data-behind] .app { display: none; } /* a phone's chat is in front: only the scene, which is the page's own then */
+
+  .icon-btn { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: var(--shape-full); color: var(--on-surface-variant); transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease); }
+  .icon-btn:hover:not(:disabled) { background: var(--fill-1); color: var(--on-surface); }
+  .icon-btn:disabled { opacity: var(--disabled); cursor: default; }
+  .icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .icon-btn[data-act="power"][aria-pressed] { background: none; color: var(--on-surface-variant); }
+  .icon-btn[data-act="power"][aria-pressed="false"] { color: var(--error); }
+  .icon-btn .icon { width: 16px; height: 16px; }
+  .btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--shape-full); background: var(--fill-1); font: var(--label-large); white-space: nowrap; transition: background var(--t-short) var(--ease); }
+  .btn:hover:not(:disabled) { background: var(--fill-2); }
+  .btn:disabled { opacity: var(--disabled); cursor: default; }
+  .btn.main { background: var(--primary); color: var(--on-primary); }
+  .btn.main:hover { background: color-mix(in srgb, var(--on-primary) var(--state-hover), var(--primary)); }
+  .btn.quiet { background: none; color: var(--on-surface-variant); font: var(--label-medium); }
+  .btn.quiet:hover { background: var(--fill-1); color: var(--on-surface); }
+  .btn.small { height: 28px; padding: 0 10px; font: var(--label-medium); }
+  .btn .icon { width: 16px; height: 16px; }
+  .field { width: 100%; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: var(--shape-sm); background: var(--surface-container-highest); color: var(--on-surface); font: var(--body-small); outline-offset: -2px; }
+  .field::placeholder { color: var(--on-surface-variant); opacity: 1; }
+  .chip { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 28px; padding: 4px 10px; border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); font: var(--label-medium); transition: background var(--t-short) var(--ease); }
+  .chip:hover { background: var(--fill-1); }
+  .chip[aria-checked="true"] { border-color: transparent; background: var(--secondary-container); color: var(--on-secondary-container); }
+  .chip .icon { width: 14px; height: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* —— The bar at the top of both pages, as the graph's: the field in it is where the chat's own bar stands —— */
+  .bar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 48px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--outline-variant); background: var(--surface-container); }
+  .bar > div { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; }
+  [data-page="editor"] .bar { padding-left: 8px; }
+  .ask { position: relative; display: block; flex: 1; min-width: 0; height: 32px; margin-right: auto; }
+  [data-page="editor"] .ask { max-width: 640px; margin-left: auto; }
+  .ask[data-barred] > * { visibility: hidden; } /* the chat's bar is over it: the field keeps the place */
+  .ask .icon { position: absolute; top: 8px; left: 12px; width: 16px; height: 16px; color: var(--on-surface-variant); pointer-events: none; }
+  .ask input { display: block; width: 100%; height: 32px; padding: 0 12px 0 36px; border: 0; border-radius: var(--shape-full); background: var(--surface-container-highest); color: var(--on-surface); font: var(--body-medium); outline-offset: -2px; }
+  .ask input::placeholder { color: var(--on-surface-variant); opacity: 1; }
+  .ask input::-webkit-search-cancel-button { display: none; }
+  .which { display: flex; align-items: center; gap: 8px; max-width: 220px; height: 32px; padding: 0 8px; border-radius: var(--shape-full); }
+  .which:hover { background: var(--fill-1); }
+  .which h1 { font: var(--title-small); }
+  .which i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--outline); }
+  .which i[data-live="yes"] { background: var(--ok); }
+  .which i[data-live="older"] { background: var(--think); }
+  .bar .field { width: 200px; height: 32px; font: var(--title-small); }
+  .bar .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--outline-variant); }
+
+  /* —— The first page: every project —— */
+  .home { min-height: 0; overflow-y: auto; padding: 24px; container: home / inline-size; }
+  .home-in { max-width: 1280px; margin: 0 auto; }
+  .home h1 { font: var(--title-large); }
+  .home-head p { padding-top: 4px; font: var(--body-medium); color: var(--on-surface-variant); }
+  .home-head .chips { padding-top: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(248px, 100%), 1fr)); gap: 16px; padding-top: 16px; }
+  .rest { display: contents; }
+  .card { position: relative; overflow: hidden; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-container-low); transition: background var(--t-short) var(--ease), border-color var(--t-short) var(--ease); }
+  .card:hover { border-color: var(--outline); background: var(--surface-container); }
+  .card > .open { display: block; width: 100%; border-radius: inherit; outline-offset: -2px; }
+  .shot { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; background: var(--surface-container-lowest) center / cover; color: var(--on-surface-variant); }
+  .shot > .icon { width: 32px; height: 32px; opacity: 0.7; }
+  .shot > #stage { pointer-events: none; }
+  /* Its buttons stand in the room the text leaves at the right. */
+  .card-text { display: block; min-width: 0; padding: 10px 44px 12px 12px; }
+  #mine .card-text { padding-right: 76px; }
+  .card-text b { display: block; font: var(--title-small); }
+  .card-text small { display: flex; align-items: center; gap: 6px; padding-top: 2px; font: var(--body-small); color: var(--on-surface-variant); }
+  .card-text small .icon { width: 14px; height: 14px; }
+  .card-text .field { font: var(--title-small); }
+  .card-acts { position: absolute; right: 8px; bottom: 14px; display: flex; }
+  .cards[data-list] { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 16px; padding: 0; overflow: hidden; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); }
+  .cards[data-list] .card { border: 0; border-radius: 0; }
+  .cards[data-list] .rest > * { border-top: 1px solid var(--outline-variant); }
+  .cards[data-list] .open { display: flex; align-items: center; }
+  .cards[data-list] .shot { flex: none; width: 80px; }
+  .cards[data-list] .shot > .icon { width: 20px; height: 20px; }
+  .cards[data-list] .card-text { flex: 1; }
+  .cards[data-list] .card-acts { top: 0; bottom: 0; align-items: center; }
+  .none { grid-column: 1 / -1; padding: 24px 0; color: var(--on-surface-variant); }
+  .cards[data-list] .none { padding: 24px; }
+  .try { padding: 24px 0 0; }
+  .try h2 { padding-bottom: 8px; font: var(--label-medium); color: var(--on-surface-variant); }
+  .chip.line { border-radius: var(--shape-md); }
+
+  /* —— The editor: two columns beside the view, the timeline under all three —— */
+  .editor { display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface); }
+  .side { display: flex; flex-direction: column; width: 256px; min-height: 0; background: var(--surface); }
+  #left { grid-area: 1 / 1; border-right: 1px solid var(--outline-variant); }
+  #right { grid-area: 1 / 3; width: 272px; border-left: 1px solid var(--outline-variant); }
+  .mid { grid-area: 1 / 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .time { grid-area: 2 / 1 / auto / -1; }
+  .side-body { flex: 1; min-height: 0; overflow-y: auto; }
+
+  /* The head of a section, 40px high like a tab strip's. */
+  .head { display: flex; flex: none; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px 0 12px; background: var(--surface-container); font: var(--title-small); }
+  .head h2 { font: var(--title-small); }
+  .side > .head { border-bottom: 1px solid var(--outline-variant); }
+  .fold > .head { padding-left: 4px; }
+  .fold + .fold { border-top: 1px solid var(--outline-variant); }
+  .fold > .head > button:first-child { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; height: 40px; border-radius: var(--shape-sm); outline-offset: -2px; }
+  .fold > .head > button:first-child .icon { width: 16px; height: 16px; color: var(--on-surface-variant); }
+  .fold-in { padding: 8px 12px 12px; }
+  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font: var(--body-small); }
+  .facts dt { color: var(--on-surface-variant); }
+  .facts dd { text-align: right; }
+  .pair { display: flex; gap: 4px; padding-top: 10px; }
+  .pair button { flex: 1; height: 28px; padding: 0 4px; border-radius: var(--shape-full); background: var(--fill-1); font: var(--label-medium); text-align: center; }
+  .pair button:hover { background: var(--fill-2); }
+  .pair button[aria-checked="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+
+  /* The objects, by what they are: a tree, one line down to each. */
+  .kind { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 12px; font: var(--label-medium); color: var(--on-surface-variant); }
+  .kind .icon { width: 16px; height: 16px; }
+  .kind span:last-of-type { flex: 1; }
+  .kind .icon-btn { width: 24px; height: 24px; }
+  .things { padding: 0 8px 6px 19px; }
+  .thing { position: relative; display: flex; align-items: center; min-height: 28px; margin-left: 1px; padding-right: 4px; border-radius: var(--shape-sm); }
+  .thing::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--outline-variant); }
+  .thing:last-child::before { bottom: 50%; }
+  .thing::after { content: ""; position: absolute; top: 50%; left: 0; width: 9px; height: 1px; background: var(--outline-variant); }
+  .thing > .pick { display: flex; flex: 1; align-items: center; min-width: 0; height: 28px; margin-left: 12px; padding: 0 8px; border-radius: inherit; font: var(--body-small); outline-offset: -2px; }
+  .thing:hover > .pick { background: var(--fill-1); }
+  .thing[data-on] > .pick { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .thing[data-off] > .pick { color: var(--outline); }
+  .thing > .field { margin-left: 12px; }
+  .thing[data-over="before"] { box-shadow: 0 -2px 0 var(--primary); }
+  .thing[data-over="after"] { box-shadow: 0 2px 0 var(--primary); }
+  .thing .acts { display: none; flex: none; padding-left: 2px; }
+  .thing .icon-btn { width: 24px; height: 24px; }
+  .thing .icon-btn .icon { width: 14px; height: 14px; }
+  .thing:is(:hover, :focus-within, [data-on]) .acts { display: flex; }
+  .thing[data-off]:not(:hover, :focus-within, [data-on]) .acts { display: flex; }
+  .thing[data-off]:not(:hover, :focus-within, [data-on]) .acts > :not([data-do="hide"]) { display: none; }
+  .hint { padding: 4px 12px 12px; font: var(--body-small); color: var(--on-surface-variant); }
+  .hint .chips { padding-top: 8px; }
+  .shelf { padding: 0 12px 12px; }
+  .shelf h3 { padding: 12px 0 6px; font: var(--label-medium); color: var(--on-surface-variant); }
+  .shelf .acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; }
+
+  /* —— What is picked, by its numbers —— */
+  .sub { padding: 0 0 8px; font: var(--body-small); color: var(--on-surface-variant); overflow-wrap: anywhere; }
+  .fold-in h3 { padding: 10px 0 4px; font: var(--label-medium); color: var(--on-surface-variant); }
+  .top { display: flex; align-items: center; gap: 4px; padding-bottom: 6px; }
+  .param { display: grid; grid-template-columns: minmax(0, 1fr) 88px; align-items: center; gap: 0 8px; padding: 3px 0; font: var(--body-small); }
+  .param > label { overflow-wrap: anywhere; }
+  .num { display: flex; align-items: center; min-width: 0; height: 28px; border-radius: var(--shape-sm); background: var(--surface-container-highest); }
+  .num:focus-within { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .num input { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0 2px 0 8px; border: 0; background: none; outline: none; color: var(--on-surface); font: var(--body-small); font-variant-numeric: tabular-nums; }
+  .num i { flex: none; padding-right: 8px; font-style: normal; color: var(--on-surface-variant); }
+  .num b { flex: none; padding-left: 8px; font: var(--label-small); color: var(--axis); }
+  .num b + input { padding: 0 6px 0 5px; }
+  .xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .param input[type="range"] { grid-column: 1 / -1; width: 100%; height: 20px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+  .param .field { grid-column: 1 / -1; }
+  .param input[type="checkbox"] { justify-self: end; width: 18px; height: 18px; margin: 5px 0; accent-color: var(--primary); }
+  .param input[type="color"] { justify-self: end; }
+  input[type="color"] { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--shape-full); background: none; cursor: pointer; }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--shape-full); }
+  .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 2px; }
+  .swatches button { width: 22px; height: 22px; border-radius: var(--shape-full); }
+  .swatches button[aria-checked="true"] { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .swatches .own { position: relative; display: grid; border-radius: var(--shape-full); background: conic-gradient(#e5484d, #ffb224, #46a758, #0091ff, #8e4ec6, #e5484d); }
+  .swatches .own input { width: 22px; height: 22px; opacity: 0; }
+  .swatches .own:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .looks { padding-top: 0; }
+  .moves { padding-bottom: 8px; }
+  .moves li { display: flex; align-items: center; border-radius: var(--shape-sm); }
+  .moves li:hover { background: var(--fill-1); }
+  .moves li[data-on] { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .moves li > button:first-child { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 8px; border-radius: inherit; font: var(--body-small); outline-offset: -2px; }
+  .moves small { flex: none; margin-left: auto; font: var(--label-small); opacity: 0.8; }
+  .moves .icon-btn { width: 24px; height: 24px; margin-right: 2px; color: inherit; }
+  .moves .icon-btn .icon { width: 14px; height: 14px; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--tone); }
+  [data-kind="loop"] { --tone: var(--primary); }
+  [data-kind="in"], [data-kind="out"] { --tone: var(--ok); }
+  [data-kind="keys"] { --tone: var(--think); }
+  [data-kind="file"] { --tone: var(--tertiary); }
+
+  /* —— The view, and its tools in a row over it —— */
+  .tools { display: flex; flex: none; align-items: center; gap: 2px; min-height: 40px; padding: 0 8px; border-bottom: 1px solid var(--outline-variant); background: var(--surface-container-low); overflow-x: auto; scrollbar-width: none; }
+  .tools .sep, .time-head .sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--outline-variant); }
+  .tools .name { flex: 1; min-width: 40px; padding: 0 4px; font: var(--body-small); color: var(--on-surface-variant); }
+  .view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--surface-container-lowest); }
+  #stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; container-type: size; }
+  body > #stage { position: fixed; }
   #stage canvas { display: block; width: 100%; height: 100%; }
-  .tools { position: fixed; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border-radius: var(--shape-xl); background: var(--surface-container-high); box-shadow: var(--elevation-2); }
-  .tools button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--shape-full); background: none; color: var(--on-surface-variant); cursor: pointer; transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease); }
-  .tools button:hover:not(:disabled) { background: var(--fill-1); color: var(--on-surface); }
-  .tools button:disabled { opacity: var(--disabled); cursor: default; }
-  .tools button[aria-pressed="true"]:not([data-act="power"]) { background: var(--secondary-container); color: var(--on-secondary-container); }
-  .tools button[data-act="power"][aria-pressed="false"] { color: var(--error); }
-  .tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .tools .sep { width: 20px; height: 1px; margin: 4px 0; background: var(--outline-variant); }
-  @media (pointer: coarse) { .tools button { width: 40px; height: 40px; } }
-  /* A phone: one row across the top, 40px high at 8px (the chat's header starts under it), narrow enough for 360px. */
-  @media (max-width: 767px) {
-    .tools { top: 8px; right: auto; left: 50%; transform: translateX(-50%); flex-flow: row wrap; justify-content: center; gap: 0; width: max-content; max-width: calc(100vw - 16px); }
-    .tools button { width: 32px; height: 32px; }
-    .tools .sep { width: 1px; height: 20px; margin: 0 3px; }
-  }
-  /* A wide pane with little height: the column in two, so its ends are not cut. */
-  @media (min-width: 768px) and (max-height: 430px) {
-    .tools { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); }
-    .tools .sep { display: none; }
-  }
+  /* The picked thing's sizes, on it. */
+  .mm { position: absolute; top: 0; left: 0; padding: 2px 6px; border-radius: var(--shape-xs); background: color-mix(in srgb, var(--surface-container-lowest) 78%, transparent); color: var(--on-surface); font: var(--label-small); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+  /* A blueprint in the view's place: the paper, to drag and come closer to. */
+  .paper { position: absolute; inset: 0; overflow: hidden; background: #0c2543; cursor: grab; touch-action: none; outline-offset: -4px; }
+  .paper:active { cursor: grabbing; }
+  .paper svg { position: absolute; top: 0; left: 0; }
+  .paper[data-white] { background: #d7dbde; }
+  .drop { position: fixed; inset: 8px; z-index: 8; display: grid; place-items: center; border: 2px dashed var(--primary); border-radius: var(--shape-lg); background: color-mix(in srgb, var(--surface-container-lowest) 80%, transparent); font: var(--title-medium); pointer-events: none; }
+
+  /* —— The timeline —— */
+  .time { position: relative; display: flex; flex-direction: column; height: min(var(--time-h, 232px), 56vh); min-height: 0; border-top: 1px solid var(--outline-variant); background: var(--surface); }
+  .time[data-folded] { height: auto; }
+  .time[data-folded] :is(.grip, .tracks) { display: none; }
+  .grip { position: absolute; top: -2px; right: 0; left: 0; z-index: 6; height: 4px; cursor: ns-resize; touch-action: none; }
+  .grip:is(:hover, :focus-visible, :active) { background: linear-gradient(var(--primary), var(--primary)) center / 100% 2px no-repeat; outline: none; }
+  .time-head { display: flex; flex: none; align-items: center; gap: 2px; min-height: 40px; padding: 0 8px; background: var(--surface-container); }
+  .clock { flex: none; min-width: 104px; padding: 0 8px; font: var(--label-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clock span { color: var(--on-surface-variant); }
+  .clipbar { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 0 4px; overflow-x: auto; scrollbar-width: none; }
+  .clipbar { container: clipbar / inline-size; }
+  .clipbar > * { flex: none; }
+  .clipbar .btn { max-width: 160px; }
+  .clipbar .plain { background: none; padding: 0 6px; }
+  /* No room for all of it: the Inspector has the rest. */
+  @container clipbar (max-width: 620px) { [data-less="3"] { display: none !important; } }
+  @container clipbar (max-width: 480px) { [data-less="2"] { display: none !important; } }
+  @container clipbar (max-width: 350px) { [data-less="1"] { display: none !important; } }
+  .clipbar .num { width: 72px; }
+  .clipbar label { display: flex; align-items: center; gap: 6px; font: var(--label-medium); color: var(--on-surface-variant); }
+  .count { display: flex; align-items: center; height: 28px; border-radius: var(--shape-full); background: var(--fill-1); font: var(--label-medium); }
+  .count .icon-btn { width: 26px; height: 28px; }
+  .count output { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; }
+  .rec[aria-pressed="true"] { background: var(--error-container); color: var(--on-error-container); }
+  .rec::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--error); }
+  .tracks { position: relative; flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--outline-variant); touch-action: pan-x pan-y; user-select: none; outline-offset: -2px; }
+  .lanes { position: relative; min-height: 100%; }
+  .ruler { position: sticky; top: 0; z-index: 4; display: flex; height: 24px; background: var(--surface-container-low); border-bottom: 1px solid var(--outline-variant); }
+  .gut { position: sticky; left: 0; z-index: 3; flex: none; width: var(--gut); border-right: 1px solid var(--outline-variant); background: var(--surface); }
+  .ruler .gut { background: var(--surface-container-low); }
+  .marks { position: relative; flex: 1; overflow: hidden; cursor: ew-resize; touch-action: none; }
+  .marks span { position: absolute; top: 0; bottom: 0; padding: 5px 0 0 8px; border-left: 1px solid var(--outline-variant); font: var(--label-small); font-variant-numeric: tabular-nums; color: var(--on-surface-variant); white-space: nowrap; }
+  .track { scroll-margin-top: 24px; display: flex; border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+  .track .gut { display: flex; align-items: center; }
+  .track[data-on] .gut { background: var(--surface-container-high); box-shadow: inset 2px 0 0 var(--primary); }
+  .track .gut > .pick { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 4px 0 12px; font: var(--body-small); outline-offset: -2px; }
+  .track .gut .icon { width: 16px; height: 16px; color: var(--on-surface-variant); }
+  .track .gut .icon-btn { width: 24px; height: 24px; margin-right: 6px; }
+  .track[data-off] :is(.pick, .lane) { opacity: 0.5; }
+  .lane { position: relative; flex: 1; min-width: 0; }
+  .lane .say { position: absolute; top: 0; bottom: 0; left: 8px; display: flex; align-items: center; gap: 8px; font: var(--body-small); color: var(--on-surface-variant); white-space: nowrap; }
+  .clip { position: absolute; display: flex; align-items: center; height: 28px; min-width: 8px; border: 1px solid color-mix(in srgb, var(--tone) 70%, transparent); border-radius: var(--shape-xs); background: color-mix(in srgb, var(--tone) 32%, var(--surface)); color: var(--on-surface); font: var(--label-medium); cursor: grab; touch-action: none; outline-offset: 1px; }
+  .clip:active { cursor: grabbing; }
+  .clip[data-on] { border-color: var(--on-surface); background: color-mix(in srgb, var(--tone) 46%, var(--surface)); }
+  .clip > .truncate { padding: 0 10px; pointer-events: none; }
+  .clip small { font: var(--label-small); opacity: 0.8; }
+  .again { position: absolute; height: 28px; border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); border-left: 0; border-radius: 0 var(--shape-xs) var(--shape-xs) 0; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--one) - 1px), color-mix(in srgb, var(--tone) 40%, transparent) calc(var(--one) - 1px) var(--one)), color-mix(in srgb, var(--tone) 14%, transparent); pointer-events: none; }
+  .again[data-ever] { border-right: 0; mask-image: linear-gradient(90deg, #000 60%, transparent); }
+  .edge { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; }
+  .edge[data-edge="start"] { left: 0; }
+  .edge[data-edge="end"] { right: 0; }
+  .clip:is(:hover, [data-on]) .edge::after { content: ""; position: absolute; top: 6px; bottom: 6px; left: 3px; width: 2px; border-radius: 1px; background: currentColor; opacity: 0.8; }
+  .key { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 1px solid var(--surface); border-radius: 2px; background: var(--on-surface); transform: rotate(45deg); cursor: ew-resize; touch-action: none; }
+  .key::before { content: ""; position: absolute; inset: -5px; }
+  .key[data-on] { background: var(--think); box-shadow: 0 0 0 2px var(--on-surface); }
+  .past { position: absolute; top: 24px; bottom: 0; z-index: 1; background: color-mix(in srgb, var(--surface-container-lowest) 45%, transparent); pointer-events: none; }
+  .now { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 1px; margin-left: var(--gut); background: var(--on-surface); pointer-events: none; }
+  .now-cap { position: absolute; bottom: 0; left: 0; z-index: 1; width: 11px; height: 12px; margin-left: -5px; background: var(--on-surface); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); pointer-events: none; }
+
+  /* —— What it is doing or what went wrong, and what the floor's squares are: a line at the foot, like the code editor's —— */
+  .status { display: flex; align-items: center; gap: 16px; min-height: 28px; padding: 0 12px; border-top: 1px solid var(--outline-variant); background: var(--surface-container); font: var(--label-small); color: var(--on-surface-variant); }
+  .note { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+  .note[data-said] { padding: 4px 0; font: var(--body-small); color: var(--on-surface); }
+  .note[data-bad] { color: var(--error); }
+  .note button { flex: none; height: 24px; padding: 0 8px; border-radius: var(--shape-full); font: var(--label-medium); color: var(--primary); }
+  .note button:hover { background: var(--fill-1); }
+  .note .spin { flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  #cell { flex: none; font-variant-numeric: tabular-nums; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+
+  /* A menu, by what opened it: the one thing that floats, until you choose. */
+  .menu { position: fixed; z-index: 9; min-width: 180px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px 0; border-radius: var(--shape-md); background: var(--surface-container-highest); box-shadow: var(--elevation-3); }
+  .menu:has(> div + div + div) { display: flex; }
+  .menu:has(> div + div + div) > div { min-width: 148px; }
+  @media (max-width: 559px) { .menu:has(> div + div + div) { display: block; } }
+  .menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 0 16px 0 12px; font: var(--body-medium); outline-offset: -2px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--fill-1); }
+  .menu .icon { width: 16px; height: 16px; color: var(--on-surface-variant); }
+  .menu p { padding: 8px 12px 4px; font: var(--label-small); color: var(--on-surface-variant); }
+  .menu .bad, .menu .bad .icon { color: var(--error); }
+
   /* The stand-in while three.js loads, and for good without WebGL. Breathes faster as Arcanus works. */
-  .fallback { position: fixed; inset: 0; margin: auto; width: min(44vmin, 360px); aspect-ratio: 1; border-radius: 50%;
+  .fallback { position: absolute; inset: 0; margin: auto; width: min(44cqmin, 360px); height: min(44cqmin, 360px); border-radius: 50%;
     background: radial-gradient(circle, #fff1c9 0 3%, rgba(255, 154, 46, 0.55) 10%, rgba(255, 154, 46, 0.12) 42%, transparent 70%);
-    opacity: 0.45; animation: breathe 4s ease-in-out infinite; transition: opacity 1.2s; }
+    opacity: 0.45; animation: breathe 4s ease-in-out infinite; transition: opacity 1.2s; pointer-events: none; }
   .fallback[data-ready] { opacity: 1; }
   .fallback[data-state="listening"] { animation-duration: 3.2s; }
   .fallback[data-state="thinking"] { animation-duration: 1.4s; }
   .fallback[data-state="speaking"] { animation-duration: 0.7s; }
   .fallback[data-off] { opacity: 0.06; animation: none; }
-  .fallback[hidden] { display: none; }
   @keyframes breathe { 50% { transform: scale(1.06); filter: brightness(1.3); } }
-  @media (prefers-reduced-motion: reduce) { .fallback { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .fallback, .note .spin { animation: none; } }
+
+  /* Not so wide: one side at a time beside the view (sides(), below), and words give way to their icons. */
+  @media (max-width: 899px) {
+    .which { max-width: 160px; }
+    .bar .btn .label { display: none; }
+    .bar .btn { width: 32px; padding: 0; }
+  }
+  /* A phone: the view, and one section under it, by the row at the foot. The field has a row of its own under the name. */
+  .foot { display: none; }
+  @media (max-width: 559px) {
+    [data-page="editor"] .bar { flex-wrap: wrap; gap: 0 4px; height: 96px; }
+    [data-page="editor"] .bar > #start { flex: 1; height: 48px; }
+    [data-page="editor"] .bar > #end { height: 48px; }
+    [data-page="editor"] .ask { flex: 1 0 100%; order: 3; max-width: none; margin: 0 0 8px; }
+    .bar .layout, .time-head .layout { display: none; }
+    .which { max-width: none; }
+    .home { padding: 16px; }
+    .editor { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+    .editor > .mid { grid-area: 1 / 1; }
+    .editor > :is(#left, #right) { grid-area: 2 / 1; width: auto; height: min(46vh, 380px); border: 0; border-top: 1px solid var(--outline-variant); }
+    .editor > .time { grid-area: 2 / 1; height: min(46vh, 380px); }
+    .grip { display: none; }
+    .time-head { flex-wrap: wrap; }
+    .time-head > :is(.sep, [data-do="zoom"]), .track .gut .icon-btn { display: none; }
+    .time-head .clipbar { flex: 1 0 100%; order: 9; min-height: 40px; }
+    .time-head .clock { flex: 1; }
+    .foot { grid-area: 3 / 1; display: flex; height: 48px; border-top: 1px solid var(--outline-variant); background: var(--surface-container); }
+    .foot button { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; font: var(--label-medium); color: var(--on-surface-variant); outline-offset: -2px; }
+    .foot button[aria-expanded="true"] { color: var(--on-surface); }
+    .foot button[aria-expanded="true"]::after { content: ""; position: absolute; top: 0; right: 16px; left: 16px; height: 3px; border-radius: 0 0 3px 3px; background: var(--primary); }
+    .foot .icon { width: 16px; height: 16px; }
+  }
+  @media (pointer: coarse) {
+    .icon-btn, .thing .icon-btn, .kind .icon-btn, .track .gut .icon-btn, .moves .icon-btn { width: 40px; height: 40px; }
+    .btn, .btn.small, .chip, .field, .num, .pair button, .count { min-height: 40px; }
+    .thing, .thing > .pick, .moves li > button:first-child, .kind { min-height: 40px; }
+    .thing:not([data-on]):not([data-off]) .acts { display: none; }
+    .param { grid-template-columns: minmax(0, 1fr) 104px; }
+    .param input[type="range"] { height: 32px; }
+    .swatches :is(button, input, .own) { width: 36px; height: 36px; }
+    .menu button { min-height: 48px; }
+    .edge { width: 16px; }
+  }
 </style>
-<div id="stage"></div>
-<div class="fallback" id="fallback" aria-hidden="true"></div>
-<div class="tools" id="tools" role="toolbar" aria-orientation="vertical" aria-label="AR Engine">
-  <button type="button" data-act="power" aria-pressed="true" aria-label="Turn Arcanus off" title="Turn Arcanus off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></button>
-  <span class="sep"></span>
-  <button type="button" data-tool="view" aria-pressed="true" aria-label="Orbit" title="Orbit: drag to look around" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/></svg></button>
-  <button type="button" data-tool="move" aria-pressed="false" aria-label="Move" title="Move the orb" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v16h16"/><path d="m5 19 6-6"/><path d="m2 6 3-3 3 3"/><path d="m18 16 3 3-3 3"/></svg></button>
-  <button type="button" data-tool="rotate" aria-pressed="false" aria-label="Rotate" title="Rotate the orb" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2"/><path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4"/></svg></button>
-  <button type="button" data-tool="scale" aria-pressed="false" aria-label="Scale" title="Resize the orb" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7v11a1 1 0 0 0 1 1h11"/><path d="M5.293 18.707 11 13"/><circle cx="19" cy="19" r="2"/><circle cx="5" cy="5" r="2"/></svg></button>
-  <span class="sep"></span>
-  <button type="button" data-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
-  <button type="button" data-act="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
-  <button type="button" data-act="save" aria-label="Save" title="Save where the orb stands (Ctrl+S)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></button>
-  <span class="sep"></span>
-  <button type="button" data-act="ar" aria-label="View in AR" title="View in AR: on your phone, in your space"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2"/><path d="M21 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2"/><circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/></svg></button>
+<div class="app" id="app" data-page="projects">
+  <header class="bar" id="bar">
+    <div id="start"></div>
+    <label class="ask" id="ask"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input type="search" id="find" autocomplete="off" maxlength="300"></label>
+    <div id="end"></div>
+  </header>
+  <div aria-hidden="true"></div>
+  <main class="home" id="home">
+    <div class="home-in">
+      <div class="home-head">
+        <h1>AR projects</h1>
+        <p>Make things in 3D, set them moving, and stand them in your room.</p>
+        <div class="chips" id="filters" role="radiogroup" aria-label="Show"></div>
+      </div>
+      <div class="cards" id="cards" role="list">
+        <div class="card" id="mine" role="listitem">
+          <button type="button" class="open" id="mine-open" data-do="open"><span class="shot" id="mine-shot"><span id="stage"><span class="fallback" id="fallback" aria-hidden="true"></span><span class="mm" hidden></span><span class="mm" hidden></span><span class="mm" hidden></span></span></span><span class="card-text"><b class="truncate">Arcanus</b><small id="mine-sub"></small></span></button>
+          <span class="card-acts"><button type="button" class="icon-btn" data-do="power" data-act="power" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></button><button type="button" class="icon-btn" id="mine-menu" data-do="menu" aria-haspopup="menu" aria-label="More for Arcanus" title="More for Arcanus"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></span>
+        </div>
+        <div class="rest" id="rest"></div>
+      </div>
+      <div class="try" id="try"></div>
+    </div>
+  </main>
+  <div class="editor" id="editor" hidden>
+    <section class="side" id="left" aria-label="Project"></section>
+    <section class="mid" aria-label="3D view">
+      <div class="tools" id="tools" role="toolbar" aria-label="Tools"></div>
+      <div class="view" id="view">
+        <div class="paper" id="paper" tabindex="0" aria-label="Blueprint. Drag to move it, the wheel or plus and minus to come closer, 0 to see it whole." hidden></div>
+      </div>
+    </section>
+    <section class="side" id="right" aria-label="Inspector">
+      <div class="head"><h2 class="grow">Inspector</h2><button type="button" class="icon-btn" data-do="side" data-id="right" aria-label="Close the inspector" title="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+      <div class="side-body" id="inspect"></div>
+    </section>
+    <section class="time" id="time" aria-label="Timeline">
+      <div class="grip" id="grip" role="separator" aria-orientation="horizontal" aria-label="Height of the timeline" tabindex="0"></div>
+      <div class="time-head">
+        <button type="button" class="icon-btn" data-do="rewind" aria-label="To the start" title="To the start (Home)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></svg></button>
+        <button type="button" class="icon-btn" id="play" data-do="play"></button>
+        <span class="clock" id="clock" role="timer" aria-live="off"></span>
+        <button type="button" class="icon-btn" id="loop" data-do="loop" aria-label="Over and over" title="Start again at the end"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></button>
+        <span class="sep"></span>
+        <div class="clipbar" id="clipbar"></div>
+        <button type="button" class="btn small quiet rec" id="record" data-do="record" aria-pressed="false" title="Record: moving, turning or resizing a thing keeps where it is at this moment"><span class="label">Record</span></button>
+        <button type="button" class="icon-btn" id="addkey" data-do="key" aria-label="Keep this moment" title="Keep where it is at this moment (a key)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8"/><path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0z"/><path d="M8 12h8"/></svg></button>
+        <span class="sep"></span>
+        <button type="button" class="icon-btn" data-do="zoom" data-by="0.667" aria-label="More time" title="See more of the time"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></svg></button>
+        <button type="button" class="icon-btn" data-do="zoom" data-by="1.5" aria-label="Closer" title="Closer (Ctrl and the wheel)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></svg></button>
+        <button type="button" class="icon-btn layout" id="fold-time" data-do="side" data-id="time"></button>
+      </div>
+      <div class="tracks" id="tracks"></div>
+    </section>
+    <nav class="foot" id="foot" aria-label="Sections"></nav>
+  </div>
+  <footer class="status"><div class="note" id="note" role="status"></div><span id="cell"></span></footer>
 </div>
+<div class="drop" id="drop" hidden>Drop your .glb files to put them in the project</div>
+<input type="file" id="file" accept=".glb,model/gltf-binary" multiple hidden>
 <script type="module">
-  // What Arcanus tells the sphere. Listened for first: the first message comes as the page loads.
-  let body = { state: "idle", on: true, awake: false, boost: 0, cap: 0, level: 0, hear: 0 };
-  const fallback = document.getElementById("fallback");
-  const tools = document.getElementById("tools");
-  const phone = matchMedia("(max-width: 767px)");
-  const orient = () => tools.setAttribute("aria-orientation", phone.matches ? "horizontal" : "vertical");
-  orient();
-  phone.addEventListener("change", orient);
-  const button = (name) => tools.querySelector(`[data-act="${name}"], [data-tool="${name}"]`);
-  const showBody = () => {
-    fallback.dataset.state = body.state;
-    fallback.toggleAttribute("data-off", !body.on);
-    const power = button("power");
-    power.setAttribute("aria-pressed", String(body.on));
-    power.title = power.ariaLabel = body.on ? "Turn Arcanus off" : "Turn Arcanus on";
+  const $ = (id) => document.getElementById(id);
+  const [app, start, end, ask, find, home, filters, cards, mine, rest, editor, left, right, inspect, tools, view, paper, time, tracks, clipbar, note, cell, picker, stageEl, fallback] = ["app", "start", "end", "ask", "find", "home", "filters", "cards", "mine", "rest", "editor", "left", "right", "inspect", "tools", "view", "paper", "time", "tracks", "clipbar", "note", "cell", "file", "stage", "fallback"].map($);
+  const ICONS = {
+    "search": '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    "play": '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+    "pause": '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+    "repeat": '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    "minus": '<path d="M5 12h14"/>',
+    "infinity": '<path d="M6 16c5 0 7-8 12-8a4 4 0 0 1 0 8c-5 0-7-8-12-8a4 4 0 1 0 0 8"/>',
+    "pin": '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "panel-left": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+    "panel-right": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+    "panel-bottom": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+    "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    "list": '<path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/>',
+    "arrow-down-up": '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
+    "power": '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+    "check": '<path d="M20 6 9 17l-5-5"/>',
+    "clapperboard": '<path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/>',
+    "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    "smartphone": '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+    "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+    "box": '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    "boxes": '<path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/><path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/><path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/>',
+    "orbit": '<path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/>',
+    "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    "ellipsis-vertical": '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+    "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "download": '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    "drafting-compass": '<path d="m12.99 6.74 1.93 3.44"/><path d="M19.136 12a10 10 0 0 1-14.271 0"/><path d="m21 21-2.16-3.84"/><path d="m3 21 8.02-14.26"/><circle cx="12" cy="5" r="2"/>',
+    "trash-2": '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    "focus": '<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
+    "eye": '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    "eye-off": '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+    "file-box": '<path d="M14 2v5a1 1 0 001 1h5"/><path d="M14.692 22H18a2 2 0 002-2V8a2.4 2.4 0 00-.706-1.706l-3.588-3.588A2.4 2.4 0 0014 2H6a2 2 0 00-2 2v3.804"/><path d="M2.264 13.752 7 16.5l4.737-2.748"/><path d="M2.995 13.014A2 2 0 002 14.744v3.516a2 2 0 00.996 1.73l3 1.74a2 2 0 002.008 0l3-1.74A2 2 0 0012 18.26v-3.517a2 2 0 00-.995-1.73l-3-1.742a2 2 0 00-1.892-.064z"/><path d="M7 16.5V22"/>',
+    "undo-2": '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    "redo-2": '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
+    "move-3d": '<path d="M5 3v16h16"/><path d="m5 19 6-6"/><path d="m2 6 3-3 3 3"/><path d="m18 16 3 3-3 3"/>',
+    "rotate-3d": '<path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M16.47214 7.52786 A 5 10 0 1 0 13 21.79796"/><path d="M21.79796 11 A 10 5 0 1 0 19 15.57071"/>',
+    "scale-3d": '<path d="M5 7v11a1 1 0 0 0 1 1h11"/><path d="M5.293 18.707 11 13"/><circle cx="19" cy="19" r="2"/><circle cx="5" cy="5" r="2"/>',
+    "scan-eye": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/>',
+    "sliders-horizontal": '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
+    "log-in": '<path d="m10 17 5-5-5-5"/><path d="M15 12H3"/><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
+    "log-out": '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
   };
+  const icon = (name) => `<svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const clamp = (v, least, most) => Math.min(most, Math.max(least, v));
+  const tidy = (n, places = 2) => String(Number(n.toFixed(places)) + 0);
+
+  // What Arcanus tells the engine. Listened for first: the first messages come as the page loads.
+  let orbIs = { state: "idle", on: true, awake: false, boost: 0, cap: 0, level: 0, hear: 0 };
+  let now = { ready: false, error: "", page: "projects", play: 0, picked: "", making: "", sheet: null, undo: false, redo: false, behind: false, ar: false, projects: [], project: null };
+  /** The scene, once three.js is here: { sync, fit, tool, pose, settle }. Without WebGL there is none, and the projects still are. */
+  let space = null;
+  let onReady;
+  const ready = new Promise((ok) => (onReady = ok));
   arcanus.on("orb", (data) => {
-    body = data;
-    showBody();
+    orbIs = data;
+    showOrb();
+  });
+  arcanus.on("studio", (data) => {
+    const before = now;
+    now = data;
+    if (!sending && !drag) draft.clear(); // what was sent is in what came back
+    if (now.project?.id !== before.project?.id || now.page !== before.page) leaveProject();
+    if (now.sheet !== before.sheet) showSheet();
+    draw();
+    space?.sync();
+    if (now.ready || now.error) onReady();
+    // The chat asked for it from the start: "make it spin", "play the animation".
+    if (now.play !== before.play && now.page === "editor") play(0);
+    else if (now.behind && !clock.on && !calm.matches && spanOf()) play(0);
+    else if (!now.behind && before.behind) seek(0);
+  });
+  /** Behind a phone's chat: what the chat takes of the page, from the top its header, from the foot up to its messages. */
+  let chat = { head: 0, foot: 0 };
+  arcanus.on("cover", (data) => {
+    chat = data;
+    space?.settle();
   });
   const stage = () => parent.postMessage({ arcanus: "stage" }, "*");
-
-  // The toolbar. Power and AR work from the start, WebGL or not; the orb's tools are added once it has loaded.
-  const acts = {
-    power: () => arcanus.call("power", !body.on),
-    ar: () => arcanus.call("ar.view"),
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const showOrb = () => {
+    fallback.dataset.state = orbIs.state;
+    fallback.toggleAttribute("data-off", !orbIs.on);
+    for (const el of document.querySelectorAll('[data-act="power"]')) {
+      el.setAttribute("aria-pressed", String(orbIs.on));
+      el.title = el.ariaLabel = orbIs.on ? "Turn Arcanus off" : "Turn Arcanus on";
+    }
   };
-  tools.addEventListener("click", (event) => {
-    const pressed = event.target.closest("button");
-    if (pressed && !pressed.disabled) acts[pressed.dataset.act ?? "tool"]?.(pressed.dataset.tool);
-  });
-  addEventListener("keydown", (event) => {
-    if (!(event.ctrlKey || event.metaKey)) return;
-    const act = { z: event.shiftKey ? "redo" : "undo", y: "redo", s: "save" }[event.key.toLowerCase()];
-    if (!act || !acts[act]) return;
-    event.preventDefault();
-    if (!button(act).disabled) acts[act]();
+
+  /** Ask Arcanus for something. What it can't do is said at the foot; the answer is undefined then. */
+  const call = (name, ...args) => arcanus.call(name, ...args).catch((err) => void say(err.message, null, true));
+
+  // ---------------------------------------------------------------- the line at the foot: what is being made, what went wrong
+  let said = null;
+  let saidUntil = 0;
+  /** `of`: the project it is about, and it goes when you leave that. */
+  const say = (text, act, bad, of) => {
+    said = { text, act, bad, of };
+    clearTimeout(saidUntil);
+    saidUntil = setTimeout(() => ((said = null), drawNote()), act ? 9000 : 7000);
+    drawNote();
+  };
+  const drawNote = () => {
+    const [html, bad] = now.making
+      ? [`<span class="spin"></span><span>Building ${esc(now.making)}…</span>`]
+      : said
+        ? [`<span>${esc(said.text)}</span>${said.act ? `<button type="button">${esc(said.act[0])}</button>` : ""}`, said.bad]
+        : now.error
+          ? [`<span>${esc(now.error)}</span>`, true]
+          : [`<span class="truncate">${now.page === "editor" ? "" : "Everything here is kept on this device."}</span>`];
+    if (note.was !== html) note.innerHTML = note.was = html;
+    note.toggleAttribute("data-said", Boolean(now.making || said || now.error));
+    note.toggleAttribute("data-bad", Boolean(bad));
+  };
+  note.addEventListener("click", (event) => {
+    if (!event.target.closest("button")) return;
+    said?.act?.[1]();
+    said = null;
+    drawNote();
   });
 
+  // ---------------------------------------------------------------- how the page is laid out, and how you left it
+  const layout = { left: true, right: true, time: true, high: 232, list: false, sort: "changed", loop: true, closed: [] };
+  let keeping = 0;
+  const keep = (patch) => {
+    Object.assign(layout, patch);
+    clearTimeout(keeping);
+    keeping = setTimeout(() => arcanus.call("store.set", "layout", layout).catch(() => {}), 400);
+    draw();
+  };
+  arcanus.call("store.get", "layout").then((kept) => {
+    for (const key of Object.keys(layout)) if (typeof kept?.[key] === typeof layout[key]) layout[key] = kept[key];
+    draw();
+  }, () => {});
+  const narrow = matchMedia("(max-width: 899px)"); // one side at a time beside the view
+  const phone = matchMedia("(max-width: 559px)"); // one section at a time, under it
+  /** On a phone, the section that is open under the view: "left", "time", "right", or "" for the view alone. */
+  let dock = "";
+  let lastSide = "right";
+  const sides = () => {
+    if (phone.matches) return { left: dock === "left", right: dock === "right", time: dock === "time" };
+    const both = narrow.matches && layout.left && layout.right;
+    return { left: layout.left && !(both && lastSide === "right"), right: layout.right && !(both && lastSide === "left"), time: layout.time };
+  };
+  const showSide = (which, on = !sides()[which]) => {
+    if (phone.matches) return (dock = on ? which : dock === which ? "" : dock), draw();
+    if (which !== "time") lastSide = on ? which : which === "left" ? "right" : "left";
+    keep(on && narrow.matches && which !== "time" ? { left: which === "left", right: which === "right" } : { [which]: on });
+  };
+
+  /** Put `html` in `el`, if it is new, with the focus, what was typed there and the place it was scrolled to kept. */
+  const paint = (el, html) => {
+    if (el.was === html) return false;
+    const on = el.contains(document.activeElement) ? document.activeElement : null;
+    const [key, text] = [on?.dataset.key, on?.matches("input") && !/range|checkbox|color/.test(on.type) ? [on.value, on.selectionStart, on.selectionEnd] : null];
+    const scrolled = [...el.querySelectorAll(".side-body")].map((e) => e.scrollTop);
+    const top = el.scrollTop;
+    el.innerHTML = el.was = html;
+    el.scrollTop = top;
+    el.querySelectorAll(".side-body").forEach((e, i) => (e.scrollTop = scrolled[i] ?? 0));
+    const again = key && el.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!again) return true;
+    again.focus({ preventScroll: true });
+    if (text && again.matches("input")) {
+      again.value = text[0];
+      again.setSelectionRange(text[1], text[2]);
+    }
+    return true;
+  };
+  /** Set a field, unless you are typing in it. */
+  const put = (root, selector, value, prop = "value") => {
+    const el = root.querySelector(selector);
+    if (el && el !== document.activeElement && el[prop] !== value) el[prop] = value;
+    return el;
+  };
+  /** A section that folds: its head is a button. */
+  const fold = (id, title, body, more = "") => {
+    const shut = layout.closed.includes(id);
+    return `<section class="fold"><div class="head"><button type="button" data-do="fold" data-id="${id}" data-key="fold-${id}" aria-expanded="${!shut}">${icon(shut ? "chevron-right" : "chevron-down")}<h2 class="truncate">${title}</h2></button>${more}</div>${shut ? "" : body}</section>`;
+  };
+  const iconButton = (does, name, label, more = "") => `<button type="button" class="icon-btn" data-do="${does}" data-key="${does}${more.match(/data-id="([^"]*)"/)?.[1] ?? ""}" aria-label="${label}" title="${label}" ${more}>${icon(name)}</button>`;
+
+  // ---------------------------------------------------------------- the bar
+  const count = (n) => (n === 1 ? "1 object" : `${n} objects`);
+  const homeOne = () => now.projects.find((p) => p.home);
+  const here = () => now.projects.find((p) => p.id === now.project?.id);
+  const picked = () => now.project?.things.find((t) => t.id === now.picked);
+  const thingBy = (id) => now.project?.things.find((t) => t.id === id);
+  const SORTS = { changed: "Last changed", made: "Newest", name: "Name" };
+  let renaming = "";
+  const nameField = (id, name, what) => `<input class="field grow" data-rename="${id}" data-key="rename" value="${esc(name)}" maxlength="60" aria-label="Name of the ${what}" autocomplete="off" spellcheck="false">`;
+  const LIVE = { yes: "On your phone", older: "Your phone has an older version" };
+
+  const drawBar = () => {
+    const editing = now.page === "editor" && now.project;
+    const p = here();
+    const open = sides();
+    find.placeholder = editing ? "Ask for a 3D object, a change or a move…" : "Find a project, or ask for something in 3D…";
+    find.ariaLabel = editing ? "Ask for a 3D object, a change or a move" : "Find a project, or ask for something in 3D";
+    paint(start, editing ? `${iconButton("home", "arrow-left", "All projects")}${renaming === p.id ? nameField(p.id, p.name, "project") : `<button type="button" class="which" data-do="rename" data-id="${p.id}" data-key="which" title="${esc(p.name)}${LIVE[p.live] ? `. ${LIVE[p.live]}` : ""}. Press to rename it"><i data-live="${p.live}"></i><h1 class="truncate">${esc(p.name)}</h1></button>`}` : "");
+    paint(
+      end,
+      editing
+        ? `<span class="layout" style="display:${phone.matches ? "none" : "flex"};gap:4px;align-items:center">${[["left", "panel-left", "Project and objects"], ["time", "panel-bottom", "Timeline"], ["right", "panel-right", "Inspector"]].map(([id, name, label]) => iconButton("side", name, label, `data-id="${id}" aria-pressed="${open[id]}"`)).join("")}<span class="sep"></span></span><button type="button" class="btn main" data-do="ar" data-key="ar" aria-pressed="${now.ar}" title="View in AR: on your phone, in your space">${icon("scan-eye")}<span class="label">View in AR</span></button>${iconButton("menu", "ellipsis-vertical", "More for this project", `data-id="${p.id}" aria-haspopup="menu"`)}`
+        : `<button type="button" class="btn quiet" data-do="sort" data-key="sort" aria-haspopup="menu" title="Sort the projects by">${icon("arrow-down-up")}<span class="label">${SORTS[layout.sort] ?? SORTS.changed}</span></button>${iconButton("list", layout.list ? "layout-grid" : "list", layout.list ? "Show them as cards" : "Show them as a list")}<button type="button" class="btn main" data-do="new" data-key="new" title="New project">${icon("plus")}<span class="label">New project</span></button>`,
+    );
+  };
+  // The chat's own bar stands where this field is, and does what it does and the chat's (src/shared/bar.ts). It is told where.
+  let told = "";
+  const tellBar = () => {
+    const { x, y, width } = ask.getBoundingClientRect();
+    const field = now.behind || width < 1 ? null : { x, y, width, height: 32, text: "", filled: false, column: { x: 0, width: innerWidth } };
+    if (JSON.stringify(field) === told) return;
+    told = JSON.stringify(field);
+    arcanus.call("bar.place", field).catch(() => {});
+  };
+  new ResizeObserver(tellBar).observe(ask);
+  arcanus.on("bar", ({ on, below }) => {
+    ask.toggleAttribute("data-barred", Boolean(on));
+    if (on && find.value) find.value = "";
+    app.style.setProperty("--below", `${on ? below || 0 : 0}px`);
+    if (on) drawHome();
+  });
+  find.addEventListener("input", () => now.page === "projects" && drawHome());
+  find.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      if (find.value) find.value = "";
+      else find.blur();
+      drawHome();
+    }
+    if (event.key !== "Enter" || !find.value.trim()) return;
+    const only = now.page === "projects" && shownProjects();
+    if (only?.length === 1) void DOES.open({ id: only[0].id });
+    else void call("studio.ask", find.value.trim());
+    find.value = "";
+    drawHome();
+  });
+
+  // ---------------------------------------------------------------- the first page: every project
+  const pictures = new Map(); // a project's picture, by the print of it the topic has
+  const FILTERS = [["", "All", () => true], ["world", "In your room", (p) => p.track === "world"], ["image", "On a picture", (p) => p.track === "image"], ["moves", "Animated", (p) => p.moves], ["live", "On your phone", (p) => LIVE[p.live]]];
+  let filter = "";
+  const ASKS = ["Make a table with 4 chairs", "Make a rocket 30 cm tall that takes off", "Make a gear with 24 teeth and spin it", "Draw a floor plan with 2 bedrooms"];
+  const asks = (n) => `<div class="chips">${ASKS.slice(0, n).map((line) => `<button type="button" class="chip line" data-do="ask" data-line="${esc(line)}" data-key="${esc(line)}">${esc(line)}</button>`).join("")}</div>`;
+  /** "just now", "5 min ago", "yesterday", "12 Dec": when it was, as you would say it. */
+  const when = (at) => {
+    if (!at) return "";
+    const [then, today] = [new Date(at), new Date()];
+    const mins = (Date.now() - at) / 60_000;
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${Math.floor(mins)} min ago`;
+    const days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
+    if (days < 1) return "today";
+    if (days === 1) return "yesterday";
+    return then.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(then.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+  };
+  const about = (p) =>
+    [p.moves && icon("activity"), LIVE[p.live] && icon("smartphone"), `<span class="truncate">${esc([p.home ? "Your assistant's own orb" : p.count ? count(p.count) : "Empty", LIVE[p.live]?.toLowerCase(), p.track === "image" && "on a picture", !p.home && p.changed && when(p.changed)].filter(Boolean).join(" · "))}</span>`].filter(Boolean).join("");
+  const shownProjects = () => {
+    const want = find.value.trim().toLowerCase();
+    const by = { changed: (a, b) => b.changed - a.changed, made: (a, b) => b.made - a.made, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) }[layout.sort] ?? (() => 0);
+    const pass = FILTERS.find(([id]) => id === filter)[2];
+    return now.projects.filter((p) => pass(p) && (!want || p.name.toLowerCase().includes(want))).sort((a, b) => Number(b.home) - Number(a.home) || by(a, b));
+  };
+  const projectCard = (p) => {
+    const shot = pictures.get(p.thumb);
+    const inside = `<span class="shot"${shot ? ` style="background-image:url(${shot})"` : ""}>${shot ? "" : icon("box")}</span><span class="card-text">${renaming === p.id ? nameField(p.id, p.name, "project") : `<b class="truncate">${esc(p.name)}</b>`}<small>${about(p)}</small></span>`;
+    return `<div class="card" role="listitem">${renaming === p.id ? `<div class="open">${inside}</div>` : `<button type="button" class="open" data-do="open" data-id="${p.id}" data-key="p${p.id}" title="Open ${esc(p.name)}">${inside}</button>`}<span class="card-acts">${iconButton("menu", "ellipsis-vertical", `More for ${esc(p.name)}`, `data-id="${p.id}" aria-haspopup="menu"`)}</span></div>`;
+  };
+  const drawHome = () => {
+    if (now.page !== "projects") return;
+    const some = shownProjects();
+    const own = homeOne();
+    const others = now.projects.length - (own ? 1 : 0);
+    const used = FILTERS.filter(([id, , pass]) => !id || now.projects.some(pass));
+    if (!used.some(([id]) => id === filter)) filter = "";
+    paint(filters, others ? used.map(([id, name]) => `<button type="button" class="chip" role="radio" aria-checked="${id === filter}" data-do="filter" data-id="${id}" data-key="filter${id}">${name}</button>`).join("") : "");
+    cards.toggleAttribute("data-list", layout.list);
+    // Arcanus's own card is there before the projects are read: its body is what the page opens on.
+    mine.hidden = Boolean(own) && !some.some((p) => p.home);
+    if (own) {
+      $("mine-open").dataset.id = $("mine-menu").dataset.id = own.id;
+      put(mine, ".card-text b", own.name, "textContent");
+      paint($("mine-sub"), about(own));
+    }
+    const list = some.filter((p) => !p.home);
+    paint(rest, list.map(projectCard).join("") + (now.ready && !some.length ? `<p class="none">No project is like that.</p>` : ""));
+    paint($("try"), `<h2>${others ? "Or ask me for one" : "Your projects will be here. Start one, drop a .glb file on the page, or ask me"}</h2>${asks(4)}`);
+    for (const p of list) void picture(p);
+  };
+  const picture = async (p) => {
+    if (!p.thumb || pictures.has(p.thumb)) return;
+    pictures.set(p.thumb, "");
+    const url = await call("studio.picture", p.id);
+    if (!url) return;
+    pictures.set(p.thumb, url);
+    drawHome();
+  };
+
+  // ---------------------------------------------------------------- the left side: the project, and what is in it
+  let library = null;
+  let opening = null;
+  const openLibrary = () =>
+    (opening ??= call("studio.library").then((all) => {
+      if (all) library = all;
+      else opening = null; // asked again the next time
+      draw();
+      space?.pose();
+    }));
+  /** The left side as a shelf to add from, and what is looked for on it. */
+  let adding = false;
+  let want = "";
+  const KINDS = [["made", "boxes", "3D objects"], ["file", "file-box", "3D files"], ["orb", "orbit", "Arcanus"]];
+  const KIND_ICON = { orb: "orbit", made: "box", file: "file-box" };
+  const thingRow = (t) =>
+    renaming === t.id
+      ? `<li class="thing" data-on>${nameField(t.id, t.name, "object")}</li>`
+      : `<li class="thing" data-thing="${t.id}" draggable="true"${t.id === now.picked ? " data-on" : ""}${t.hidden ? " data-off" : ""}><button type="button" class="pick" data-do="pick" data-id="${t.id}" data-key="t${t.id}" aria-pressed="${t.id === now.picked}" title="${esc(t.name)}: ${esc(t.is)}${t.measures ? `, ${esc(t.measures)}` : ""}"><span class="truncate">${esc(t.name)}</span></button><span class="acts">${t.kind === "orb" ? "" : `${iconButton("rename", "pencil", `Rename ${esc(t.name)}`, `data-id="${t.id}"`)}${iconButton("twin", "copy", `Duplicate ${esc(t.name)}`, `data-id="${t.id}"`)}`}${iconButton("hide", t.hidden ? "eye-off" : "eye", `${t.hidden ? "Show" : "Hide"} ${esc(t.name)}`, `data-id="${t.id}"`)}${now.project.home && t.kind === "orb" ? "" : iconButton("drop", "trash-2", `Take ${esc(t.name)} out`, `data-id="${t.id}"`)}</span></li>`;
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const shelf = () => {
+    const looking = want.trim().toLowerCase();
+    const hit = (name) => !looking || name.toLowerCase().includes(looking);
+    const groups = (library?.groups ?? []).map((group) => {
+      const all = library.recipes.filter((r) => r.group === group).flatMap((r) => [{ r, name: r.name }, ...r.forms.map((form) => ({ r, form, name: cap(form) }))]).filter((e) => hit(e.name) || hit(group));
+      return all.length ? `<h3>${esc(group)}</h3><div class="chips" role="group" aria-label="${esc(group)}">${all.map(({ r, form, name }) => `<button type="button" class="chip" data-do="make" data-id="${r.id}"${form ? ` data-form="${esc(form)}"` : ""} data-key="${esc(r.id + (form ?? ""))}">${esc(name)}</button>`).join("")}</div>` : "";
+    });
+    const found = groups.some(Boolean);
+    return (
+      `<div class="head" style="padding-left:8px">${iconButton("back", "arrow-left", "Back to the objects")}<h2 class="grow">Add an object</h2></div>` +
+      `<div style="flex:none;padding:8px 12px"><input class="field" type="search" id="look" data-key="look" placeholder="Table, gear, house…" aria-label="Find something to add" autocomplete="off"></div>` +
+      `<div class="side-body"><div class="shelf">${!library ? `<p class="sub">Opening the library…</p>` : found ? groups.join("") : `<p class="sub">I have no “${esc(want.trim())}” here. I can try to work one out.</p><button type="button" class="btn main" data-do="ask" data-key="ask" data-line="Make a 3D ${esc(want.trim())}">Ask for it</button>`}</div></div>`
+    );
+  };
+  const drawLeft = () => {
+    const p = { ...now.project, ...here() };
+    if (adding) {
+      paint(left, shelf());
+      return put(left, "#look", want);
+    }
+    const solid = p.things.filter((t) => t.kind !== "orb");
+    const long = spanOf();
+    const facts = [["Objects", String(p.things.length)], ["Animation", long ? `${tidy(long, 1)} s` : "None yet"], ["On your phone", { yes: "Yes", older: "An older version" }[p.live] ?? "Not yet"], ...(p.made ? [["Made", cap(when(p.made))]] : []), ...(p.changed ? [["Last changed", cap(when(p.changed))]] : [])];
+    const details = `<div class="fold-in"><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd class="truncate">${esc(v)}</dd>`).join("")}</dl><div class="pair" role="radiogroup" aria-label="Where it stands in AR">${[["world", "In your room"], ["image", "On a picture"]].map(([id, name]) => `<button type="button" role="radio" aria-checked="${p.track === id}" data-do="track" data-id="${id}" data-key="track${id}" title="${id === "world" ? "It stands on your floor or table" : "It stands on a picture you print or show"}">${name}</button>`).join("")}</div></div>`;
+    const tree = KINDS.map(([kind, name, title]) => {
+      const all = p.things.filter((t) => t.kind === kind);
+      const add = { made: iconButton("add", "plus", "Add an object"), file: iconButton("file", "plus", "Open a .glb file of yours"), orb: all.length ? "" : iconButton("orb", "plus", "Put Arcanus in it") }[kind];
+      return `<div class="kind">${icon(name)}<span>${title}${all.length > 1 ? ` (${all.length})` : ""}</span>${add}</div>${all.length ? `<ul class="things">${all.map(thingRow).join("")}</ul>` : ""}`;
+    }).join("");
+    const empty = p.home ? `<div class="hint">This one is me. What you add here starts a project of its own.</div>` : solid.length ? "" : `<div class="hint">Nothing is in it yet. Add an object, drop a .glb file here, or ask me:${asks(4)}</div>`;
+    paint(left, `<div class="side-body">${fold("details", "Project details", details)}${fold("objects", "Objects", tree + empty)}</div>`);
+  };
+
+  // Rows are dragged to say what comes first (Alt and the arrows do too).
+  let carried = "";
+  const overRow = (event) => {
+    const row = carried && event.target.closest?.("[data-thing]");
+    if (!row || thingBy(row.dataset.thing)?.kind !== thingBy(carried)?.kind) return null;
+    const { top, height } = row.getBoundingClientRect();
+    return { row, after: event.clientY > top + height / 2 };
+  };
+  const unmark = () => left.querySelectorAll("[data-over]").forEach((el) => el.removeAttribute("data-over"));
+  const order = (id, before) => id !== before && void call("studio.thing.order", id, before);
+  const following = (id) => now.project.things[now.project.things.findIndex((t) => t.id === id) + 1]?.id ?? "";
+  left.addEventListener("dragstart", (event) => {
+    carried = event.target.closest?.("[data-thing]")?.dataset.thing ?? "";
+    if (carried) event.dataTransfer.setData("text/plain", thingBy(carried).name);
+  });
+  left.addEventListener("dragover", (event) => {
+    const over = overRow(event);
+    unmark();
+    if (!over) return;
+    event.preventDefault();
+    over.row.dataset.over = over.after ? "after" : "before";
+  });
+  left.addEventListener("drop", (event) => {
+    const over = overRow(event);
+    if (over) order(carried, over.after ? following(over.row.dataset.thing) : over.row.dataset.thing);
+  });
+  left.addEventListener("dragend", () => ((carried = ""), unmark()));
+  left.addEventListener("keydown", (event) => {
+    const id = event.target.closest?.("[data-thing]")?.dataset.thing;
+    if (!id || !event.altKey || !/^Arrow(?:Up|Down)$/.test(event.key)) return;
+    event.preventDefault();
+    const like = now.project.things.filter((t) => t.kind === thingBy(id).kind);
+    const at = like.findIndex((t) => t.id === id);
+    if (event.key === "ArrowUp" && at > 0) order(id, like[at - 1].id);
+    if (event.key === "ArrowDown" && at < like.length - 1) order(id, following(like[at + 1].id));
+  });
+
+  // ---------------------------------------------------------------- the tools over the view
+  const TOOLS = [["view", "orbit", "Orbit", "Orbit: drag to look around"], ["move", "move-3d", "Move", "Move what is picked. Shift snaps"], ["rotate", "rotate-3d", "Rotate", "Rotate what is picked. Shift snaps"], ["scale", "scale-3d", "Resize", "Resize what is picked"]];
+  let tool = "view";
+  const drawTools = () => {
+    if (now.sheet !== null) {
+      const thing = thingBy(now.sheet);
+      return paint(tools, `<button type="button" class="btn small quiet" data-do="unsheet" data-key="unsheet">${icon("arrow-left")}Back to 3D</button><span class="sep"></span><p class="name truncate">Blueprint of ${esc(thing ? thing.name : now.project.name)}${thing?.measures ? ` · ${esc(thing.measures)}` : ""}</p><button type="button" class="btn small quiet" data-do="paper" data-key="paper">${white ? "Blue paper" : "White paper"}</button><button type="button" class="btn small quiet" data-do="export" data-id="svg" data-key="svg" title="Save it as an SVG, to print or open in a browser">${icon("download")}SVG</button><button type="button" class="btn small quiet" data-do="export" data-id="dxf" data-key="dxf" title="Save it as a DXF, for a CAD program">${icon("download")}DXF</button>`);
+    }
+    const seen = now.project.things.filter((t) => !t.hidden);
+    const off = (when) => (when ? "disabled" : "");
+    const orb = seen.some((t) => t.kind === "orb");
+    paint(
+      tools,
+      `${iconButton("undo", "undo-2", "Undo (Ctrl+Z)", off(!now.undo))}${iconButton("redo", "redo-2", "Redo (Ctrl+Y)", off(!now.redo))}<span class="sep"></span>` +
+        TOOLS.map(([id, name, label, title]) => `<button type="button" class="icon-btn" data-do="tool" data-id="${id}" data-key="tool${id}" aria-pressed="${tool === id}" aria-label="${label}" title="${title}" ${off(!space || !seen.length)}>${icon(name)}</button>`).join("") +
+        `<span class="sep"></span>${iconButton("fit", "focus", "Fit it all on screen (F)", off(!space))}${iconButton("blueprint", "drafting-compass", "Blueprint: the drawing, with its sizes", off(!seen.some((t) => t.kind !== "orb")))}<span class="grow"></span>${orb ? `<button type="button" class="icon-btn" data-do="power" data-act="power" data-key="power" aria-pressed="true">${icon("power")}</button>` : ""}`,
+    ) && showOrb();
+  };
+
+  // ---------------------------------------------------------------- the right side: what is picked, by its numbers
+  const COLORS = [["#f2efe9", "White"], ["#3b4147", "Dark grey"], ["#b9865a", "Wood"], ["#e5484d", "Red"], ["#f5b83d", "Yellow"], ["#4caf6a", "Green"], ["#3f8efc", "Blue"]];
+  const LOOKS = [["matte", "Matte"], ["gloss", "Gloss"], ["metal", "Metal"], ["glass", "Glass"]];
+  const AXES = [["x", "#ff7b72"], ["y", "#7ee787"], ["z", "#79c0ff"]];
+  const rad = 180 / Math.PI;
+  /** The unit a length is shown in: by how long the thing usually is. */
+  const unitOf = (start) => (start >= 3000 ? ["m", 1000] : start >= 100 ? ["cm", 10] : ["mm", 1]);
+  const UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4, '"': 25.4, ft: 304.8, "'": 304.8 };
+  /** "75", "75 cm", "2.5ft": in mm, or null. */
+  const mmOf = (text, per) => {
+    const read = text.trim().toLowerCase().match(/^(-?\d*[.,]?\d+)\s*(mm|cm|m|in|ft|"|')?$/);
+    return read ? Number(read[1].replace(",", ".")) * (read[2] ? UNITS[read[2]] : per) : null;
+  };
+  const numberOf = (text) => (/^\s*-?\d*[.,]?\d+\s*(?:°|s|×|x|%)?\s*$/.test(text) ? parseFloat(text.replace(",", ".")) : null);
+  /** A slider's 0 to 1000 as a value and back: even steps for a few of something, finer near the small end for a length. */
+  const trackOf = (p) => {
+    const even = p.is === "count" || p.is === "angle" || !(p.least > 0);
+    const lo = even ? p.least : Math.max(p.least, p.start / 8);
+    const hi = p.is === "angle" ? p.most : Math.min(p.most, Math.max(p.start * (even ? 4 : 8), p.is === "count" ? 12 : p.least + 100));
+    const to = (at) => (even ? lo + ((hi - lo) * at) / 1000 : lo * (hi / lo) ** (at / 1000));
+    const at = (v) => Math.round(1000 * clamp(even ? (v - lo) / (hi - lo) : Math.log(v / lo) / Math.log(hi / lo), 0, 1));
+    const round = (v) => {
+      const step = p.is === "count" || p.is === "angle" ? 1 : v >= 1000 ? 10 : v >= 100 ? 5 : v >= 10 ? 1 : 0.5;
+      return clamp(Math.round(v / step) * step, p.least, p.most);
+    };
+    return { to: (n) => round(to(n)), at };
+  };
+  const recipe = (t) => t.recipe && library?.recipes.find((r) => r.id === t.recipe);
+  const show = (p, v) => (p.is === "count" ? tidy(v, 0) : p.is === "angle" ? tidy(v, 1) : tidy(v / unitOf(p.start)[1], 2));
+  const suffix = (p) => (p.is === "count" ? "" : p.is === "angle" ? "°" : unitOf(p.start)[0]);
+
+  const paramRow = (p) => {
+    const id = `p-${p.id}`;
+    if (p.is === "yes") return `<div class="param"><label for="${id}">${esc(p.label)}</label><input type="checkbox" id="${id}" data-set="${p.id}" data-key="${id}"></div>`;
+    if (p.is === "text") return `<div class="param"><label for="${id}">${esc(p.label)}</label><input class="field" id="${id}" data-set="${p.id}" data-key="${id}" maxlength="60" autocomplete="off"></div>`;
+    if (p.is === "color") return `<div class="param"><label for="${id}">${esc(p.label)}</label><input type="color" id="${id}" data-set="${p.id}" data-key="${id}"></div>`;
+    return `<div class="param"><label for="${id}">${esc(p.label)}</label><span class="num"><input id="${id}" data-set="${p.id}" data-key="${id}" inputmode="decimal" autocomplete="off"><i>${suffix(p)}</i></span><input type="range" min="0" max="1000" data-slide="${p.id}" data-key="r${id}" aria-label="${esc(p.label)}"></div>`;
+  };
+  const xyz = (what, title) => `<h3>${title}</h3><div class="xyz">${AXES.map(([axis, tone]) => `<label class="num" style="--axis:${tone}"><b>${axis.toUpperCase()}</b><input data-at="${what}${axis}" data-key="at-${what}${axis}" inputmode="decimal" autocomplete="off" aria-label="${title.split(",")[0]} ${axis.toUpperCase()}"></label>`).join("")}</div>`;
+  /** The picked thing's controls, without their values: those are filled in, so typing in one is never cut short. */
+  const inspector = (t) => {
+    const made = recipe(t);
+    const paints = t.kind === "made" && (t.recipe || "by" in t);
+    const properties =
+      `<div class="fold-in"><div class="top"><input class="field grow" data-name data-key="name" maxlength="60" aria-label="Name" autocomplete="off" spellcheck="false"${t.kind === "orb" ? " readonly" : ""}>${iconButton("more", "ellipsis-vertical", `More for ${esc(t.name)}`, `data-id="${t.id}" aria-haspopup="menu"`)}</div><p class="sub" data-sub></p>` +
+      (made?.params.map(paramRow).join("") ?? "") +
+      (paints
+        ? `<h3 id="l-color">Colour</h3><div class="swatches" role="radiogroup" aria-labelledby="l-color">${COLORS.map(([hex, name]) => `<button type="button" role="radio" data-do="color" data-color="${hex}" data-key="c${hex}" style="background:${hex}" aria-label="${name}" title="${name}"></button>`).join("")}<label class="own" title="Any colour"><input type="color" data-own data-key="own" aria-label="Any colour"></label></div>` +
+          `<h3 id="l-look">Look</h3><div class="pair looks" role="radiogroup" aria-labelledby="l-look">${LOOKS.map(([id, name]) => `<button type="button" role="radio" data-do="look" data-look="${id}" data-key="l${id}">${name}</button>`).join("")}</div>`
+        : "") +
+      `</div>`;
+    const place = `<div class="fold-in">${recording ? `<p class="sub">Recording: what you set is kept at ${clockText(T)}.</p>` : ""}${xyz("p", "Position, cm").replace("<h3>", '<h3 style="padding-top:0">')}${xyz("r", "Rotation, °")}<div class="param" style="padding-top:10px"><label for="at-s">Scale</label><span class="num"><input id="at-s" data-at="s" data-key="at-s" inputmode="decimal" autocomplete="off"><i>×</i></span></div></div>`;
+    return fold("properties", "Properties", properties) + fold("placement", "Placement", place) + fold("moves", "Animation", `<div class="fold-in">${movesOf(t)}</div>`, iconButton("addmove", "plus", "Add a move", `data-id="${t.id}" aria-haspopup="menu"`));
+  };
+  const movesOf = (t) => {
+    const clips = motionFor(t);
+    const c = chosenClip();
+    if (!clips.length) return `<p class="sub">It stands still. Add a move, or press Record in the timeline and move it.</p><button type="button" class="btn small" data-do="addmove" data-id="${t.id}" data-key="addmove2" aria-haspopup="menu">${icon("plus")}Add a move</button>`;
+    const list = `<ul class="moves">${clips.map((each) => `<li data-kind="${kindOf(each)}"${each.id === c?.id ? " data-on" : ""}><button type="button" data-do="clip" data-id="${each.id}" data-key="m${each.id}" aria-pressed="${each.id === c?.id}"><span class="dot"></span><span class="truncate">${esc(clipName(each, t))}</span><small>${sayPlays(each)}</small></button>${iconButton("unclip", "x", `Take ${esc(clipName(each, t))} away`, `data-id="${each.id}"`)}</li>`).join("")}</ul>`;
+    if (!c) return `${list}<p class="sub" style="padding:0">Press one to set it.</p>`;
+    const row = (id, label, unit) => `<div class="param"><label for="c-${id}">${label}</label><span class="num"><input id="c-${id}" data-clip="${id}" data-key="c-${id}" inputmode="decimal" autocomplete="off"><i>${unit}</i></span></div>`;
+    const m = moveBy(c.move);
+    return `${list}${m ? row("amount", { m: "How far", "°": "How much", "×": "How much" }[m.unit], { m: "cm", "°": "°", "×": "%" }[m.unit]) : ""}${row("at", "Starts at", "s")}${c.move === "keys" ? "" : row("length", c.plays === 1 ? "Takes" : "One play takes", "s")}${c.move === "file" ? row("from", "From, in the file", "s") : ""}${c.plays ? `<div class="param"><label for="c-hold">Stays as it ends</label><input type="checkbox" id="c-hold" data-clip="hold" data-key="c-hold"></div>` : ""}${c.move === "keys" ? `<div class="param"><label for="c-smooth">Eases between keys</label><input type="checkbox" id="c-smooth" data-clip="smooth" data-key="c-smooth"></div>` : ""}`;
+  };
+  const drawRight = () => {
+    const t = picked();
+    if (!t) return void paint(inspect, `<p class="hint" style="padding:16px 12px">Pick an object to see and change its sizes, its place and how it moves.</p>`);
+    if (t.recipe) void openLibrary();
+    paint(inspect, inspector(t));
+    put(inspect, "[data-name]", t.name);
+    put(inspect, "[data-sub]", [t.kind === "orb" ? "That is me." : t.is !== t.name ? t.is : "", t.measures, t.volume && `${t.volume} of material`, t.by && `worked out by ${t.by}`].filter(Boolean).join(" · "), "textContent");
+    for (const p of recipe(t)?.params ?? []) {
+      const v = t.set[p.id] ?? p.start;
+      if (p.is === "yes") put(inspect, `[data-set="${p.id}"]`, Boolean(v), "checked");
+      else if (p.is === "text" || p.is === "color") put(inspect, `[data-set="${p.id}"]`, String(v));
+      else {
+        put(inspect, `[data-set="${p.id}"]`, show(p, v));
+        const slide = put(inspect, `[data-slide="${p.id}"]`, String(trackOf(p).at(v)));
+        if (slide) slide.ariaValueText = `${show(p, v)} ${suffix(p)}`.trim();
+      }
+    }
+    for (const el of inspect.querySelectorAll("[data-color]")) el.ariaChecked = String(el.dataset.color === t.color);
+    for (const el of inspect.querySelectorAll("[data-look]")) el.ariaChecked = String(el.dataset.look === t.look);
+    if (t.color) put(inspect, "[data-own]", t.color);
+    fillPlace(t);
+    fillClip(inspect);
+  };
+  /** Where it stands: at rest, or, while recording, at the moment you are at. */
+  const fillPlace = (t = picked()) => {
+    if (!t) return;
+    const { p, q, s } = recording ? standing(t) : { p: t.pose.p, s: t.pose.s, q: null };
+    const r = q ? eulerOf(q) : t.pose.r;
+    AXES.forEach(([axis], i) => {
+      put(inspect, `[data-at="p${axis}"]`, tidy(p[i] * 100, 1));
+      put(inspect, `[data-at="r${axis}"]`, tidy(r[i] * rad, 1));
+    });
+    put(inspect, '[data-at="s"]', tidy(s, 3));
+  };
+
+  // A change to a thing goes one at a time, and those that pile up behind it are one: a slider dragged asks for the shape
+  // it is at, not for every one it passed.
+  let sending = false;
+  const queue = [];
+  const change = (id, patch, as = "") => {
+    const last = queue.at(-1);
+    if (last && last.id === id && last.as === as) last.patch = { ...last.patch, ...patch, ...(patch.set ? { set: { ...last.patch.set, ...patch.set } } : {}) };
+    else queue.push({ id, patch, as });
+    if (!sending) void send();
+  };
+  const send = async () => {
+    sending = true;
+    for (let next = queue.shift(); next; next = queue.shift()) await call("studio.set", next.id, next.patch, next.as);
+    sending = false;
+    // What came back while more was on its way was not the last word.
+    setTimeout(() => {
+      if (sending || drag || !draft.size) return;
+      draft.clear();
+      draw();
+      space?.pose();
+    }, 150);
+  };
+
+  // ---------------------------------------------------------------- how a thing moves
+  const moveBy = (id) => library?.moves.find((m) => m.id === id);
+  // The same few lines as src/shared/motion.ts, which a sealed page can't import. src/shared/motion.check.ts takes what is
+  // between these two marks and holds it to those.
+  // <motion>
+  const mix = (a, b, k) => a + (b - a) * k;
+  const rise = (u) => u * u * (3 - 2 * u);
+  const turned = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+  /** From one turn to another, the short way round. */
+  const between = (a, b, k) => {
+    const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    const to = dot < 0 ? b.map((n) => -n) : b;
+    const angle = Math.acos(Math.min(1, Math.abs(dot)));
+    const [x, y] = angle < 1e-4 ? [1 - k, k] : [Math.sin((1 - k) * angle) / Math.sin(angle), Math.sin(k * angle) / Math.sin(angle)];
+    return a.map((n, i) => n * x + to[i] * y);
+  };
+  /** Turned `degrees` about one of its own axes. */
+  const turnAbout = (x, y, z) => {
+    const [axis, degrees] = x ? [0, x] : y ? [1, y] : [2, z];
+    const half = (degrees * Math.PI) / 360;
+    const q = [0, 0, 0, Math.cos(half)];
+    q[axis] = Math.sin(half);
+    return q;
+  };
+  /** A shape that comes in is out of sight until it does; one that goes out is there until it goes. */
+  const waits = (clip) => clip.move === "keys" || clip.move === "file" || moveBy(clip.move)?.group === "Coming in";
+  /** Where in one play a clip is, `T` seconds after everything began: 0 to its length. Null: it has no say then. */
+  const playAt = (clip, T) => {
+    const t = (T - clip.at) * clip.speed;
+    if (t < 0) return waits(clip) ? 0 : null;
+    if (clip.plays && t >= clip.plays * clip.length) return clip.hold ? clip.length : null;
+    return t % clip.length;
+  };
+  /** How far a clip has it from where it rests, `u` seconds into one play: { p: metres, q: a turn, s: times its size }. */
+  const offsetAt = (clip, u) => {
+    const { keys } = clip;
+    if (keys) {
+      const i = keys.findIndex((k) => k.t > u);
+      if (i === 0) return keys[0];
+      if (i < 0) return keys[keys.length - 1];
+      const [a, b] = [keys[i - 1], keys[i]];
+      const even = (u - a.t) / (b.t - a.t);
+      const k = clip.smooth === false ? even : rise(even);
+      return { p: a.p.map((n, j) => mix(n, b.p[j], k)), q: between(a.q, b.q, k), s: mix(a.s, b.s, k) };
+    }
+    const move = moveBy(clip.move);
+    if (!move) return { p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 };
+    const { frames, unit } = move;
+    const much = clip.amount ?? move.amount;
+    const at = Math.min(1, Math.max(0, u / clip.length)) * (frames.length - 1);
+    const i = Math.min(frames.length - 2, Math.floor(at));
+    const f = frames[i].map((n, j) => mix(n, frames[i + 1][j], at - i) * (j < 6 || unit === "×" ? much : 1));
+    return { p: [f[0], f[1], f[2]], q: turnAbout(f[3], f[4], f[5]), s: Math.max(0.001, 1 + f[6]) };
+  };
+  /** All of a thing's clips together, `T` seconds after everything began. */
+  const offsetOf = (clips, T) => {
+    let [p, q, s] = [[0, 0, 0], [0, 0, 0, 1], 1];
+    for (const clip of clips) {
+      const u = playAt(clip, T);
+      if (u === null) continue;
+      const by = offsetAt(clip, u);
+      p = [p[0] + by.p[0], p[1] + by.p[1], p[2] + by.p[2]];
+      q = turned(q, by.q);
+      s *= by.s;
+    }
+    return { p, q, s };
+  };
+  /** When a clip is over; one that goes on for ever, when it has played once. */
+  const endOf = (clip) => clip.at + ((clip.plays || 1) * clip.length) / clip.speed;
+  /** How long the whole of it is: until the last clip is over and, where some go on for ever, a time by which each of those
+   *  has played a whole number of times, so it starts again without a jump. 0: nothing moves. */
+  const lengthOf = (lists) => {
+    const all = lists.flat();
+    if (!all.length) return 0;
+    const near = (n) => Number(n.toFixed(3)) + 0;
+    const end = Math.max(...all.map(endOf));
+    const endless = all.filter((c) => !c.plays);
+    if (!endless.length) return near(end);
+    const one = (c) => c.length / c.speed;
+    const longest = Math.max(...endless.map(one));
+    const from = Math.max(...endless.map((c) => c.at));
+    for (let n = 1; n * longest <= 60; n++) {
+      const T = from + n * longest;
+      if (T >= end - 1e-6 && endless.every((c) => { const k = (T - c.at) / one(c); return Math.abs(k - Math.round(k)) < 0.02; })) return near(T);
+    }
+    return near(Math.max(end, from + longest));
+  };
+  // </motion>
+  const undoTurn = ([x, y, z, w]) => [-x, -y, -z, w];
+  const turnOf = ([x, y, z]) => {
+    const [a, b, c, d, e, f] = [Math.cos(x / 2), Math.cos(y / 2), Math.cos(z / 2), Math.sin(x / 2), Math.sin(y / 2), Math.sin(z / 2)];
+    return [d * b * c + a * e * f, a * e * c - d * b * f, a * b * f + d * e * c, a * b * c - d * e * f];
+  };
+  /** A turn as three angles in radians, about X, then Y, then Z: what a pose keeps. */
+  const eulerOf = ([x, y, z, w]) => {
+    const m13 = clamp(2 * (x * z + w * y), -1, 1);
+    return Math.abs(m13) < 0.9999999
+      ? [Math.atan2(-2 * (y * z - w * x), 1 - 2 * (x * x + y * y)), Math.asin(m13), Math.atan2(-2 * (x * y - w * z), 1 - 2 * (y * y + z * z))]
+      : [Math.atan2(2 * (y * z + w * x), 1 - 2 * (x * x + z * z)), Math.asin(m13), 0];
+  };
+
+  /** A thing's track while a change to it is on its way: what you drag is drawn at once. */
+  const draft = new Map();
+  const motionFor = (t) => draft.get(t.id) ?? t.motion;
+  const setMotion = (id, clips, as) => {
+    draft.set(id, clips);
+    change(id, { motion: clips }, as);
+    draw();
+    space?.pose();
+  };
+  const spanOf = () => lengthOf((now.project?.things ?? []).filter((t) => !t.hidden).map(motionFor));
+  /** Where it is at the moment you are at. */
+  const standing = (t) => {
+    const by = resting() ? { p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 } : offsetOf(motionFor(t), T);
+    return { p: t.pose.p.map((n, i) => n + by.p[i]), q: turned(turnOf(t.pose.r), by.q), s: t.pose.s * by.s };
+  };
+
+  // ---------------------------------------------------------------- the clock
+  /** The moment you are at, in seconds. At 0, and not playing, everything stands where it rests: that is where you build. */
+  let T = 0;
+  const clock = { on: false, from: 0, since: 0 };
+  let recording = false;
+  const resting = () => T === 0 && !clock.on && !recording;
+  const clockText = (s) => `${Math.floor(s / 60)}:${(Math.floor((s % 60) * 10 + 1e-6) / 10).toFixed(1).padStart(4, "0")}`;
+  const seek = (to) => {
+    const first = !T !== !to; // the hint in an empty track is there only at the start
+    clock.on = false;
+    T = clamp(to, 0, 600);
+    if (first && now.project && now.page === "editor") drawTime();
+    space?.pose();
+    drawClock();
+    if (recording) drawRight();
+  };
+  const play = (from = T) => {
+    void openLibrary();
+    const long = spanOf();
+    if (!long) return clock.on || say("Nothing moves yet. Pick an object and add a move, or press Record and move it.");
+    recording = false;
+    Object.assign(clock, { on: true, from: from >= long - 0.01 ? 0 : from, since: performance.now() });
+    T = clock.from;
+    draw();
+    requestAnimationFrame(run);
+  };
+  let running = 0;
+  const run = () => {
+    cancelAnimationFrame(running);
+    if (!clock.on) return;
+    const long = spanOf();
+    T = clock.from + (performance.now() - clock.since) / 1000;
+    if (!long) return seek(0);
+    if (T >= long) {
+      if (!layout.loop && !now.behind) {
+        seek(long);
+        return;
+      }
+      T %= long;
+      Object.assign(clock, { from: T, since: performance.now() });
+    }
+    space?.pose();
+    drawClock();
+    running = requestAnimationFrame(run);
+  };
+  const leaveProject = () => {
+    Object.assign(clock, { on: false });
+    [T, recording, chosen, zoom, adding, want] = [0, false, null, 1, false, ""];
+    draft.clear();
+    if (said?.of && (now.page !== "editor" || said.of !== now.project?.id)) said = null;
+    if (now.page === "editor") renaming = toName ? now.project?.id ?? "" : "";
+    if (find.value) find.value = "";
+    dock = now.page === "editor" && now.project && !now.project.things.length ? "left" : ""; // a phone: nothing to see yet, so what can be added
+  };
+
+  // ---------------------------------------------------------------- the timeline
+  /** The clip you are setting, and the key of it: { thing, clip, key? }. */
+  let chosen = null;
+  let zoom = 1;
+  /** What is being dragged there. */
+  let drag = null;
+  const chosenClip = () => {
+    const t = chosen && chosen.thing === now.picked && thingBy(chosen.thing);
+    return t ? motionFor(t).find((c) => c.id === chosen.clip) : undefined;
+  };
+  const kindOf = (c) => (c.move === "keys" || c.move === "file" ? c.move : ({ "Coming in": "in", "Going out": "out" }[moveBy(c.move)?.group] ?? "loop"));
+  const clipName = (c, t) => (c.move === "keys" ? "Keys" : c.move === "file" ? t.clips[c.clip ?? 0]?.name || "Its own animation" : moveBy(c.move)?.name ?? cap(c.move));
+  const oneOf = (c) => c.length / c.speed;
+  const sayPlays = (c) => (c.plays === 0 ? "∞" : c.plays > 1 ? `${c.plays} times` : `${tidy(oneOf(c), 1)} s`);
+  const newId = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const near = (n, places = 3) => Number(n.toFixed(places)) + 0;
+
+  let geo = { gut: 160, per: 80, total: 5 };
+  const PAD = 8; // px before 0 s, so what stands there can be taken hold of
+  const pxAt = (s) => PAD + s * geo.per;
+  const STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
+  /** Clips that go on at the same time stand under one another. */
+  const lanesOf = (clips) => {
+    const ends = [];
+    return clips.map((c) => {
+      let at = ends.findIndex((until) => until <= c.at + 1e-6);
+      if (at < 0) at = ends.push(0) - 1;
+      ends[at] = c.plays ? endOf(c) : Infinity;
+      return at;
+    });
+  };
+  const clipHtml = (t, c, lane) => {
+    const [one, x, top] = [oneOf(c), pxAt(c.at), 6 + lane * 32];
+    const wide = Math.max(8, one * geo.per);
+    const more = c.plays === 0 ? Math.max(0, geo.total - c.at - one) * geo.per : (c.plays - 1) * one * geo.per;
+    const on = chosen?.clip === c.id && chosen.thing === now.picked;
+    const name = clipName(c, t);
+    const keys = c.keys?.map((k, i) => `<span class="key" role="button" tabindex="0" data-n="${i}" data-key="k${c.id}${i}"${on && chosen.key === i ? " data-on" : ""} style="left:${(k.t / c.speed) * geo.per}px" aria-label="Key ${i + 1} of ${c.keys.length}, at ${tidy(c.at + k.t / c.speed)} seconds" title="Drag it to another moment, press it to stand there"></span>`).join("") ?? "";
+    return (
+      `<div class="clip" role="button" tabindex="0" data-clip-id="${c.id}" data-of="${t.id}" data-kind="${kindOf(c)}" data-key="b${c.id}"${on ? " data-on" : ""} aria-pressed="${on}" aria-label="${esc(name)}, from ${tidy(c.at)} seconds, ${sayPlays(c)}" title="${esc(name)}: drag to say when it starts${c.keys ? "" : ", its ends for how long it takes"}" style="left:${x}px;top:${top}px;width:${wide}px">${c.keys ? "" : '<span class="edge" data-edge="start"></span>'}<span class="truncate">${c.keys ? "" : `${esc(name)} <small>${tidy(one, 1)} s${c.speed === 1 ? "" : ` · ${tidy(c.speed)}×`}${c.plays === 1 ? "" : ` · ${c.plays || "∞"}${c.plays ? "×" : ""}`}</small>`}</span>${c.keys ? "" : '<span class="edge" data-edge="end"></span>'}${keys}</div>` +
+      (more > 1 ? `<div class="again" data-kind="${kindOf(c)}"${c.plays ? "" : " data-ever"} style="left:${x + wide}px;top:${top}px;width:${more}px;--one:${one * geo.per}px"></div>` : "")
+    );
+  };
+  const trackHtml = (t) => {
+    const clips = motionFor(t);
+    const lanes = lanesOf(clips);
+    const high = Math.max(1, ...lanes.map((n) => n + 1)) * 32 + 8;
+    const on = t.id === now.picked;
+    const empty = clips.length ? "" : on ? `<span class="say"><button type="button" class="btn small" data-do="addmove" data-id="${t.id}" data-key="addmove3" aria-haspopup="menu">${icon("plus")}Add a move</button>${phone.matches || T || recording ? "" : "or press Record, go to a moment, and move it there"}</span>` : "";
+    return `<div class="track" role="group" aria-label="${esc(t.name)}" data-of="${t.id}"${on ? " data-on" : ""}${t.hidden ? " data-off" : ""} style="height:${high}px"><div class="gut"><button type="button" class="pick" data-do="pick" data-id="${t.id}" data-key="g${t.id}" title="${esc(t.name)}">${icon(KIND_ICON[t.kind])}<span class="truncate">${esc(t.name)}</span></button>${clips.length && on ? iconButton("addmove", "plus", `Add a move to ${esc(t.name)}`, `data-id="${t.id}" aria-haspopup="menu"`) : ""}</div><div class="lane">${clips.map((c, i) => clipHtml(t, c, lanes[i])).join("")}${empty}</div></div>`;
+  };
+  const drawTime = () => {
+    const open = sides().time;
+    time.hidden = phone.matches && !open;
+    time.toggleAttribute("data-folded", !open);
+    time.style.setProperty("--time-h", `${layout.high}px`);
+    const t = picked();
+    const c = chosenClip();
+    $("fold-time").innerHTML = icon(open ? "chevron-down" : "panel-bottom");
+    $("fold-time").title = $("fold-time").ariaLabel = open ? "Fold the timeline" : "Open the timeline";
+    $("loop").setAttribute("aria-pressed", String(layout.loop));
+    $("record").setAttribute("aria-pressed", String(recording));
+    $("record").disabled = $("addkey").disabled = !t;
+    paint(clipbar, clipbarHtml(t, c));
+    fillClip(clipbar);
+    drawClock();
+    if (!open || !time.offsetHeight) return;
+    const { things } = now.project;
+    const long = spanOf();
+    const gut = phone.matches ? 104 : 160;
+    const total = drag?.total ?? Math.max(5, Math.ceil(long * 1.12 + 0.5));
+    const per = drag?.per ?? Math.max(2, (Math.max(120, tracks.clientWidth - gut - 24 - PAD) / total) * zoom);
+    geo = { gut, per, total };
+    const step = STEPS.find((s) => s * per >= 56) ?? 300;
+    const ticks = Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => `<span style="left:${pxAt(i * step)}px">${tidy(i * step)}s</span>`).join("");
+    paint(
+      tracks,
+      `<div class="lanes" style="--gut:${gut}px;width:${gut + Math.max(PAD + total * per, tracks.clientWidth - gut)}px"><div class="ruler"><div class="gut"></div><div class="marks" title="Press or drag to go to a moment">${ticks}<div class="now-cap"></div></div></div>` +
+        (things.length ? things.map(trackHtml).join("") : `<p class="hint" style="padding:12px">What you add to the project gets a track here.</p>`) +
+        `${long ? `<div class="past" style="left:${gut + pxAt(long)}px;right:0"></div>` : ""}${things.length ? '<div class="now"></div>' : ""}</div>`,
+    );
+    drawClock();
+    if (shownTrack !== now.picked) tracks.querySelector(".track[data-on]")?.scrollIntoView({ block: "nearest" });
+    shownTrack = now.picked;
+  };
+  let shownTrack = "";
+  const drawClock = () => {
+    const long = spanOf();
+    const shown = `${clockText(T)} <span>/ ${clockText(long)}</span>`;
+    if ($("clock").was !== shown) $("clock").innerHTML = $("clock").was = shown;
+    const button = $("play");
+    if (button.on !== clock.on) {
+      button.on = clock.on;
+      button.innerHTML = icon(clock.on ? "pause" : "play");
+      button.title = button.ariaLabel = clock.on ? "Pause (Space)" : "Play (Space)";
+    }
+    const line = tracks.querySelector(".now");
+    if (!line) return;
+    const x = pxAt(T);
+    line.style.transform = tracks.querySelector(".now-cap").style.transform = `translateX(${x}px)`;
+    // Playing, and closer than all of it: it keeps the moment in sight.
+    const room = tracks.clientWidth - geo.gut;
+    if (clock.on && (x < tracks.scrollLeft || x > tracks.scrollLeft + room - 24)) tracks.scrollLeft = Math.max(0, x - room * 0.1);
+  };
+  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+  /** What the picked clip can be told, in the timeline's head. */
+  const clipbarHtml = (t, c) => {
+    if (!t) return `<span class="truncate" style="flex:0 1 auto;font:var(--body-small);color:var(--on-surface-variant)">${now.project.things.length ? "Pick an object to set it moving" : ""}</span>`;
+    const add = `<button type="button" class="btn small" data-do="addmove" data-id="${t.id}" data-key="addmove1" aria-haspopup="menu">${icon("plus")}Add a move</button>`;
+    if (!c) return motionFor(t).length || phone.matches ? add : ""; // its empty track has the same button
+    const key = chosen.key !== undefined && c.keys?.[chosen.key] ? iconButton("unkey", "trash-2", "Take this key away (Del)") : "";
+    return (
+      (c.move === "keys" ? `<span class="btn small plain" data-kind="keys"><span class="dot"></span>Keys</span>` : `<button type="button" class="btn small" data-do="swap" data-key="swap" data-kind="${kindOf(c)}" aria-haspopup="menu" title="Another move in its place"><span class="dot"></span><span class="truncate">${esc(clipName(c, t))}</span></button>`) +
+      `<span class="count" role="group" aria-label="How many times it plays">${iconButton("plays", "minus", "Once less", `data-by="-1" ${c.plays === 1 ? "disabled" : ""}`)}<output>${c.plays || "∞"}${c.plays ? "×" : ""}</output><button type="button" class="icon-btn" data-do="plays" data-by="1" data-key="plays+" aria-label="Once more" title="Once more">${icon("plus")}</button><button type="button" class="icon-btn" data-do="ever" data-key="ever" aria-pressed="${c.plays === 0}" aria-label="Over and over" title="Over and over">${icon("infinity")}</button></span>` +
+      `${iconButton("hold", "pin", "Stays as it ends", `data-less="1" aria-pressed="${c.plays > 0 && c.hold}" ${c.plays ? "" : "disabled"}`)}` +
+      `<button type="button" class="btn small" data-do="speed" data-key="speed" data-less="1" aria-haspopup="menu" title="How fast it goes">${tidy(c.speed)}×</button>` +
+      `<label data-less="2">Start<span class="num"><input data-clip="at" data-key="b-at" inputmode="decimal" autocomplete="off"><i>s</i></span></label>` +
+      (c.move === "keys" ? "" : `<label data-less="3">Takes<span class="num"><input data-clip="length" data-key="b-length" inputmode="decimal" autocomplete="off"><i>s</i></span></label>`) +
+      `${key}${key ? "" : iconButton("unclip", "trash-2", `Take ${esc(clipName(c, t))} away (Del)`, `data-id="${c.id}"`)}${iconButton("addmove", "plus", "Add another move", `data-id="${t.id}" aria-haspopup="menu"`)}`
+    );
+  };
+  const amountPer = (c) => ({ m: 100, "×": 100 })[moveBy(c.move)?.unit] ?? 1;
+  const fillClip = (root) => {
+    const c = chosenClip();
+    if (!c) return;
+    put(root, '[data-clip="at"]', tidy(c.at));
+    put(root, '[data-clip="length"]', tidy(c.length));
+    put(root, '[data-clip="from"]', tidy(c.from ?? 0));
+    if (c.amount !== undefined) put(root, '[data-clip="amount"]', tidy(c.amount * amountPer(c), 1));
+    put(root, '[data-clip="hold"]', c.hold, "checked");
+    put(root, '[data-clip="smooth"]', c.smooth !== false, "checked");
+  };
+  const setClip = (id, clip, as) => {
+    const t = thingBy(id);
+    if (t) setMotion(id, motionFor(t).map((c) => (c.id === clip.id ? clip : c)), as);
+  };
+  const editClip = (patch, as) => {
+    const c = chosenClip();
+    if (c) setClip(chosen.thing, { ...c, ...patch }, as);
+  };
+
+  /** A move as it starts out on this thing: far enough to be seen, for how large it is. */
+  const freshClip = (id, t) => {
+    const m = moveBy(id);
+    const large = t.kind === "orb" ? 2.9 * t.pose.s : (Math.max(...(t.size ?? [500])) / 1000) * t.pose.s;
+    const clips = motionFor(t);
+    // What goes out goes once the rest is over; what comes in, or goes on and on, from the moment you are at.
+    const at = T > 0 && !clock.on ? T : m.group === "Going out" && clips.length ? Math.max(...clips.map(endOf)) : 0;
+    return { id: newId(), move: id, at: near(at), length: m.length, plays: m.plays, speed: 1, hold: m.hold, amount: m.size ? Number((m.amount * Math.max(0.001, large)).toPrecision(2)) : m.amount };
+  };
+  const addClip = (t, clip) => {
+    if (motionFor(t).length >= 8) return say(`${t.name} has 8 moves, the most one can have. Take one away first.`);
+    if (now.picked !== t.id) pickNow(t.id);
+    chosen = { thing: t.id, clip: clip.id };
+    setMotion(t.id, [...motionFor(t), clip].sort((a, b) => a.at - b.at));
+    play(0); // see what it does
+  };
+  const moveMenu = (anchor, t, onPick, current) => {
+    const row = (name, label, does, on) => [on ? "check" : name, label, does];
+    openMenu(anchor, [
+      ...(t.clips.length ? [["", "From its file"], ...t.clips.map((clip, i) => row("clapperboard", clip.name || `Animation ${i + 1}`, () => onPick({ move: "file", clip: i, from: 0, length: clip.length, plays: 0, hold: true }), current?.move === "file" && (current.clip ?? 0) === i))] : []),
+      ...["Over and over", "Coming in", "Going out"].flatMap((group) => [["", group], ...(library?.moves ?? []).filter((m) => m.group === group).map((m) => row({ "Over and over": "repeat", "Coming in": "log-in", "Going out": "log-out" }[group], m.name, () => onPick(freshClip(m.id, t)), current?.move === m.id))]),
+    ]);
+  };
+
+  /** Keep where the thing is (`shown`: { p, q, s }) as a key at the moment you are at, on its own clip of keys. */
+  const writeKey = (t, shown) => {
+    const clips = structuredClone(motionFor(t));
+    let mineNow = clips.find((c) => c.move === "keys");
+    if (!mineNow) {
+      if (clips.length >= 8) return say(`${t.name} has 8 moves, the most one can have. Take one away first.`);
+      // From where it rests, at the start, to here.
+      mineNow = { id: newId(), move: "keys", at: 0, length: 0.1, plays: 1, speed: 1, hold: true, keys: T > 0.05 ? [{ t: 0, p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 }] : [] };
+      clips.push(mineNow);
+    }
+    const { keys } = mineNow;
+    if (T < mineNow.at) {
+      for (const k of keys) k.t = near(k.t + (mineNow.at - T) * mineNow.speed);
+      mineNow.at = near(T);
+    }
+    clips.sort((a, b) => a.at - b.at);
+    let u = (T - mineNow.at) * mineNow.speed;
+    if (mineNow.plays !== 1 && u > mineNow.length) u %= mineNow.length;
+    // The other clips move it too: the key holds only what is left once they have.
+    const i = clips.indexOf(mineNow);
+    const [before, after] = [offsetOf(clips.slice(0, i), T), offsetOf(clips.slice(i + 1), T)];
+    const q = turned(turned(undoTurn(turned(turnOf(t.pose.r), before.q)), shown.q), undoTurn(after.q));
+    const key = { t: near(u), p: shown.p.map((n, j) => near(n - t.pose.p[j] - before.p[j] - after.p[j], 5)), q: q.map((n) => near(n, 6)), s: near(shown.s / (t.pose.s * before.s * after.s), 5) };
+    const at = keys.findIndex((k) => Math.abs(k.t - key.t) < 0.04);
+    if (at >= 0) keys[at] = { ...key, t: keys[at].t };
+    else if (keys.length >= 60) return say("60 keys is the most one object can have.");
+    else keys.push(key);
+    keys.sort((a, b) => a.t - b.t);
+    mineNow.length = Math.max(0.1, keys.at(-1).t);
+    chosen = { thing: t.id, clip: mineNow.id, key: keys.findIndex((k) => Math.abs(k.t - key.t) < 0.04) };
+    setMotion(t.id, clips);
+  };
+  /** A thing was put somewhere, by hand or by its numbers (`to`: p, q or s, as it is now): that is where it rests, or, while
+   *  recording, where it is at this moment. */
+  const standAt = (t, to) => {
+    if (recording) return writeKey(t, { ...standing(t), ...to });
+    const by = resting() ? { p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 } : offsetOf(motionFor(t), T);
+    const pose = {
+      p: to.p ? to.p.map((n, i) => near(n - by.p[i], 5)) : t.pose.p,
+      r: to.q ? eulerOf(turned(to.q, undoTurn(by.q))) : t.pose.r,
+      s: to.s ? to.s / by.s : t.pose.s,
+    };
+    t.pose = pose; // drawn there until it comes back
+    change(t.id, { pose });
+    space?.pose();
+  };
+
+  const secondAt = (clientX) => (clientX - tracks.getBoundingClientRect().left + tracks.scrollLeft - geo.gut - PAD) / geo.per;
+  /** To a tenth of what is near on the ruler, or to another clip's end, the playhead or the start when close to one. */
+  const snapped = (s, skip, free) => {
+    if (free) return Math.max(0, near(s));
+    const marks = [0, ...(skip ? [T] : []), ...now.project.things.flatMap((t) => motionFor(t).filter((c) => c.id !== skip).flatMap((c) => [c.at, c.at + oneOf(c), endOf(c)]))];
+    const close = marks.reduce((best, m) => (Math.abs(m - s) < Math.abs(best - s) ? m : best), Infinity);
+    return Math.max(0, Math.abs(close - s) * geo.per < 6 ? near(close) : near(Math.round(s * 20) / 20));
+  };
+  let drags = 0;
+  tracks.addEventListener("mousedown", (event) => event.target.closest(".clip, .marks") && event.preventDefault());
+  tracks.addEventListener("pointerdown", (event) => {
+    if (event.button || event.target.closest("button")) return;
+    if (document.activeElement?.matches("input")) document.activeElement.blur(); // what was typed counts
+    const box = event.target.closest(".clip");
+    const begin = (what) => {
+      drag = { ...what, x: event.clientX, per: geo.per, total: geo.total, as: `drag ${++drags}`, moved: false };
+      tracks.setPointerCapture(event.pointerId);
+    };
+    if (box) {
+      const [of, id] = [box.dataset.of, box.dataset.clipId];
+      const n = event.target.closest(".key")?.dataset.n;
+      const was = motionFor(thingBy(of)).find((c) => c.id === id);
+      chosen = { thing: of, clip: id, ...(n === undefined ? {} : { key: Number(n) }) };
+      begin({ kind: n === undefined ? (event.target.dataset.edge ?? "move") : "key", of, was: structuredClone(was), n: Number(n) });
+      if (now.picked !== of) pickNow(of);
+      draw();
+      return tracks.querySelector(`[data-key="${n === undefined ? `b${id}` : `k${id}${n}`}"]`)?.focus({ preventScroll: true });
+    }
+    if (event.target.closest(".marks") || (event.pointerType === "mouse" && event.target.closest(".lane"))) {
+      begin({ kind: "scrub" });
+      seek(snapped(secondAt(event.clientX), "", event.altKey));
+    }
+  });
+  tracks.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    if (drag.kind === "scrub") return seek(snapped(secondAt(event.clientX), "", event.altKey));
+    if (!drag.moved && Math.abs(event.clientX - drag.x) < 3) return;
+    drag.moved = true;
+    const { was, kind, of } = drag;
+    const by = (event.clientX - drag.x) / geo.per;
+    const ends = was.at + oneOf(was);
+    const next = { ...was };
+    const fit = (s) => snapped(s, was.id, event.altKey);
+    const file = was.move === "file" ? thingBy(of).clips[was.clip ?? 0]?.length ?? Infinity : Infinity;
+    if (kind === "move") {
+      const [head, foot] = [fit(was.at + by), fit(ends + by) - oneOf(was)];
+      next.at = Math.max(0, near(Math.abs(foot - was.at - by) < Math.abs(head - was.at - by) ? foot : head));
+    } else if (kind === "end") next.length = near(clamp((fit(ends + by) - was.at) * was.speed, 0.1, file - (was.from ?? 0)));
+    else if (kind === "start") {
+      const least = was.move === "file" ? was.at - (was.from ?? 0) / was.speed : 0; // no further back than the file goes
+      next.at = near(clamp(fit(was.at + by), Math.max(0, least), ends - 0.1));
+      next.length = near((ends - next.at) * was.speed);
+      if (was.move === "file") next.from = near((was.from ?? 0) + (next.at - was.at) * was.speed);
+    } else {
+      const keys = was.keys.map((k) => ({ ...k }));
+      const [least, most] = [drag.n ? keys[drag.n - 1].t + 0.05 : 0, keys[drag.n + 1] ? keys[drag.n + 1].t - 0.05 : 600];
+      keys[drag.n].t = near(clamp((fit(was.at + keys[drag.n].t / was.speed + by) - was.at) * was.speed, least, most));
+      Object.assign(next, { keys, length: Math.max(0.1, keys.at(-1).t) });
+    }
+    setClip(of, next, drag.as);
+  });
+  const dropDrag = () => {
+    if (!drag) return;
+    const { kind, moved, was, n } = drag;
+    drag = null;
+    if (kind === "key" && !moved) seek(was.at + was.keys[n].t / was.speed);
+    draw();
+  };
+  for (const name of ["pointerup", "pointercancel"]) tracks.addEventListener(name, dropDrag);
+  const zoomTime = (by, x = geo.gut + clamp(pxAt(T) - tracks.scrollLeft, 0, tracks.clientWidth - geo.gut)) => {
+    const s = (tracks.scrollLeft + x - geo.gut - PAD) / geo.per;
+    zoom = clamp(zoom * by, 1, 40);
+    if (zoom < 1.05) zoom = 1;
+    drawTime();
+    tracks.scrollLeft = pxAt(s) - (x - geo.gut);
+  };
+  tracks.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    zoomTime(Math.exp(-event.deltaY * 0.003), event.clientX - tracks.getBoundingClientRect().left);
+  }, { passive: false });
+  new ResizeObserver(() => now.page === "editor" && now.project && drawTime()).observe(tracks);
+  tracks.addEventListener("keydown", (event) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const box = event.target.closest(".clip");
+    if (event.key === "Enter" && box) {
+      chosen = { thing: box.dataset.of, clip: box.dataset.clipId, ...(event.target.dataset.n ? { key: Number(event.target.dataset.n) } : {}) };
+      if (now.picked !== chosen.thing) pickNow(chosen.thing);
+      if (chosen.key !== undefined) seek(chosenClip().at + chosenClip().keys[chosen.key].t / chosenClip().speed);
+      return draw();
+    }
+    if (!by) return;
+    event.preventDefault();
+    const step = by * (event.shiftKey ? 1 : 0.1);
+    const c = box && motionFor(thingBy(box.dataset.of)).find((each) => each.id === box.dataset.clipId);
+    if (!c) return seek(near(T + step));
+    const n = event.target.dataset.n;
+    if (n === undefined) return setClip(box.dataset.of, { ...c, at: near(Math.max(0, c.at + step)) }, `nudge ${c.id}`);
+    const keys = c.keys.map((k) => ({ ...k }));
+    keys[n].t = near(clamp(keys[n].t + step * c.speed, n > 0 ? keys[n - 1].t + 0.05 : 0, keys[Number(n) + 1] ? keys[Number(n) + 1].t - 0.05 : 600));
+    setClip(box.dataset.of, { ...c, keys, length: Math.max(0.1, keys.at(-1).t) }, `nudge ${c.id}${n}`);
+  });
+  const dropClip = (id) => {
+    const t = picked();
+    if (chosen?.clip === id) chosen = null;
+    if (t) setMotion(t.id, motionFor(t).filter((c) => c.id !== id));
+    if (!spanOf()) seek(0);
+  };
+  const dropKey = () => {
+    const c = chosenClip();
+    if (!c?.keys?.[chosen.key]) return;
+    if (c.keys.length === 1) return dropClip(c.id);
+    const keys = c.keys.filter((_, i) => i !== chosen.key);
+    delete chosen.key;
+    editClip({ keys, length: Math.max(0.1, keys.at(-1).t) });
+  };
+  // Its top edge is dragged for more of it, or less.
+  let pulled = null;
+  const grip = $("grip");
+  grip.addEventListener("pointerdown", (event) => {
+    grip.setPointerCapture(event.pointerId);
+    pulled = { y: event.clientY, high: time.offsetHeight };
+    event.preventDefault();
+  });
+  const pullTo = (high) => keep({ high: clamp(high, 104, Math.max(120, Math.round(innerHeight * 0.56))) });
+  grip.addEventListener("pointermove", (event) => pulled && pullTo(pulled.high + pulled.y - event.clientY));
+  for (const name of ["pointerup", "pointercancel"]) grip.addEventListener(name, () => (pulled = null));
+  grip.addEventListener("dblclick", () => keep({ high: 232 }));
+  grip.addEventListener("keydown", (event) => {
+    const by = { ArrowUp: 24, ArrowDown: -24 }[event.key];
+    if (by) event.preventDefault(), pullTo(time.offsetHeight + by);
+  });
+
+  // ---------------------------------------------------------------- the page as it is now
+  /** Put the cursor in the name as soon as its field is there: a new project comes a moment after it was asked for. */
+  let toName = false;
+  const draw = () => {
+    if (now.page === "editor" && !now.project) return; // on its way
+    const page = now.page;
+    app.dataset.page = page;
+    document.body.toggleAttribute("data-behind", Boolean(now.behind));
+    home.hidden = page !== "projects";
+    editor.hidden = page !== "editor";
+    // The one canvas is where it is looked at: behind a phone's chat, in Arcanus's card, or in the editor.
+    const host = now.behind ? document.body : page === "editor" ? view : $("mine-shot");
+    if (stageEl.parentElement !== host) host.prepend(stageEl);
+    drawNote();
+    drawBar();
+    if (page === "projects") drawHome();
+    else {
+      const open = sides();
+      left.hidden = !open.left;
+      right.hidden = !open.right;
+      if (open.left) drawLeft();
+      if (open.right) drawRight();
+      drawTools();
+      drawTime();
+      paint($("foot"), phone.matches ? [["left", "boxes", "Objects"], ["time", "clapperboard", "Timeline"], ["right", "sliders-horizontal", "Inspector"]].map(([id, name, label]) => `<button type="button" data-do="side" data-id="${id}" data-key="foot${id}" aria-expanded="${open[id]}">${icon(name)}${label}</button>`).join("") : "");
+    }
+    cell.hidden = page !== "editor" || now.sheet !== null;
+    const field = toName && app.querySelector("[data-rename]");
+    if (field) {
+      toName = false;
+      field.focus();
+      field.select();
+    }
+    tellBar();
+    space?.settle();
+  };
+  for (const query of [narrow, phone]) query.addEventListener("change", () => draw());
+  addEventListener("resize", () => (tellBar(), menuFor && closeMenu()));
+
+  // ---------------------------------------------------------------- a menu
+  let menuFor = null;
+  const closeMenu = (refocus) => {
+    if (!menuFor) return;
+    document.querySelector(".menu")?.remove();
+    const was = menuFor;
+    menuFor = null;
+    if (refocus) (was.isConnected ? was : app.querySelector(`[data-key="${CSS.escape(was.dataset.key ?? "")}"]`))?.focus();
+  };
+  /** `items`: [icon, label, what it does, bad?], ["", a heading], or nothing for one that doesn't apply. */
+  const openMenu = (anchor, items) => {
+    const again = menuFor === anchor;
+    closeMenu();
+    if (again) return;
+    menuFor = anchor;
+    const menu = document.createElement("div");
+    menu.className = "menu";
+    menu.setAttribute("role", "menu");
+    const real = items.filter(Boolean);
+    const html = real.map(([name, label, does, bad]) => (does ? `<button type="button" role="menuitem"${bad ? ' class="bad"' : ""}>${icon(name)}${esc(label)}</button>` : `</div><div role="group" aria-label="${esc(label)}"><p>${esc(label)}</p>`)).join("");
+    menu.innerHTML = `<div>${html}</div>`.replace("<div></div>", ""); // under headings, in columns where there is room
+    document.body.append(menu);
+    // Over the page, but never under the chat's own bar, which is not this page's to cover.
+    const [from, box, roof] = [anchor.getBoundingClientRect(), menu.getBoundingClientRect(), Math.round($("bar").getBoundingClientRect().bottom) + 4];
+    const [over, under] = [from.top - 4 - roof, innerHeight - 8 - from.bottom - 4];
+    const below = box.height <= under || under >= over;
+    menu.style.maxHeight = `${Math.max(120, below ? under : over)}px`;
+    menu.style.left = `${clamp(from.left, 8, Math.max(8, innerWidth - box.width - 8))}px`;
+    menu.style.top = `${below ? from.bottom + 4 : Math.max(roof, from.top - 4 - box.height)}px`;
+    const each = [...menu.querySelectorAll("button")];
+    const does = real.filter((item) => item[2]);
+    each.forEach((el, i) => el.addEventListener("click", () => (closeMenu(true), does[i][2]())));
+    menu.addEventListener("keydown", (event) => {
+      const at = each.indexOf(document.activeElement);
+      const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: each.length - 1 }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      each.at(to % each.length).focus();
+    });
+    each[0]?.focus({ preventScroll: true });
+  };
+  addEventListener("pointerdown", (event) => event.target.closest?.(".menu") || event.target.closest?.('[aria-haspopup="menu"]') || closeMenu(), true);
+
+  const rename = (id) => {
+    renaming = id;
+    toName = true;
+    draw();
+  };
+  const removeProject = async (id) => {
+    const name = now.projects.find((p) => p.id === id)?.name;
+    await call("studio.remove", id);
+    if (!now.projects.some((p) => p.id === id)) say(`“${name}” is deleted.`, ["Undo", () => call("studio.undo")]);
+  };
+  const removeThing = async (thing) => {
+    await call("studio.thing.remove", thing.id);
+    if (!now.project.things.some((t) => t.id === thing.id)) say(`${thing.name} is taken out.`, ["Undo", () => call("studio.undo")], false, now.project.id);
+  };
+  const projectMenu = (anchor, id) => {
+    const p = now.projects.find((each) => each.id === id);
+    if (!p) return;
+    const inIt = now.page === "editor" && id === now.project?.id;
+    const solid = inIt && now.project.things.some((t) => t.kind !== "orb");
+    openMenu(anchor, [
+      !inIt && ["boxes", "Open", () => DOES.open({ id })],
+      !inIt && ["scan-eye", "View in AR", () => DOES.open({ id }).then(() => call("ar.view", true))],
+      (inIt || !p.home) && ["pencil", "Rename", () => rename(id)], // Arcanus's own card has no room for a field
+      ["copy", "Duplicate", () => call("studio.copy", id)],
+      solid && ["drafting-compass", "Blueprint", () => call("studio.sheet", "")],
+      solid && ["download", "Save for 3D printing (.stl)", () => call("studio.export", "stl")],
+      solid && ["download", spanOf() ? "Save as .glb, with its animation" : "Save as .glb", () => call("studio.export", "glb")],
+      !p.home && ["trash-2", "Delete", () => removeProject(id), true],
+    ]);
+  };
+  const thingMenu = (anchor, thing) => {
+    const solid = thing.kind !== "orb";
+    openMenu(anchor, [
+      ["focus", "Bring into view", () => space?.fit(thing.id)],
+      solid && ["drafting-compass", "Blueprint", () => call("studio.sheet", thing.id)],
+      solid && ["copy", "Duplicate (Ctrl+D)", () => call("studio.thing.copy", thing.id)],
+      solid && ["download", "Save for 3D printing (.stl)", () => call("studio.export", "stl", thing.id)],
+      solid && ["download", "Save as .glb", () => call("studio.export", "glb", thing.id)],
+      !(now.project.home && !solid) && ["trash-2", "Take it out (Del)", () => removeThing(thing), true],
+    ]);
+  };
+
+  // ---------------------------------------------------------------- what the buttons do
+  const pickNow = (id) => {
+    now.picked = id; // at once: the topic says it again
+    void call("studio.pick", id);
+    space?.picked();
+  };
+  const DOES = {
+    home: () => call("studio.projects"),
+    open: ({ id }) => id && call("studio.open", id),
+    new: () => {
+      toName = true;
+      return call("studio.new").then((id) => (id ? rename(id) : (toName = false)));
+    },
+    menu: ({ id }, el) => projectMenu(el, id),
+    rename: ({ id }) => rename(id),
+    filter: ({ id }) => ((filter = id), drawHome()),
+    sort: (_, el) => openMenu(el, Object.entries(SORTS).map(([id, name]) => [id === layout.sort ? "check" : "arrow-down-up", name, () => keep({ sort: id })])),
+    list: () => keep({ list: !layout.list }),
+    side: ({ id }) => showSide(id),
+    fold: ({ id }) => keep({ closed: layout.closed.includes(id) ? layout.closed.filter((c) => c !== id) : [...layout.closed, id] }),
+    track: ({ id }) => call("studio.track", now.project.id, id),
+    ar: () => call("ar.view", !now.ar),
+
+    add: () => {
+      [adding, want] = [true, ""];
+      void openLibrary();
+      draw();
+      if (!phone.matches) $("look")?.focus();
+    },
+    back: () => ((adding = false), draw()),
+    make: ({ id, form }) => call("studio.make", id, form).then((made) => made && ((adding = false), draw())),
+    orb: () => call("studio.orb"),
+    file: () => picker.click(),
+    ask: ({ line }) => call("studio.ask", line),
+    pick: ({ id }) => (id === now.picked ? space?.fit(id) : (pickNow(id), draw())),
+    hide: ({ id }) => change(id, { hidden: !thingBy(id).hidden }),
+    twin: ({ id }) => call("studio.thing.copy", id),
+    drop: ({ id }) => removeThing(thingBy(id)),
+    more: ({ id }, el) => thingMenu(el, thingBy(id)),
+    color: ({ color }) => change(now.picked, { color }),
+    look: ({ look }) => change(now.picked, { look }),
+
+    undo: () => call("studio.undo"),
+    redo: () => call("studio.redo"),
+    tool: ({ id }) => space?.tool(id),
+    fit: () => (now.sheet !== null ? wholeSheet() : space?.fit()),
+    blueprint: () => call("studio.sheet", now.sheet === null ? (picked() && picked().kind !== "orb" ? now.picked : "") : null),
+    unsheet: () => call("studio.sheet", null),
+    paper: () => ((white = !white), draw(), showSheet()),
+    export: ({ id }) => call("studio.export", id, now.sheet),
+    power: () => call("power", !orbIs.on),
+
+    rewind: () => ((tracks.scrollLeft = 0), clock.on ? play(0) : seek(0)),
+    play: () => (clock.on ? (seek(T), draw()) : play()),
+    loop: () => keep({ loop: !layout.loop }),
+    record: () => {
+      recording = !recording;
+      said = null;
+      seek(T);
+      if (recording) {
+        if (tool === "view") space?.tool("move");
+        say("Recording. Go to a moment in the timeline, then move, turn or resize the object: it is kept there.");
+      }
+      draw();
+    },
+    key: () => {
+      seek(T);
+      const t = picked();
+      if (t) writeKey(t, standing(t));
+    },
+    zoom: ({ by }) => zoomTime(Number(by)),
+    addmove: ({ id }, el) => {
+      const t = thingBy(id);
+      void openLibrary().then(() => moveMenu(el.isConnected ? el : app.querySelector(`[data-key="${CSS.escape(el.dataset.key)}"]`) ?? tracks, t, (clip) => addClip(t, { speed: 1, at: near(clock.on ? 0 : T), id: newId(), ...clip })));
+    },
+    swap: (_, el) => {
+      const [t, c] = [picked(), chosenClip()];
+      moveMenu(el, t, (clip) => (editClip({ amount: undefined, clip: undefined, from: undefined, ...clip, id: c.id, at: c.at }), play(0)), c);
+    },
+    clip: ({ id }) => ((chosen = { thing: now.picked, clip: id }), draw()),
+    unclip: ({ id }) => dropClip(id),
+    unkey: dropKey,
+    plays: ({ by }) => {
+      const c = chosenClip();
+      editClip({ plays: clamp((c.plays || 1) + (c.plays || Number(by) > 0 ? Number(by) : 0), 1, 99) });
+    },
+    ever: () => editClip({ plays: chosenClip().plays ? 0 : 1 }),
+    hold: () => editClip({ hold: !chosenClip().hold }),
+    speed: (_, el) => openMenu(el, SPEEDS.map((speed) => [speed === chosenClip().speed ? "check" : "play", `${speed}×`, () => editClip({ speed })])),
+  };
+  document.addEventListener("click", (event) => {
+    const el = event.target.closest?.("[data-do]");
+    if (el && !el.disabled) DOES[el.dataset.do](el.dataset, el);
+  });
+
+  // ---------------------------------------------------------------- what is typed in a field
+  app.addEventListener("input", (event) => {
+    const el = event.target;
+    if (el.id === "look") {
+      want = el.value;
+      return drawLeft();
+    }
+    const thing = picked();
+    if (!thing) return;
+    const param = (id) => recipe(thing)?.params.find((p) => p.id === id);
+    if (el.dataset.slide) {
+      const p = param(el.dataset.slide);
+      const value = trackOf(p).to(Number(el.value));
+      put(inspect, `[data-set="${p.id}"]`, show(p, value));
+      el.ariaValueText = `${show(p, value)} ${suffix(p)}`.trim();
+      change(thing.id, { set: { [p.id]: value } }, `set ${p.id}`);
+    } else if (el.type === "color") {
+      if (el.dataset.set) change(thing.id, { set: { [el.dataset.set]: el.value } }, `set ${el.dataset.set}`);
+      else change(thing.id, { color: el.value }, "color");
+    } else if (el.type === "checkbox") {
+      if (el.dataset.clip) editClip({ [el.dataset.clip]: el.checked });
+      else change(thing.id, { set: { [el.dataset.set]: el.checked ? 1 : 0 } });
+    }
+  });
+  /** A field left, or Enter pressed in it: what it says is the new number, or it goes back to the one there is. */
+  const settleField = (el) => {
+    const thing = picked();
+    if ("leave" in el.dataset) return void delete el.dataset.leave;
+    const text = el.value.trim();
+    if (el.dataset.rename) {
+      const id = el.dataset.rename;
+      const t = thingBy(id);
+      const was = t?.name ?? now.projects.find((each) => each.id === id)?.name;
+      if (renaming === id) renaming = "";
+      if (text && text !== was) t ? change(id, { name: text }) : void call("studio.name", id, text);
+      return draw();
+    }
+    if (!thing) return;
+    let bad = false;
+    if ("name" in el.dataset) {
+      if (text && text !== thing.name) change(thing.id, { name: text });
+    } else if (el.dataset.set && el.type !== "checkbox" && el.type !== "color") {
+      const p = recipe(thing).params.find((each) => each.id === el.dataset.set);
+      const value = p.is === "text" ? text : p.is === "count" || p.is === "angle" ? numberOf(text) : mmOf(text, unitOf(p.start)[1]);
+      bad = value === null || value === "";
+      if (!bad && value !== thing.set[p.id]) change(thing.id, { set: { [p.id]: typeof value === "number" ? clamp(value, p.least, p.most) : value } });
+    } else if (el.dataset.at) {
+      const [what, axis] = el.dataset.at;
+      const value = what === "p" ? mmOf(text, 10) : numberOf(text);
+      bad = value === null || (what === "s" && value <= 0);
+      if (!bad && el.dataset.was !== text) {
+        const i = "xyz".indexOf(axis);
+        const at = recording ? standing(thing) : { p: thing.pose.p, q: turnOf(thing.pose.r), s: thing.pose.s };
+        const r = recording ? eulerOf(at.q) : [...thing.pose.r];
+        const to = what === "p" ? { p: at.p.map((n, j) => (j === i ? value / 1000 : n)) } : what === "s" ? { s: value } : { q: turnOf(r.map((n, j) => (j === i ? value / rad : n))) };
+        if (recording) writeKey(thing, { ...at, ...to });
+        else {
+          thing.pose = { ...thing.pose, ...(to.p ? { p: to.p } : to.s ? { s: to.s } : { r: r.map((n, j) => (j === i ? value / rad : n)) }) };
+          change(thing.id, { pose: thing.pose });
+          space?.pose();
+        }
+      }
+    } else if (el.dataset.clip && el.type !== "checkbox") {
+      const c = chosenClip();
+      const id = el.dataset.clip;
+      const m = c && moveBy(c.move);
+      const read = id === "amount" && m?.unit === "m" ? mmOf(text, 10) : numberOf(text);
+      const value = read === null ? null : id === "amount" ? (m?.unit === "m" ? read / 1000 : read / amountPer(c)) : read;
+      bad = value === null || (id !== "amount" && value < 0) || (id === "length" && value <= 0);
+      if (c && !bad && Math.abs(value - (c[id] ?? 0)) > 1e-6) editClip({ [id]: near(value, 4) });
+    }
+    if (bad) say(`I can't read “${el.value}” as a number.`, null, true);
+  };
+  const FIELDS = "[data-rename], [data-name], [data-set], [data-at], [data-clip]";
+  app.addEventListener("focusin", (event) => event.target.matches(FIELDS) && (event.target.dataset.was = event.target.value));
+  app.addEventListener("focusout", (event) => {
+    if (!event.target.matches(FIELDS) || !event.target.isConnected) return;
+    settleField(event.target);
+    requestAnimationFrame(() => now.page === "editor" && draw());
+  });
+  app.addEventListener("keydown", (event) => {
+    const el = event.target;
+    if (!el.matches("input") || el === find) return;
+    if (event.key === "Enter") el.blur();
+    else if (event.key === "Escape") {
+      event.stopPropagation();
+      if (el.id === "look") {
+        if (!want) return DOES.back();
+        el.value = want = "";
+        return drawLeft();
+      }
+      if (el.dataset.rename) el.value = "";
+      else el.dataset.leave = ""; // back to the number there is
+      el.blur();
+    } else if (/^Arrow(?:Up|Down)$/.test(event.key) && el.matches(".num input")) {
+      const fine = el.dataset.at === "s" || el.dataset.clip === "at" || el.dataset.clip === "length" || el.dataset.clip === "from";
+      const by = (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1) * (fine ? 0.1 : 1);
+      const value = parseFloat(el.value.replace(",", "."));
+      if (!Number.isFinite(value)) return;
+      event.preventDefault();
+      el.value = tidy(value + by, 3);
+      settleField(el);
+      el.dataset.was = el.value;
+    }
+  });
+
+  // ---------------------------------------------------------------- .glb files, from a button or dropped on the page
+  const bring = async (files) => {
+    for (const file of files) {
+      if (!/\.glb$/i.test(file.name)) say(`${file.name} isn't a .glb file. Blender and most 3D programs save one: File, Export, glTF binary.`, null, true);
+      else if (file.size > 24e6) say(`${file.name} is over 24 MB, more than a phone can be sent.`, null, true);
+      else await call("studio.file", file.name, await file.arrayBuffer());
+    }
+  };
+  picker.addEventListener("change", () => void bring([...picker.files]).then(() => (picker.value = "")));
+  let leaving = 0;
+  addEventListener("dragover", (event) => {
+    if (![...event.dataTransfer.types].includes("Files")) return;
+    event.preventDefault();
+    clearTimeout(leaving);
+    $("drop").textContent = now.page === "editor" && !now.project?.home ? "Drop your .glb files to put them in the project" : "Drop your .glb file to start a project with it";
+    $("drop").hidden = false;
+  });
+  const dropped = () => ($("drop").hidden = true);
+  addEventListener("dragleave", () => (leaving = setTimeout(dropped, 80)));
+  addEventListener("drop", (event) => {
+    event.preventDefault();
+    dropped();
+    void bring([...event.dataTransfer.files]);
+  });
+
+  // ---------------------------------------------------------------- the blueprint
+  let white = false;
+  /** Where the paper is: its top left corner, and how many px a mm of it is. */
+  let sheetAt = null;
+  const PAPER = { w: 420, h: 297 };
+  const laySheet = () => {
+    const svg = paper.querySelector("svg");
+    if (!svg || !sheetAt) return;
+    svg.setAttribute("width", sheetAt.k * PAPER.w);
+    svg.setAttribute("height", sheetAt.k * PAPER.h);
+    svg.style.transform = `translate(${sheetAt.x}px, ${sheetAt.y}px)`;
+  };
+  const wholeSheet = () => {
+    const [w, h] = [paper.clientWidth, paper.clientHeight];
+    if (w < 40 || h < 40) return;
+    const k = Math.min((w - 24) / PAPER.w, (h - 24) / PAPER.h);
+    sheetAt = { k, x: (w - k * PAPER.w) / 2, y: (h - k * PAPER.h) / 2, whole: true }; // whole: until you move it
+    laySheet();
+  };
+  const zoomSheet = (by, x = paper.clientWidth / 2, y = paper.clientHeight / 2) => {
+    if (!sheetAt) return;
+    const k = clamp(sheetAt.k * by, 0.4, 60);
+    const real = k / sheetAt.k;
+    sheetAt = { k, x: x - (x - sheetAt.x) * real, y: y - (y - sheetAt.y) * real };
+    laySheet();
+  };
+  let drawing = 0;
+  async function showSheet() {
+    const now_ = ++drawing;
+    paper.hidden = now.sheet === null;
+    paper.toggleAttribute("data-white", white);
+    if (now.sheet === null) {
+      paper.innerHTML = "";
+      sheetAt = null;
+      return;
+    }
+    const svg = await call("studio.drawing", now.sheet, !white);
+    if (now_ !== drawing) return;
+    if (!svg) return call("studio.sheet", null);
+    paper.innerHTML = svg;
+    if (sheetAt) laySheet();
+    else requestAnimationFrame(wholeSheet);
+  }
+  new ResizeObserver(() => now.sheet !== null && (!sheetAt || sheetAt.whole) && wholeSheet()).observe(paper);
+  const onPaper = (event) => {
+    const { left: x, top: y } = paper.getBoundingClientRect();
+    return [event.clientX - x, event.clientY - y];
+  };
+  const fingers = new Map();
+  paper.addEventListener("pointerdown", (event) => {
+    paper.setPointerCapture(event.pointerId);
+    fingers.set(event.pointerId, onPaper(event));
+  });
+  paper.addEventListener("pointermove", (event) => {
+    const was = fingers.get(event.pointerId);
+    if (!was || !sheetAt) return;
+    const to = onPaper(event);
+    const other = [...fingers].find(([id]) => id !== event.pointerId)?.[1];
+    if (other) zoomSheet(Math.hypot(to[0] - other[0], to[1] - other[1]) / Math.max(1, Math.hypot(was[0] - other[0], was[1] - other[1])), (to[0] + other[0]) / 2, (to[1] + other[1]) / 2);
+    const share = other ? 0.5 : 1;
+    sheetAt = { k: sheetAt.k, x: sheetAt.x + (to[0] - was[0]) * share, y: sheetAt.y + (to[1] - was[1]) * share };
+    fingers.set(event.pointerId, to);
+    laySheet();
+  });
+  for (const name of ["pointerup", "pointercancel"]) paper.addEventListener(name, (event) => fingers.delete(event.pointerId));
+  paper.addEventListener("wheel", (event) => (event.preventDefault(), zoomSheet(Math.exp(-event.deltaY * 0.0015), ...onPaper(event))), { passive: false });
+  paper.addEventListener("dblclick", wholeSheet);
+  paper.addEventListener("keydown", (event) => {
+    const by = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[event.key];
+    if (by && sheetAt) ((sheetAt.x += by[0]), (sheetAt.y += by[1]), laySheet());
+    else if (event.key === "+" || event.key === "=") zoomSheet(1.25);
+    else if (event.key === "-") zoomSheet(0.8);
+    else if (event.key === "0") wholeSheet();
+    else return;
+    event.preventDefault();
+  });
+
+  // ---------------------------------------------------------------- the keys
+  addEventListener("keydown", (event) => {
+    const typing = event.target.matches?.('input:not([type="range"], [type="checkbox"], [type="color"])');
+    const key = event.key.toLowerCase();
+    const editing = now.page === "editor" && now.project;
+    if (event.ctrlKey || event.metaKey) {
+      const act = { z: event.shiftKey ? "redo" : "undo", y: "redo", s: "saved", d: "twin" }[key];
+      if (!act || (typing && act !== "saved")) return;
+      event.preventDefault();
+      if (act === "saved") say("Everything here is saved as you go.");
+      else if (act === "twin") editing && picked() && picked().kind !== "orb" && void call("studio.thing.copy", now.picked);
+      else if (now[act]) DOES[act]();
+      return;
+    }
+    if (event.key === "Escape") {
+      if (menuFor) closeMenu(true);
+      else if (!editing) return;
+      else if (now.sheet !== null) void call("studio.sheet", null);
+      else if (adding) DOES.back();
+      else if (recording) DOES.record();
+      else if (chosenClip()) (chosen = null), draw();
+      else if (now.picked) pickNow(""), draw();
+      return;
+    }
+    if (typing || !editing || menuFor) return;
+    if (key === "delete" || key === "backspace") {
+      if (chosenClip() && (time.contains(document.activeElement) || document.activeElement === document.body)) return chosen.key === undefined ? dropClip(chosen.clip) : dropKey();
+      if (picked()) void removeThing(picked());
+    } else if (key === "f" && !event.altKey) DOES.fit();
+    else if (key === " " && !event.target.closest?.("button")) event.preventDefault(), DOES.play();
+    else if (key === "home" && !event.target.closest?.(".paper")) DOES.rewind();
+  });
+
+  showOrb();
+  draw();
+
+  // ---------------------------------------------------------------- the scene
   const canDraw = (() => {
     try {
       const canvas = document.createElement("canvas");
@@ -123,13 +1997,13 @@
     }
   })();
   if (!canDraw) {
-    // No WebGL: the stand-in is the sphere, so it is on screen now.
+    // No WebGL: the stand-in is the orb, so it is on screen now. The projects, their numbers and their blueprints still work.
     fallback.dataset.ready = "";
     stage();
-    throw new Error("This browser can't draw WebGL, so the sphere is its stand-in.");
+    throw new Error("This browser can't draw WebGL, so the 3D view is a stand-in. Your projects and their blueprints still work.");
   }
 
-  const [THREE, { OrbitControls }, { TransformControls }, { GLTFLoader }, { EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] =
+  const [THREE, { OrbitControls }, { TransformControls }, { GLTFLoader }, { EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }, { RoomEnvironment }] =
     await arcanus.modules("three", [
       "build/three.module.min.js",
       "examples/jsm/controls/OrbitControls.js",
@@ -139,7 +2013,10 @@
       "examples/jsm/postprocessing/RenderPass.js",
       "examples/jsm/postprocessing/UnrealBloomPass.js",
       "examples/jsm/postprocessing/OutputPass.js",
+      "examples/jsm/environments/RoomEnvironment.js",
     ]);
+  // Sealed, this page can't fetch, not even a picture inside a .glb. Without this the loader reads those with an <img>, which can.
+  globalThis.createImageBitmap = undefined;
 
   // ---------------------------------------------------------------- the orb
   // Each shell is a layer of separate thick sections, and every ring a solid bar cut into slices. Idle, the core and
@@ -594,20 +2471,22 @@
     return { root: gltf.scene, update, dispose: () => gltf.scene.traverse(disposeDraw) };
   }
 
-  // ---------------------------------------------------------------- the studio
-  // The orb standing in a 3D space grid. Drag to orbit the camera, the wheel or a pinch to zoom, and a tool to move,
-  // rotate or resize the orb with a gizmo.
-  const GRID_Y = -1.75; // just under the outermost ring
-  const SCALE_RANGE = [0.3, 3];
-  const homeFor = (width) => (width <= 720 ? new THREE.Vector3(0, 0.15, 5.8) : new THREE.Vector3(0, 2.4, 4.2));
+  // ---------------------------------------------------------------- the space
+  // Arcanus alone stands in the dark, on a grid of light, with a bloom: so it is in its card, and in its own project. As soon
+  // as a project holds anything else it is lit like a room, on a floor whose squares are a size you can read, and the orb is
+  // laid over it as light, behind whatever stands in front of it. Metres, Y up, the floor at 0.
+  const ORB_UP = 1.75; // where the orb's middle floats when it stands alone: its outermost ring just over the floor
+  const ORB_R = 1.45;
+  const SCALE_RANGE = [0.05, 20];
   const MODES = { move: "translate", rotate: "rotate", scale: "scale" };
+  const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 
-  // One big quad that follows the camera, the lines drawn in its shader: 1 m cells, a stronger line every 5 m, fading
-  // out with distance. Unlike a mesh of long line segments it can't be clipped away at the camera.
+  // One big quad that follows the camera, the lines drawn in its shader: cells of uCell metres, a stronger line every few,
+  // fading out with distance. Unlike a mesh of long line segments it can't be clipped away at the camera.
   const grid = new THREE.Mesh(
-    new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color("#6fe0ff") } },
+      uniforms: { uColor: { value: new THREE.Color("#6fe0ff") }, uCell: { value: 1 }, uBold: { value: 5 }, uFade: { value: new THREE.Vector2(6, 30) }, uInk: { value: new THREE.Vector2(0.22, 0.35) }, uThin: { value: 0 } },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
         void main() {
@@ -618,117 +2497,102 @@
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
+        uniform float uCell;
+        uniform float uBold;
+        uniform vec2 uFade;
+        uniform vec2 uInk;
+        uniform float uThin; // 1: lines too close together to tell apart fade away
         varying vec3 vWorld;
         float lines(vec2 p) {
-          vec2 g = abs(fract(p - 0.5) - 0.5) / fwidth(p);
-          return 1.0 - min(min(g.x, g.y), 1.0);
+          vec2 w = fwidth(p);
+          vec2 g = abs(fract(p - 0.5) - 0.5) / w;
+          return (1.0 - min(min(g.x, g.y), 1.0)) * mix(1.0, 1.0 - smoothstep(0.15, 0.6, max(w.x, w.y)), uThin);
         }
         void main() {
-          float fade = 1.0 - smoothstep(6.0, 30.0, distance(vWorld.xz, cameraPosition.xz));
-          float a = (lines(vWorld.xz) * 0.22 + lines(vWorld.xz / 5.0) * 0.35) * fade;
+          float fade = 1.0 - smoothstep(uFade.x, uFade.y, distance(vWorld.xz, cameraPosition.xz));
+          float a = (lines(vWorld.xz / uCell) * uInk.x + lines(vWorld.xz / (uCell * uBold)) * uInk.y) * fade;
           if (a < 0.01) discard;
           gl_FragColor = vec4(uColor, a);
+          #include <colorspace_fragment>
         }
       `,
       transparent: true,
       depthWrite: false,
     }),
   );
-  grid.position.y = GRID_Y;
   grid.frustumCulled = false;
+  grid.renderOrder = 2;
 
-  const mount = document.getElementById("stage");
+  // The floor of a lit project: a pool of light under what stands there, and its shadows.
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(token("surface-container-highest") || "#303639") } },
+      vertexShader: `varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform vec3 uColor; varying vec2 vAt; void main() { gl_FragColor = vec4(uColor, 1.0 - smoothstep(0.1, 1.0, length(vAt)));\n#include <colorspace_fragment>\n}`,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.5, depthWrite: false }));
+  shade.receiveShadow = true;
+  shade.renderOrder = 1;
+  const floor = new THREE.Group();
+  floor.add(pool, shade);
+  const sun = new THREE.DirectionalLight("#fff4e2", 1.9);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.radius = 4;
+  const sky = new THREE.HemisphereLight("#ffffff", "#8a8680", 0.5);
+
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(1, 1, false);
-  renderer.setClearColor(0x000000, 1);
-  mount.appendChild(renderer.domElement);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; // only when something moved
+  const DARK = new THREE.Color(0x000000);
+  const ROOM = new THREE.Color(token("surface-container-lowest") || "#0a0f12");
+  stageEl.prepend(renderer.domElement);
+  /** How large the canvas is, in px: wherever it stands (draw(), above, puts it there). */
+  const size = { w: 0, h: 0 };
 
   const scene = new THREE.Scene();
-  scene.add(grid);
+  /** What Arcanus and you made. A scene of its own, to draw all of it black where it hides the orb. */
+  const world = new THREE.Scene();
+  /** The orb moves inside its own parts; this is what the gizmo moves, turns and resizes as a whole. */
+  const rig = new THREE.Group();
+  scene.add(grid, floor, sun, sun.target, sky, world, rig);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-  camera.position.copy(homeFor(innerWidth));
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.05;
-  controls.enablePan = false;
-  controls.minDistance = 2.2;
-  controls.maxDistance = 9;
-  controls.maxPolarAngle = 1.7; // never dip under the grid
 
-  // The orb moves inside its own parts; this rig is what the gizmo moves, turns and resizes as a whole.
-  const rig = new THREE.Group();
-  scene.add(rig);
   const gizmo = new TransformControls(camera, renderer.domElement);
   gizmo.setSize(0.8);
-  gizmo.attach(rig);
   const helper = gizmo.getHelper();
   scene.add(helper);
   let dragStartScale = 1;
   gizmo.addEventListener("dragging-changed", (event) => {
     controls.enabled = !event.value;
-    dragStartScale = rig.scale.x;
+    if (event.value && clock.on) seek(T); // it stands still in your hand
+    dragStartScale = gizmo.object?.scale.x ?? 1;
   });
-  // Resizing is uniform: the orb never stretches. Of the three axes, take the one the drag actually moved.
+  // Resizing is uniform: nothing is stretched out of true. Of the three axes, take the one the drag actually moved.
   gizmo.addEventListener("objectChange", () => {
+    touch();
+    renderer.shadowMap.needsUpdate = true;
     if (gizmo.mode !== "scale") return;
-    const { x, y, z } = rig.scale;
+    const { x, y, z } = gizmo.object.scale;
     const moved = [x, y, z].reduce((a, b) => (Math.abs(Math.log(b / dragStartScale)) > Math.abs(Math.log(a / dragStartScale)) ? b : a));
-    rig.scale.setScalar(Math.min(SCALE_RANGE[1], Math.max(SCALE_RANGE[0], moved)));
+    gizmo.object.scale.setScalar(clamp(moved, SCALE_RANGE[0], SCALE_RANGE[1]));
   });
-
-  // Orbit, or a gizmo to move, rotate or resize the orb. Pressing the tool in use again goes back to orbiting.
-  let tool = "view";
-  const useTool = (next) => {
-    tool = next;
-    gizmo.enabled = next !== "view";
-    helper.visible = next !== "view";
-    if (next !== "view") gizmo.setMode(MODES[next]);
-    for (const each of tools.querySelectorAll("[data-tool]")) each.setAttribute("aria-pressed", String(each.dataset.tool === next));
-  };
-  useTool("view");
-
-  // Where the orb stands: what undo and redo step through, and what Save keeps in this artifact's own file.
-  const pose = () => ({ p: rig.position.toArray(), r: rig.rotation.toArray().slice(0, 3), s: rig.scale.x });
-  const put = (q) => {
-    rig.position.fromArray(q.p);
-    rig.rotation.set(q.r[0], q.r[1], q.r[2]);
-    rig.scale.setScalar(q.s);
-  };
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const undos = [];
-  const redos = [];
-  const kept = await arcanus.call("store.get", "orb").catch(() => null);
-  if (kept?.p && kept?.r) put(kept);
-  let saved = pose();
-  const refresh = () => {
-    button("undo").disabled = !undos.length;
-    button("redo").disabled = !redos.length;
-    button("save").disabled = same(pose(), saved);
-  };
-  gizmo.addEventListener("mouseDown", () => {
-    undos.push(pose());
-    redos.length = 0;
-  });
+  gizmo.addEventListener("change", () => touch());
   gizmo.addEventListener("mouseUp", () => {
-    if (undos.length && same(undos.at(-1), pose())) undos.pop(); // a press that moved nothing
-    refresh();
-  });
-  const step = (from, to) => {
-    to.push(pose());
-    put(from.pop());
-    refresh();
-  };
-  Object.assign(acts, {
-    tool: (next) => useTool(next === tool && next !== "view" ? "view" : next),
-    undo: () => undos.length && step(undos, redos),
-    redo: () => redos.length && step(redos, undos),
-    save: async () => {
-      const now = pose();
-      await arcanus.call("store.set", "orb", now);
-      saved = now;
-      refresh();
-    },
+    const { object } = gizmo;
+    const t = object && thingBy(object.userData.id);
+    // Only what was changed: the rest of its place is as it was.
+    if (t) standAt(t, { translate: { p: object.position.toArray() }, rotate: { q: object.quaternion.toArray() }, scale: { s: object.scale.x } }[gizmo.mode]);
   });
 
   const composer = new EffectComposer(renderer);
@@ -736,52 +2600,538 @@
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), ORB_BLOOM.strength, ORB_BLOOM.radius, ORB_BLOOM.threshold));
   composer.addPass(new OutputPass());
 
-  const fit = () => {
-    const w = innerWidth;
-    const h = innerHeight;
-    if (w < 2 || h < 2) return;
+  // The orb in a lit project: drawn by itself with its bloom, the things in front of it black, then added to the picture.
+  let glow = null;
+  const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false }));
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  const makeGlow = () => {
+    glow = new EffectComposer(renderer);
+    glow.renderToScreen = false;
+    glow.addPass({
+      enabled: true, needsSwap: false, clear: false, renderToScreen: false, setSize() {}, dispose() {},
+      render(_, __, readBuffer) {
+        renderer.setRenderTarget(readBuffer);
+        renderer.setClearColor(DARK, 1);
+        renderer.clear();
+        renderer.autoClear = false;
+        world.overrideMaterial = black;
+        renderer.render(world, camera);
+        world.overrideMaterial = null;
+        renderer.render(rig, camera);
+        renderer.autoClear = true;
+      },
+    });
+    glow.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), ORB_BLOOM.strength, ORB_BLOOM.radius, ORB_BLOOM.threshold));
+    glow.setSize(size.w, size.h);
+  };
+
+  const fitCanvas = () => {
+    const [w, h] = [stageEl.clientWidth, stageEl.clientHeight];
+    if (w < 2 || h < 2 || (w === size.w && h === size.h)) return;
+    [size.w, size.h] = [w, h];
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
+    glow?.setSize(w, h);
+    settle();
+    // A canvas that is given another size is empty: it is drawn again before anyone sees that.
+    if (drawn) drawScene(), placeMarks();
   };
-  fit();
-  new ResizeObserver(fit).observe(document.documentElement);
 
-  const orb = await loadOrb(await arcanus.call("fetch", "/orb.glb"), {
-    level: () => body.level,
-    boost: () => body.boost,
-    listen: () => (body.state === "listening" ? 1 : 0),
-    hear: () => (body.state === "listening" ? body.hear ?? 0 : 0),
-    think: () => (body.state === "thinking" ? 1 : 0),
-    on: () => body.on,
-    awake: Boolean(body.awake),
+  // ---------------------------------------------------------------- what is in it
+  /** By id: { thing, node (where it stands), box (its size, about its own floor), print (the shape it is drawn with), made,
+   *  animations, mixer, acts (by clip: the animation of its file it plays) }. */
+  const held = new Map();
+  let lit = false;
+  let orb = null;
+  let orbComing = null;
+  /** How far a drawing has to go: on demand, unless the orb is there, which never stands still. */
+  let dirty = 2;
+  const touch = () => (dirty = 2);
+  const place = (node, { p, r, s }) => {
+    node.position.fromArray(p);
+    node.rotation.set(r[0], r[1], r[2]);
+    node.scale.setScalar(s);
+  };
+  const scrap = (node) =>
+    node.traverse((o) => {
+      if (!o.isMesh && !o.isLineSegments) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat()) {
+        for (const map of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.aoMap]) map?.dispose();
+        m.dispose();
+      }
+    });
+  let onScreen = ""; // the project whose things are drawn; "" is Arcanus alone, as its card on the first page has it
+  const orbHere = () => !onScreen || now.project?.things.some((t) => t.kind === "orb" && !t.hidden);
+  const bringOrb = () =>
+    (orbComing ??= arcanus.call("fetch", "/orb.glb").then((bytes) =>
+      loadOrb(bytes, {
+        level: () => orbIs.level,
+        boost: () => orbIs.boost,
+        listen: () => (orbIs.state === "listening" ? 1 : 0),
+        hear: () => (orbIs.state === "listening" ? orbIs.hear ?? 0 : 0),
+        think: () => (orbIs.state === "thinking" ? 1 : 0),
+        on: () => orbIs.on,
+        awake: Boolean(orbIs.awake),
+      }),
+    ).then((made) => {
+      orb = made;
+      rig.add(orb.root);
+    }));
+
+  /** The thing's shape, asked for again when its print is another. What is on screen stays until the new one is here. */
+  const shape = async (it) => {
+    const { id, print } = it.thing;
+    if (it.print === print || it.asking === print) return;
+    it.asking = print;
+    try {
+      const bytes = await arcanus.call("studio.mesh", id);
+      const { scene: made, animations } = await new GLTFLoader().parseAsync(bytes, "");
+      if (held.get(id) !== it || it.asking !== print) return scrap(made);
+      made.traverse((o) => {
+        if (o.isMesh) o.castShadow = o.receiveShadow = ![o.material].flat().some((m) => m.transparent);
+      });
+      if (it.made) {
+        it.node.remove(it.made);
+        scrap(it.made);
+      }
+      Object.assign(it, { made, print, animations, mixer: animations.length ? new THREE.AnimationMixer(made) : null, acts: new Map(), box: new THREE.Box3().setFromObject(made) });
+      it.node.add(made);
+    } catch (err) {
+      if (held.get(id) === it) say(`${it.thing.name} can't be drawn: ${err.message}`, null, true);
+      it.print = print; // not again until it is another
+    }
+  };
+  /** Everything where it is at the moment the timeline is at, or where it rests. */
+  const pose = (still = resting()) => {
+    if (!onScreen || now.project?.id !== onScreen) return;
+    for (const it of held.values()) {
+      if (gizmo.dragging && gizmo.object === it.node) continue;
+      const clips = motionFor(it.thing);
+      place(it.node, it.thing.pose);
+      if (!still && clips.length) {
+        const { p, q, s } = offsetOf(clips, T);
+        it.node.position.set(...it.thing.pose.p.map((n, i) => n + p[i]));
+        it.node.quaternion.multiply(new THREE.Quaternion(...q));
+        it.node.scale.multiplyScalar(s);
+      }
+      if (it.mixer) poseFile(it, clips.filter((c) => c.move === "file" && it.animations[c.clip ?? 0]));
+    }
+    if (lit) renderer.shadowMap.needsUpdate = true;
+    touch();
+  };
+  /** The animations its file came with: of those on its track the one that began last has it. */
+  const poseFile = (it, own) => {
+    for (const [id, act] of it.acts) {
+      const clip = own.find((c) => c.id === id);
+      if (clip && (clip.clip ?? 0) === act.of) continue;
+      act.action.stop();
+      it.mixer.uncacheAction(act.action.getClip());
+      it.acts.delete(id);
+    }
+    const at = own.map((clip) => playAt(clip, T));
+    const last = at.findLastIndex((u, i) => u !== null && (T >= own[i].at || !at.some((v, j) => v !== null && j < i)));
+    own.forEach((clip, i) => {
+      // Its own copy: the same one may be on the track twice.
+      if (!it.acts.has(clip.id)) it.acts.set(clip.id, { of: clip.clip ?? 0, action: it.mixer.clipAction(it.animations[clip.clip ?? 0].clone()).play() });
+      const { action } = it.acts.get(clip.id);
+      action.setEffectiveWeight(i === last ? 1 : 0);
+      action.time = Math.min(action.getClip().duration, (clip.from ?? 0) + (at[i] ?? 0));
+    });
+    it.mixer.update(0);
+  };
+
+  /** Arcanus alone, on the first page. The project that was open stays drawn out of sight: it is there again at once. */
+  const alone = () => {
+    if (onScreen === "" && drawn) return;
+    if (later) takePicture(); // left before it was taken
+    onScreen = "";
+    world.visible = false;
+    rig.visible = true;
+    place(rig, { p: [0, ORB_UP, 0], r: [0, 0, 0], s: 1 });
+    void bringOrb().then(touch);
+    setPicked();
+    light();
+    frame(null, false);
+  };
+  const sync = async () => {
+    const { project } = now;
+    if (!project || now.page !== "editor") return alone();
+    const fresh = onScreen !== project.id;
+    onScreen = project.id;
+    world.visible = true;
+    if (fresh) tool = "view";
+    for (const [id, it] of held) {
+      if (project.things.some((t) => t.id === id)) continue;
+      held.delete(id);
+      if (it.node === rig) continue;
+      world.remove(it.node);
+      scrap(it.node);
+    }
+    let more = false;
+    for (const thing of project.things) {
+      let it = held.get(thing.id);
+      if (!it) {
+        const node = thing.kind === "orb" ? rig : new THREE.Group();
+        held.set(thing.id, (it = { node, box: null, print: "" }));
+        if (node !== rig) world.add(node);
+        more = true;
+      }
+      it.node.userData.id = thing.id;
+      it.thing = thing;
+      it.node.visible = !thing.hidden;
+    }
+    rig.visible = Boolean(orbHere());
+    if (orbHere()) void bringOrb().then(touch);
+    pose();
+    setPicked();
+    if (fresh) light();
+    await Promise.all([...held.values()].filter((it) => it.thing.kind !== "orb").map(shape));
+    if (onScreen !== project.id || project !== now.project) return; // a newer one is on its way
+    light();
+    settle();
+    pose();
+    setPicked();
+    if (fresh || more) frame(null, !fresh);
+    touch();
+    pictureLater();
+  };
+
+  /** A box round one thing: where it is now, or where it rests. */
+  const orbBox = new THREE.Box3();
+  const resting3 = new THREE.Object3D();
+  const boxOf = (it, rests) => {
+    let node = it.node;
+    if (rests) place((node = resting3), it.thing.pose);
+    node.updateMatrixWorld(true);
+    if (it.node === rig) return orbBox.setFromCenterAndSize(node.position, new THREE.Vector3().setScalar(2 * ORB_R * node.scale.x)).clone();
+    return it.box ? it.box.clone().applyMatrix4(node.matrixWorld) : new THREE.Box3();
+  };
+  /** Round all of it, as it rests: the light, the floor and the view don't change as things move. Or round one, where it is. */
+  const around = (only) => {
+    const all = new THREE.Box3();
+    if (!onScreen) all.setFromCenterAndSize(rig.position, new THREE.Vector3().setScalar(2 * ORB_R));
+    else for (const it of held.values()) if (only ? it.thing.id === only : !it.thing.hidden) all.union(boxOf(it, !only));
+    if (all.isEmpty()) all.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0.6, 0.5));
+    const ball = all.getBoundingSphere(new THREE.Sphere());
+    ball.radius = Math.max(ball.radius, 0.002);
+    return { all, ball };
+  };
+
+  /** Lit like a room, or the orb in the dark; and everything whose size goes by how big the project is. */
+  let room = null;
+  const light = () => {
+    lit = Boolean(onScreen) && ([...held.values()].some((it) => it.thing.kind !== "orb" && !it.thing.hidden) || !now.project.things.some((t) => !t.hidden));
+    floor.visible = sun.visible = sky.visible = lit;
+    if (lit && !room) {
+      // Light from all round, or metal is black.
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const box = new RoomEnvironment();
+      room = pmrem.fromScene(box, 0.04).texture;
+      box.dispose();
+      pmrem.dispose();
+    }
+    scene.environment = lit ? room : null;
+    scene.environmentIntensity = 0.45;
+    renderer.toneMapping = lit ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    const u = grid.material.uniforms;
+    const own = !lit && (!onScreen || now.project.home);
+    const { ball, all } = around();
+    const r = own ? 2 : Math.max(ball.radius, Math.hypot(ball.center.x, ball.center.z) * 0.2);
+    // A square is 1 cm, 10 cm, 1 m or 10 m: the one there are a few to a dozen of across what stands there.
+    const ten = 10 ** Math.floor(Math.log10(r));
+    const side = own ? 1 : r / ten < 2.5 ? ten / 10 : ten;
+    u.uCell.value = side;
+    u.uBold.value = own ? 5 : 10;
+    u.uThin.value = own ? 0 : 1;
+    u.uFade.value.set(own ? 6 : r * 3, own ? 30 : r * 14);
+    u.uInk.value.set(lit ? 0.1 : 0.22, lit ? 0.2 : 0.35);
+    u.uColor.value.set(lit ? token("on-surface-variant") || "#bfc8cc" : "#6fe0ff");
+    grid.scale.setScalar(own ? 200 : r * 40);
+    cell.textContent = own || !now.project?.things.length ? "" : `One square: ${side >= 1 ? `${tidy(side)} m` : side >= 0.01 ? `${tidy(side * 100)} cm` : `${tidy(side * 1000)} mm`}`;
+    camera.near = own ? 0.1 : r / 60;
+    camera.far = own ? 100 : r * 60;
+    camera.updateProjectionMatrix();
+    controls.minDistance = own ? 2.2 : r * 0.15;
+    controls.maxDistance = own ? 9 : r * 14;
+    controls.enablePan = !own;
+    controls.maxPolarAngle = own ? 1.7 : 1.56; // never under the floor
+    if (!lit) return;
+    floor.position.set(ball.center.x, 0, ball.center.z);
+    pool.scale.setScalar(r * 5);
+    shade.scale.setScalar(r * 5);
+    const reach = ball.radius * 1.25;
+    sun.position.set(ball.center.x + reach * 0.8, Math.max(all.max.y, 0) + reach * 1.6, ball.center.z + reach * 1.2);
+    sun.target.position.copy(ball.center);
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach * 0.05, far: reach * 6 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = reach * 0.003;
+    renderer.shadowMap.needsUpdate = true;
+  };
+
+  // ---------------------------------------------------------------- the view
+  let glide = null;
+  /** Arcanus alone: closer in its card, where it has little room, and from the front on a phone. */
+  const homeFor = () => (!onScreen && !now.behind ? new THREE.Vector3(0, 0.5, 4.1) : size.w <= 720 ? new THREE.Vector3(0, 0.15, 5.8) : new THREE.Vector3(0, 2.4, 4.2));
+  /** The part of the canvas that is seen: all of it, or behind a phone's chat what is between its header and its messages. */
+  const freeRoom = () => {
+    const top = now.behind && chat.head ? chat.head + 8 : 0;
+    return { x: 0, y: top, w: size.w, h: Math.max(120, size.h - top - (now.behind && chat.foot ? chat.foot + 4 : 0)) };
+  };
+  /** How far the picture is moved to have what stands there in the middle of that, in px, and where that is going. Arcanus
+   *  alone stays in the middle, as it always was. */
+  const shift = { x: 0, y: 0, to: [0, 0] };
+  /** The room it was last fitted to, until you move the view yourself or look at one thing. */
+  let whole = null;
+  const settle = () => {
+    if (!size.w) return;
+    const { y, w, h } = freeRoom();
+    shift.to = lit && now.behind ? [0, y + h / 2 - size.h / 2] : [0, 0];
+    if (!drawn || calm.matches || !now.behind) [shift.x, shift.y] = shift.to;
+    aim();
+    // Seen whole, and there is more or less room for it now (a section opened, the timeline pulled up): seen whole again.
+    if (whole && (Math.abs(w / whole.w - 1) > 0.02 || Math.abs(h / whole.h - 1) > 0.02)) frame(null, false);
+    touch();
+  };
+  /** Where the camera stands to see all of it, or one thing, in the room there is or in `within`. */
+  const viewOf = (only, room = 1.15, within = freeRoom()) => {
+    if (!lit && !only && (!onScreen || now.project.home)) {
+      const target = new THREE.Vector3(0, ORB_UP, 0);
+      return { target, at: homeFor().add(target) };
+    }
+    const { ball } = around(only);
+    const { w, h } = within;
+    const tall = Math.tan(camera.fov / 2 / rad);
+    const half = Math.min(Math.atan((tall * h) / size.h), Math.atan((tall * camera.aspect * w) / size.w));
+    const from = only ? camera.position.clone().sub(controls.target).normalize() : new THREE.Vector3(0.55, 0.5, 1).normalize();
+    return { target: ball.center.clone(), at: ball.center.clone().addScaledVector(from, (ball.radius / Math.sin(half)) * room) };
+  };
+  const frame = (only, smoothly) => {
+    const { target, at } = viewOf(only);
+    whole = only ? null : freeRoom();
+    if (smoothly && !calm.matches) glide = { from: [camera.position.clone(), controls.target.clone()], to: [at, target], since: performance.now() };
+    else {
+      glide = null;
+      camera.position.copy(at);
+      controls.target.copy(target);
+      controls.update();
+    }
+    touch();
+  };
+  controls.addEventListener("start", () => (glide = whole = null));
+
+  // ---------------------------------------------------------------- what is picked
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: token("primary") || "#6fe0ff", transparent: true, opacity: 0.9, toneMapped: false }));
+  const marks = [...document.querySelectorAll(".mm")];
+  /** What the tools work on: what is picked, or the only thing there is, or the last one. */
+  const subject = () => (onScreen ? held.get(now.picked) ?? [...held.values()].filter((it) => !it.thing.hidden).at(-1) : undefined);
+  const setPicked = () => {
+    const it = onScreen ? held.get(now.picked) : undefined;
+    const boxed = it && it.node !== rig && it.box && !it.thing.hidden ? it : null;
+    edges.removeFromParent();
+    if (boxed) {
+      boxed.box.getSize(edges.scale);
+      boxed.box.getCenter(edges.position);
+      boxed.node.add(edges);
+    }
+    const [sizes, unit] = [boxed?.thing.measures.split(" × ") ?? [], boxed?.thing.measures.split(" ").at(-1)];
+    marks.forEach((mark, i) => {
+      mark.hidden = sizes.length !== 3;
+      if (!mark.hidden) mark.textContent = sizes[i].endsWith(unit) ? sizes[i] : `${sizes[i]} ${unit}`;
+    });
+    useTool(tool);
+  };
+  const useTool = (next) => {
+    const it = subject();
+    const was = tool;
+    tool = it ? next : "view";
+    const on = tool !== "view";
+    if (!on) gizmo.detach(); // or it holds on to a thing that is gone by the next frame
+    else if (gizmo.object !== it.node) gizmo.attach(it.node);
+    gizmo.enabled = on;
+    helper.visible = on;
+    if (on) gizmo.setMode(MODES[tool]);
+    if (was !== tool && onScreen) drawTools();
+    touch();
+  };
+  const snapTo = (on) => {
+    gizmo.setTranslationSnap(on ? grid.material.uniforms.uCell.value : null);
+    gizmo.setRotationSnap(on ? Math.PI / 12 : null);
+  };
+  addEventListener("keydown", (event) => event.key === "Shift" && snapTo(true));
+  addEventListener("keyup", (event) => event.key === "Shift" && snapTo(false));
+  addEventListener("blur", () => snapTo(false));
+
+  // A press that didn't turn the view picks what is under it, or nothing.
+  const ray = new THREE.Raycaster();
+  let pressed = null;
+  renderer.domElement.addEventListener("pointerdown", (event) => {
+    if (document.activeElement?.matches("input, [data-key]")) document.activeElement.blur(); // the keys are the view's now
+    pressed = event.isPrimary && event.button === 0 && !(gizmo.enabled && gizmo.axis) ? [event.clientX, event.clientY] : null;
   });
-  rig.add(orb.root);
-  fallback.hidden = true;
-  for (const name of ["view", "move", "rotate", "scale"]) button(name).disabled = false;
-  refresh();
+  renderer.domElement.addEventListener("pointerup", (event) => {
+    if (!onScreen || !pressed || Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) > 5) return;
+    pressed = null;
+    ray.setFromCamera(new THREE.Vector2((event.offsetX / size.w) * 2 - 1, 1 - (event.offsetY / size.h) * 2), camera);
+    let [closest, id] = [Infinity, ""];
+    for (const it of held.values()) {
+      if (it.thing.hidden) continue;
+      if (it.node === rig) {
+        const at = ray.ray.intersectSphere(new THREE.Sphere(rig.position, ORB_R * 0.8 * rig.scale.x), new THREE.Vector3());
+        if (at && at.distanceTo(camera.position) < closest) [closest, id] = [at.distanceTo(camera.position), it.thing.id];
+      } else if (it.made) {
+        const hit = ray.intersectObject(it.made, true)[0];
+        if (hit && hit.distance < closest) [closest, id] = [hit.distance, it.thing.id];
+      }
+    }
+    chosen = null;
+    if (id !== now.picked) pickNow(id);
+    draw();
+  });
 
-  // While a model works the sphere draws only `cap` frames a second: drawing and the models share one machine, and a
-  // sphere at full rate leaves the reply a fraction of its speed (src/modules/sphere/pace.ts has the measurements).
-  const clock = new THREE.Clock();
+  // ---------------------------------------------------------------- a project's small picture, for its card
+  const taken = new Map(); // by project: what it looked like when its picture was taken
+  let later = 0;
+  const looks = () => now.project.things.filter((t) => !t.hidden).map((t) => [t.print, t.pose.p, t.pose.r, t.pose.s].join()).join(";");
+  const pictureLater = () => {
+    const { id, home: own } = now.project;
+    if (own) return; // it is in its card itself
+    if (!taken.has(id) && here()?.thumb) taken.set(id, looks());
+    clearTimeout(later);
+    later = taken.get(id) === looks() ? 0 : setTimeout(takePicture, 1500);
+  };
+  const takePicture = () => {
+    const { project } = now;
+    clearTimeout(later);
+    later = 0;
+    if (!project || onScreen !== project.id || gizmo.dragging || document.hidden || !size.w || (orbHere() && (!orb || !orbIs.on))) return;
+    if ([...held.values()].some((it) => it.node !== rig && !it.thing.hidden && !it.box)) return; // still coming
+    taken.set(project.id, looks());
+    const was = [camera.position.clone(), controls.target.clone(), helper.visible];
+    const wide = Math.min(size.w, size.h * 1.6); // the part of it that the card shows
+    pose(true); // as it rests, not in the middle of a move
+    const { target, at } = viewOf(null, 1.02, { w: wide, h: wide / 1.6 });
+    helper.visible = edges.visible = false;
+    camera.clearViewOffset();
+    camera.position.copy(at);
+    camera.lookAt(target);
+    drawScene();
+    const small = document.createElement("canvas");
+    [small.width, small.height] = [480, 300];
+    const { width, height } = renderer.domElement;
+    const w = Math.min(width, height * 1.6);
+    small.getContext("2d").drawImage(renderer.domElement, (width - w) / 2, (height - w / 1.6) / 2, w, w / 1.6, 0, 0, 480, 300);
+    camera.position.copy(was[0]);
+    camera.lookAt(was[1]);
+    aim();
+    helper.visible = was[2];
+    edges.visible = true;
+    pose();
+    drawScene(); // the same frame: the picture's is never presented
+    const webp = small.toDataURL("image/webp", 0.8);
+    void call("studio.thumb", project.id, webp.startsWith("data:image/webp") ? webp : small.toDataURL("image/jpeg", 0.8));
+  };
+
+  // ---------------------------------------------------------------- drawing it
+  const drawScene = () => {
+    grid.position.set(camera.position.x, 0, camera.position.z);
+    camera.updateMatrixWorld();
+    const bright = rig.visible && orb;
+    if (!lit) {
+      renderer.setClearColor(DARK, 1);
+      return composer.render();
+    }
+    rig.visible = false;
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(ROOM, 1);
+    renderer.render(scene, camera);
+    rig.visible = Boolean(orbHere());
+    if (!bright) return;
+    if (!glow) makeGlow();
+    glow.render();
+    plate.material.map = glow.readBuffer.texture;
+    renderer.setRenderTarget(null);
+    renderer.autoClear = false;
+    renderer.render(plate, flat);
+    renderer.autoClear = true;
+  };
+  const aim = () => (shift.x || shift.y ? camera.setViewOffset(size.w, size.h, -shift.x, -shift.y, size.w, size.h) : camera.clearViewOffset());
+  const corner = new THREE.Vector3();
+  const onStage = (x, y, z, it) => (corner.set(x, y, z).applyMatrix4(it.node.matrixWorld).project(camera), [((corner.x + 1) / 2) * size.w, ((1 - corner.y) / 2) * size.h, corner.z > 1]);
+  /** The sizes, just outside the edges of the box they are of: its width and depth at the foot nearest you, its height
+   *  beside it. None on something too small on screen to tell them apart. */
+  const placeMarks = () => {
+    const it = held.get(now.picked);
+    if (marks[0].hidden || !it?.box) return;
+    const { min, max } = it.box;
+    const local = it.node.worldToLocal(camera.position.clone());
+    const [x, z] = [local.x > (min.x + max.x) / 2 ? max.x : min.x, local.z > (min.z + max.z) / 2 ? max.z : min.z];
+    const at = [[(min.x + max.x) / 2, min.y, z], [x, min.y, (min.z + max.z) / 2], [x, (min.y + max.y) / 2, z === max.z ? min.z : max.z]];
+    const spots = at.map((p) => onStage(...p, it));
+    const [cx, cy] = onStage((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2, it);
+    const far = spots.map(([px, py]) => Math.hypot(px - cx, py - cy) || 1);
+    const small = Math.max(...far) < 28;
+    marks.forEach((mark, i) => {
+      const [px, py, behind] = spots[i];
+      mark.style.transform = `translate(${px + ((px - cx) / far[i]) * 30}px, ${py + ((py - cy) / far[i]) * 14}px) translate(-50%, -50%)`;
+      mark.style.visibility = behind || small ? "hidden" : "";
+    });
+  };
+
+  // While a model works the orb draws only `cap` frames a second: drawing and the models share one machine, and an orb at
+  // full rate leaves the reply a fraction of its speed (src/modules/sphere/pace.ts has the measurements).
+  const beats = new THREE.Clock();
   let last = 0;
   let drawn = false;
-  const render = (now = 0) => {
+  /** Scrolled out of sight on the first page, or its card left out by a filter: there is nothing to draw it for. */
+  let inSight = true;
+  new IntersectionObserver((all) => ((inSight = all.at(-1).isIntersecting), touch())).observe(stageEl);
+  const render = (at = 0) => {
     requestAnimationFrame(render);
-    if (body.cap > 0 && now - last < 1000 / body.cap - 2) return; // 2 ms: a frame a hair early still counts
-    last = now;
-    controls.update();
-    grid.position.x = camera.position.x;
-    grid.position.z = camera.position.z;
-    orb.update(Math.min(clock.getDelta(), 0.1)); // 0.1 s: a held frame is ~0.08 s, and the orb must not slow down for it
-    composer.render();
+    if (!size.w || (drawn && (!inSight || (now.sheet !== null && onScreen)))) return; // a blueprint is in its place
+    if (orbIs.cap > 0 && at - last < 1000 / orbIs.cap - 2) return; // 2 ms: a frame a hair early still counts
+    last = at;
+    if (glide) {
+      const t = Math.min(1, (performance.now() - glide.since) / 500);
+      camera.position.lerpVectors(glide.from[0], glide.to[0], smooth(t));
+      controls.target.lerpVectors(glide.from[1], glide.to[1], smooth(t));
+      if (t === 1) glide = null;
+      touch();
+    }
+    if (shift.x !== shift.to[0] || shift.y !== shift.to[1]) {
+      const closer = (from, to) => (Math.abs(to - from) < 0.5 ? to : from + (to - from) * 0.18);
+      [shift.x, shift.y] = [closer(shift.x, shift.to[0]), closer(shift.y, shift.to[1])];
+      aim();
+      touch();
+    }
+    if (controls.update()) touch();
+    const alive = rig.visible && orb;
+    const step = Math.min(beats.getDelta(), 0.1); // 0.1 s: a held frame is ~0.08 s, and the orb must not slow down for it
+    if (alive) orb.update(step);
+    if (!alive && dirty <= 0) return;
+    dirty -= 1;
+    drawScene();
+    placeMarks();
     // The next frame starts once this one is presented, which is when it can be seen: the greeting waits for that.
     if (!drawn) {
       drawn = true;
+      fallback.hidden = true;
       requestAnimationFrame(stage);
     }
   };
-  clock.getDelta();
+
+  await ready;
+  // Arcanus is what you came to see: the first frame waits for it, not for the rest.
+  space = { settle, pose, sync: () => void sync(), picked: setPicked, fit: (only) => frame(only ?? null, true), tool: (next) => useTool(next === tool && next !== "view" ? "view" : next) };
+  fitCanvas();
+  new ResizeObserver(fitCanvas).observe(stageEl);
+  void sync();
+  if (orbHere()) await bringOrb();
+  if (!drawn) frame(null, false);
+  if (now.page === "editor") drawTools();
+  beats.getDelta();
   render();
 </script>

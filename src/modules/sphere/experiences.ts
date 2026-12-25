@@ -1,8 +1,8 @@
-// The pane and the AR page talk to saved experiences.
+// View in AR and the AR page talk to the projects saved for phones.
 // On this computer the server keeps them, so a phone that opens the page can load the same ones.
 // On a host with no disk (Vercel), they go in Arcanus's own files: .arcanus/ar in this browser.
 import { readBytes, readFile, removeFile, writeBytes, writeFile } from "@/modules/workspace";
-import { experienceName, imageMime, MAX_EXPERIENCES, MAX_IMAGE_BYTES, WORLD_ID, type Experience, type ExperienceType, validExperienceId } from "./experience";
+import { experienceName, imageMime, isGlb, MAX_EXPERIENCES, MAX_IMAGE_BYTES, MAX_MODEL_BYTES, WORLD_ID, type Experience, type ExperienceType, validExperienceId } from "./experience";
 
 const HEADERS = { "x-arcanus": "ar" };
 const LOCAL = "arcanus-ar-browser";
@@ -10,6 +10,8 @@ const DIR = ".arcanus/ar";
 const INDEX = `${DIR}/index.json`;
 
 export type ExperienceDetail = Experience & { image: string | null };
+/** A project for phones. No image: the one it was saved with before stays. */
+export type Published = { name: string; type: ExperienceType; orb: boolean; image?: Blob; model?: Blob };
 
 type Row = Experience & { mime?: string; file?: string };
 
@@ -17,7 +19,8 @@ function diskless(status: number, message: string) {
   return status === 501 || /store files|ENOENT|no such file or directory/i.test(message);
 }
 
-function onThisDevice() {
+/** Saved ones stay in this browser: no phone can load them. */
+export function onThisDevice() {
   try {
     if (localStorage.getItem(LOCAL) === "1") return true;
   } catch {
@@ -64,19 +67,7 @@ function saveIndex(items: Row[]) {
   return writeFile(INDEX, JSON.stringify(items));
 }
 
-function ext(mime: string) {
-  if (mime === "image/png") return "png";
-  if (mime === "image/webp") return "webp";
-  return "jpg";
-}
-
-function fileName(name: string, id: string, mime: string) {
-  const safe = name.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
-  return `${safe || "image"}-${id}.${ext(mime)}`;
-}
-
-async function bytesOf(blob: Blob): Promise<{ bytes: Uint8Array; mime: string }> {
-  if (blob.size === 0) throw new Error("Image tracking needs a target image.");
+async function imageOf(blob: Blob): Promise<{ bytes: Uint8Array; mime: string }> {
   if (blob.size > MAX_IMAGE_BYTES) throw new Error("That image is over 6 MB.");
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const mime = imageMime(bytes);
@@ -93,89 +84,44 @@ function asDataUrl(bytes: Uint8Array, mime: string): Promise<string> {
   });
 }
 
-function newId() {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+const modelPath = (id: string) => `${DIR}/${id}.glb`;
 
-async function putImage(row: Row, bytes: Uint8Array) {
-  const items = (await loadIndex()).filter((item) => item.id !== row.id);
-  if (items.length >= MAX_EXPERIENCES) throw new Error("24 experiences is the limit. Delete one first.");
-  const file = fileName(row.name, row.id, row.mime ?? "image/jpeg");
-  await writeBytes(`${DIR}/${file}`, bytes);
-  await saveIndex([...items, { ...row, file }]);
-  return file;
-}
-
-async function createInFiles(fields: { name: string; type: ExperienceType; image?: Blob }): Promise<Experience> {
-  const name = experienceName(fields.name);
+async function publishInFiles(id: string, { name: said, type, orb, image, model }: Published): Promise<Experience> {
+  const name = experienceName(said);
   if (!name) throw new Error("Give it a name, up to 60 characters.");
-  if (fields.type !== "world" && fields.type !== "image") throw new Error("Choose world tracking or image tracking.");
   const items = await loadIndex();
-  if (items.length >= MAX_EXPERIENCES) throw new Error("24 experiences is the limit. Delete one first.");
-  const id = newId();
-  if (fields.type === "image") {
-    if (!fields.image) throw new Error("Image tracking needs a target image.");
-    const { bytes, mime } = await bytesOf(fields.image);
-    await putImage({ id, name, type: "image", mime }, bytes);
-  } else {
-    await saveIndex([...items, { id, name, type: "world" }]);
-  }
-  return { id, name, type: fields.type };
-}
-
-async function listedFromFiles(): Promise<Experience[]> {
-  return (await loadIndex()).map(({ id, name, type }) => ({ id, name, type }));
+  const was = items.find((item) => item.id === id);
+  if (!was && items.length >= MAX_EXPERIENCES) throw new Error(`${MAX_EXPERIENCES} experiences is the limit. Take one off first.`);
+  const row: Row = { id, name, type, orb, ...(model ? { model: true } : {}), ...(was?.mime ? { mime: was.mime, file: was.file } : {}) };
+  if (image) {
+    const { bytes, mime } = await imageOf(image);
+    Object.assign(row, { mime, file: `${id}.img` });
+    await writeBytes(`${DIR}/${id}.img`, bytes);
+  } else if (type === "image" && !row.file) throw new Error("Image tracking needs a target image.");
+  if (model) {
+    const bytes = new Uint8Array(await model.arrayBuffer());
+    if (bytes.length > MAX_MODEL_BYTES || !isGlb(bytes)) throw new Error("That project is too large for a phone.");
+    await writeBytes(modelPath(id), bytes);
+  } else if (was?.model) await removeFile(modelPath(id)).catch(() => undefined);
+  await saveIndex(was ? items.map((item) => (item.id === id ? row : item)) : [...items, row]);
+  return { id, name, type, orb, model: !!model };
 }
 
 async function readFromFiles(id: string): Promise<ExperienceDetail | null> {
   const row = (await loadIndex()).find((item) => item.id === id);
   if (!row) return null;
-  if (row.type !== "image" || !row.file) return { id: row.id, name: row.name, type: row.type, image: null };
-  const bytes = await readBytes(`${DIR}/${row.file}`);
-  if (!bytes) return { id: row.id, name: row.name, type: row.type, image: null };
-  return { id: row.id, name: row.name, type: row.type, image: await asDataUrl(bytes, row.mime ?? "image/jpeg") };
-}
-
-async function updateInFiles(id: string, fields: { name?: string; image?: Blob }): Promise<Experience> {
-  const items = await loadIndex();
-  const index = items.findIndex((item) => item.id === id);
-  const current = items[index];
-  if (!current) throw new Error("That experience is not on this computer.");
-  const next: Row = { ...current };
-  if (fields.name !== undefined) {
-    const name = experienceName(fields.name);
-    if (!name) throw new Error("Give it a name, up to 60 characters.");
-    next.name = name;
-  }
-  if (fields.image) {
-    if (current.type !== "image") throw new Error("World tracking has no target image.");
-    const { bytes, mime } = await bytesOf(fields.image);
-    if (current.file) await removeFile(`${DIR}/${current.file}`).catch(() => undefined);
-    next.mime = mime;
-    next.file = fileName(next.name, next.id, mime);
-    await writeBytes(`${DIR}/${next.file}`, bytes);
-  }
-  items[index] = next;
-  await saveIndex(items);
-  return { id: next.id, name: next.name, type: next.type };
+  const { mime, file, ...rest } = row;
+  const bytes = row.type === "image" && file ? await readBytes(`${DIR}/${file}`) : null;
+  return { ...rest, image: bytes ? await asDataUrl(bytes, mime ?? "image/jpeg") : null };
 }
 
 async function deleteInFiles(id: string) {
   const items = await loadIndex();
   const current = items.find((item) => item.id === id);
-  if (!current) throw new Error("That experience is not on this computer.");
+  if (!current) return;
   if (current.file) await removeFile(`${DIR}/${current.file}`).catch(() => undefined);
+  if (current.model) await removeFile(modelPath(id)).catch(() => undefined);
   await saveIndex(items.filter((item) => item.id !== id));
-}
-
-function form(fields: { name?: string; type?: string; image?: Blob }) {
-  const body = new FormData();
-  if (fields.name !== undefined) body.set("name", fields.name);
-  if (fields.type !== undefined) body.set("type", fields.type);
-  if (fields.image) body.set("image", fields.image);
-  return body;
 }
 
 async function fromServer<T>(path: string, init: RequestInit): Promise<T> {
@@ -200,7 +146,7 @@ export function listSavedExperiences(): Promise<Experience[]> {
       fromServer<{ experiences: Experience[] }>("/api/ar", { cache: "no-store" }).then((data) =>
         Array.isArray(data.experiences) ? data.experiences.filter((item) => item.id !== WORLD_ID && validExperienceId(item.id)) : [],
       ),
-    listedFromFiles,
+    loadIndex,
   );
 }
 
@@ -217,32 +163,35 @@ export async function readExperience(id: string): Promise<ExperienceDetail | nul
   }
 }
 
-async function mirror(made: Experience, fields: { type: ExperienceType; image?: Blob }) {
-  if (fields.type === "image" && fields.image) {
-    const { bytes, mime } = await bytesOf(fields.image);
-    await putImage({ ...made, mime }, bytes);
-    return;
+/** The things of a saved project, as one .glb. */
+export async function readExperienceModel(id: string): Promise<ArrayBuffer> {
+  if (!onThisDevice()) {
+    const res = await fetch(`/api/ar/${encodeURIComponent(id)}/model`, { headers: HEADERS, cache: "no-store" });
+    if (res.ok) return res.arrayBuffer();
+    if (res.status !== 404 && res.status !== 501) throw new Error("Could not load what is in this project.");
   }
-  const items = (await loadIndex()).filter((item) => item.id !== made.id);
-  await saveIndex([...items, made]);
+  const bytes = await readBytes(modelPath(id));
+  if (!bytes) throw new Error("What is in this project is gone. Put it on your phone again from the AR Engine.");
+  return bytes.slice().buffer;
 }
 
-export function createSavedExperience(fields: { name: string; type: "world" | "image"; image?: Blob }): Promise<Experience> {
-  return orFiles(() => fromServer<Experience>("/api/ar", { method: "POST", body: form(fields) }).then(async (made) => {
-    await mirror(made, fields).catch(() => undefined);
-    return made;
-  }), () => createInFiles(fields));
-}
-
-export function updateSavedExperience(id: string, fields: { name?: string; image?: Blob }): Promise<Experience> {
+/** Save a project for phones, or what changed in it. Its link stays the same. */
+export function publishExperience(id: string, what: Published): Promise<Experience> {
+  const body = new FormData();
+  body.set("name", what.name);
+  body.set("type", what.type);
+  body.set("orb", what.orb ? "1" : "0");
+  if (what.image) body.set("image", what.image);
+  if (what.model) body.set("model", what.model);
   return orFiles(
-    () => fromServer<Experience>(`/api/ar/${encodeURIComponent(id)}`, { method: "PATCH", body: form(fields) }),
-    () => updateInFiles(id, fields),
+    () => fromServer<Experience>(`/api/ar/${encodeURIComponent(id)}`, { method: "PUT", body }),
+    () => publishInFiles(id, what),
   );
 }
 
 export async function deleteSavedExperience(id: string) {
-  await orFiles(async () => {
-    await fromServer(`/api/ar/${encodeURIComponent(id)}`, { method: "DELETE" });
-  }, () => deleteInFiles(id));
+  await orFiles(
+    async () => void (await fromServer(`/api/ar/${encodeURIComponent(id)}`, { method: "DELETE" })),
+    () => deleteInFiles(id),
+  );
 }

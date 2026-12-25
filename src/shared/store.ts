@@ -52,6 +52,8 @@ export interface Engine {
   state: Store<LoadState>;
   /** Load on first use, not at boot. A second WebGPU model beside SmolLM2 crashes the tab. */
   later?: boolean;
+  /** What a `later` one waits for, as the boot log says it. Moonshine's by default: "when you talk". */
+  waits?: string;
   /** Start loading. Safe to call again, and the way to retry after an error. */
   start(): void;
 }

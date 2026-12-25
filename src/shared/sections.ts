@@ -31,18 +31,18 @@ const SEARCH = "search-engine.html";
 export const chatDocks = (artifact: string) => artifact === EDITOR;
 /** The code editor has the chat as one of its tabs, among the files. */
 export const chatInTabs = (s: View) => !s.narrow && chatDocks(s.artifact) && s.chat && s.chatTab;
-/** The AR Engine is Arcanus's body, and the chat is part of it: always there, minimized at most, never closed. "" is the tab
- *  shown at the start, the same one. */
-export const chatBuiltIn = (artifact: string) => ["", AR_ENGINE].includes(artifact);
-/** The artifacts the whole chat is drawn with: floating over the AR Engine, docked beside the code editor. A phone has no room beside. */
-export const hasChat = (artifact: string, narrow = false) => chatBuiltIn(artifact) || (!narrow && chatDocks(artifact));
+/** On a phone the chat's page has Arcanus's body behind it: the AR Engine, drawn with nothing but what stands in it, and the
+ *  chat over it. "" is the tab shown at the start, the same one. In a wide window nothing is over it (hasBar). */
+export const chatBuiltIn = (artifact: string, narrow: boolean) => narrow && ["", AR_ENGINE].includes(artifact);
+/** The artifacts the whole chat is drawn with: docked beside the code editor, and on a phone, which has no room beside, over the AR Engine. */
+export const hasChat = (artifact: string, narrow = false) => chatBuiltIn(artifact, narrow) || (!narrow && chatDocks(artifact));
 /** The ones with a search field of their own. Of the chat they have only its message box, in that field's place, with the
  *  answer under it (shared/bar.ts); the conversation is in the chat's own tab. */
-export const hasBar = (artifact: string) => [SEARCH, MAP, GRAPH].includes(artifact);
+export const hasBar = (artifact: string) => ["", AR_ENGINE, SEARCH, MAP, GRAPH].includes(artifact);
 
 /** The section a page is in, or null when it is closed. The chat's is the Artifacts'. */
 export function sectionOf(s: View, page: Page): Section | null {
-  if (page === "chat") return s.chat || s.artifact === CHAT || chatBuiltIn(s.artifact) ? (sectionOf(s, "artifacts") ?? "center") : null;
+  if (page === "chat") return s.chat || s.artifact === CHAT || chatBuiltIn(s.artifact, s.narrow) ? (sectionOf(s, "artifacts") ?? "center") : null;
   return SECTIONS.find((k) => s[k] === page) ?? null;
 }
 
@@ -69,13 +69,13 @@ export function shownAt(s: View, page: Page): Section | null {
   return home;
 }
 
-/** A wide window shows the chat: its tab is the one in use, or the AR Engine, or it is open over the artifact that is. Among
+/** A wide window shows the chat: its tab is the one in use, or it is open with the artifact that is. Among
  *  the code editor's tabs, it is behind the file while that is the one shown. */
-export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || chatBuiltIn(s.artifact) || (s.chat && hasChat(s.artifact) && (!chatInTabs(s) || s.chatFront)));
+export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || chatBuiltIn(s.artifact, s.narrow) || (s.chat && hasChat(s.artifact) && (!chatInTabs(s) || s.chatFront)));
 
 /** The artifact on screen whose own search field the chat's message box stands in for (hasBar), or "". On a phone the
  *  Artifacts are in front: the chat there is a page of its own. */
-export const barFor = (s: View): string => (hasBar(s.artifact) && shownAt(s, "artifacts") && (!s.narrow || s.front === "artifacts") ? s.artifact : "");
+export const barFor = (s: View): string => (hasBar(s.artifact) && shownAt(s, "artifacts") && (!s.narrow || s.front === "artifacts") ? s.artifact || AR_ENGINE : "");
 
 /** The File System is drawing the editor itself: that section is expanded, or the File System sits in the center. */
 export const filesDrawEditor = (s: View) => (s.expanded !== null && s[s.expanded] === "files") || shownAt(s, "files") === "center";
@@ -131,10 +131,8 @@ export function chatClosed(s: View, narrow: boolean): View {
   return s.front === CHAT ? { ...next, front: openPage(next) } : next;
 }
 
-/** Open a page, or on a phone bring an open one to the front. A second press there closes it. The AR Engine's own chat isn't
- *  closed: from there the chat's tab opens. */
+/** Open a page, or on a phone bring an open one to the front. A second press there closes it. */
 export function toggled(s: View, page: Page, narrow: boolean): View {
-  if (page === CHAT && !narrow && shownAt(s, "artifacts") && chatBuiltIn(s.artifact)) return { ...s, ...picked(s, CHAT), front: CHAT };
   if (page === CHAT) return (narrow ? s.front === CHAT : chatShown(s)) ? chatClosed(s, narrow) : chatOpened(s, narrow);
   if (!sectionOf(s, page)) return placed(s, page);
   if (narrow && s.front !== page) return { ...s, front: page };

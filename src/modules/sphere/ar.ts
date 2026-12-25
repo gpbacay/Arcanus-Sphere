@@ -3,10 +3,11 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { imageTargetData } from "./image-target";
+import { loadModel } from "./model";
 import { loadOrb, ORB_BLOOM, type OrbInputs } from "./orb";
 
 /**
- * Arcanus's orb in the real world, using the 8th Wall XR engine (XR8). The engine files are copied to
+ * Arcanus's orb, or an AR project of yours (modules/studio), in the real world, using the 8th Wall XR engine (XR8). The engine files are copied to
  * public/external/xr by `npm install` (scripts/copy-8thwall-engine.mjs).
  *
  * This product includes the XR Engine software developed by Niantic Spatial, Inc.
@@ -14,10 +15,12 @@ import { loadOrb, ORB_BLOOM, type OrbInputs } from "./orb";
  *
  * World tracking: drag the orb to move it along surfaces, tap a surface to put it there, pinch to resize, twist to
  * turn. Tap the orb to lock it where it is: no drag or surface tap moves it until you tap the orb (or anywhere) again.
+ * A project does the same, standing on the surface at its own size.
  *
  * Image tracking: the same orb, hidden until the camera sees the experience's picture, then parented to that
  * picture's pose (position, quaternion, scale), the way an image target holds a model. The picture lies on XY
- * with Z coming out of it; the orb sits one radius out along that Z, at 42% of the picture's width.
+ * with Z coming out of it; the orb sits one radius out along that Z, at 42% of the picture's width. A project stands on
+ * the picture as on a table, as wide as the picture.
  */
 
 type Hit = { type: string; position: { x: number; y: number; z: number } };
@@ -54,6 +57,10 @@ const REST = 1.45; // the orb's radius in its own units
 const SCALE_START = 0.2; // a ~30 cm radius orb
 const SCALE_RANGE = [0.04, 1.2] as const;
 const ORB_OPACITY = 1.6; // how much the orb covers the camera behind it, from its brightness: solid at the core, a veil at the halo
+const MODEL_FILL = 0.95; // a project's footprint as a share of the target picture's width
+/** Wider or higher than this, in metres, a project starts as a model of itself: a house in a living room is only a wall. */
+const TOO_LARGE = 4;
+const AS_MODEL = 1.2;
 const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
 let loading: Promise<Xr8> | undefined;
@@ -77,7 +84,9 @@ function loadEngine(): Promise<Xr8> {
   return loading;
 }
 
-export type ArEvents = { onReady: () => void; onError: (message: string) => void; onLock?: (locked: boolean) => void; onSeen?: (seen: boolean) => void };
+export type ArEvents = { onReady: () => void; onError: (message: string) => void; onLock?: (locked: boolean) => void; onSeen?: (seen: boolean) => void; /** How large a project is shown, 1 its own size, as it starts and as it is pinched. */ onSize?: (times: number) => void };
+/** What is shown: Arcanus's orb, and a project's things as one .glb. A node in it says where the orb goes. */
+export type ArThing = { orb: boolean; model?: ArrayBuffer };
 
 export type ArMode = { kind: "world" } | { kind: "image"; imageUrl: string };
 
@@ -93,8 +102,8 @@ type ImagePose = {
 const IMAGE_FILL = 0.42; // the orb's diameter as a share of the target picture's width
 
 /** Starts the camera and the orb inside `container`. Resolves to a function that stops everything. */
-export async function startAr(container: HTMLElement, { onReady, onError, onLock, onSeen }: ArEvents, inputs: OrbInputs = {}, mode: ArMode = { kind: "world" }): Promise<() => void> {
-  const [xr8, orb, target] = await Promise.all([loadEngine(), loadOrb(inputs), mode.kind === "image" ? imageTargetData(mode.imageUrl) : Promise.resolve(null)]);
+export async function startAr(container: HTMLElement, { onReady, onError, onLock, onSeen, onSize }: ArEvents, inputs: OrbInputs = {}, mode: ArMode = { kind: "world" }, what: ArThing = { orb: true }): Promise<() => void> {
+  const [xr8, orb, project, target] = await Promise.all([loadEngine(), what.orb ? loadOrb(inputs) : null, what.model ? loadModel(what.model) : null, mode.kind === "image" ? imageTargetData(mode.imageUrl) : Promise.resolve(null)]);
 
   const canvas = document.createElement("canvas");
   container.appendChild(canvas);
@@ -103,18 +112,38 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
   // the orb, so the camera feed shows right through it.
   const dome = new THREE.Mesh(new THREE.SphereGeometry(REST, 32, 16), new THREE.MeshBasicMaterial({ visible: false }));
   const rig = new THREE.Group();
-  rig.add(dome, orb.root);
+  /** The orb and its dome. Alone it is the rig's middle; in a project it is where the project has it. */
+  const ball = new THREE.Group();
+  if (orb) ball.add(dome, orb.root);
+  rig.add(ball);
+  /** What a finger can take hold of. */
+  const grips: THREE.Object3D[] = orb ? [dome] : [];
+  if (project) {
+    ball.matrixAutoUpdate = false;
+    ball.matrix.copy(project.orbAt);
+    rig.add(project.veil); // hides the orb where it is behind something, in the plate the orb is drawn on
+    rig.add(project.grip);
+    grips.push(project.grip);
+  }
   // Image tracking: the anchor is the picture. The rig is a child, so the picture's quaternion turns the orb.
   // Hidden until a pose arrives. The power animation sets orb.root.visible itself, which would show the orb at the
   // origin (a screen-stuck glow) if that flag were the only gate.
   const anchor = new THREE.Group();
   anchor.add(rig);
-  if (target) {
+  /** A project's scale to begin with: its own size, or a model of it when a room can't hold it. */
+  const from = project && Math.max(project.wide, project.high) > TOO_LARGE ? AS_MODEL / Math.max(project.wide, project.high) : project ? 1 : SCALE_START;
+  const range = project ? [Math.min(0.1, from / 8), Math.max(10, from * 8)] : SCALE_RANGE;
+  if (target && project) {
+    // Its up is the picture's out, and its footprint the picture's width.
+    rig.rotation.x = Math.PI / 2;
+    rig.scale.setScalar(MODEL_FILL / Math.max(project.wide, 0.001));
+    anchor.visible = false;
+  } else if (target) {
     const local = IMAGE_FILL / (2 * REST);
     rig.position.set(0, 0, REST * local);
     rig.scale.setScalar(local);
     anchor.visible = false;
-  } else rig.scale.setScalar(SCALE_START);
+  } else rig.scale.setScalar(from);
   // The orb is drawn on black with the studio's bloom, then added onto the camera. Drawing it straight on the
   // feed (or as flat gold) loses the halo and the hot core.
   const bloomScene = new THREE.Scene();
@@ -157,6 +186,7 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
   glow.frustumCulled = false;
 
   const clock = new THREE.Clock();
+  let since = 0; // seconds what moves in the project has been at it
   const caster = new THREE.Raycaster(); // reused by every touch: pointer moves fire many times a second
   const ndc = new THREE.Vector2();
   let camera: THREE.PerspectiveCamera | null = null;
@@ -187,14 +217,14 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
     return caster.ray.intersectPlane(GROUND, new THREE.Vector3());
   };
 
-  /** The orb rests on a point: its centre one radius above it. */
-  const putOn = (point: THREE.Vector3) => rig.position.set(point.x, point.y + REST * rig.scale.x, point.z);
+  /** The orb rests on a point, its centre one radius above it. A project stands on it. */
+  const putOn = (point: THREE.Vector3) => rig.position.set(point.x, point.y + (project ? 0 : REST * rig.scale.x), point.z);
 
-  const aimsAtOrb = (clientX: number, clientY: number) => {
+  const aimsAtIt = (clientX: number, clientY: number) => {
     if (!camera) return false;
     const box = container.getBoundingClientRect();
     caster.setFromCamera(ndc.set(((clientX - box.left) / box.width) * 2 - 1, 1 - ((clientY - box.top) / box.height) * 2), camera);
-    return caster.intersectObject(dome).length > 0;
+    return caster.intersectObjects(grips).length > 0;
   };
 
   // The engine sizes the canvas to the camera feed; keep it filling the screen instead (also when the phone turns).
@@ -239,7 +269,7 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
     canvas.setPointerCapture(event.pointerId);
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (touches.size === 1) {
-      grabbed = aimsAtOrb(event.clientX, event.clientY);
+      grabbed = aimsAtIt(event.clientX, event.clientY);
       moved = false;
       start = { x: event.clientX, y: event.clientY, at: performance.now() };
     } else if (touches.size === 2) {
@@ -259,7 +289,8 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
     } else if (touches.size === 2 && pinch) {
       const now = pair();
       const scale = pinch.scale * (now.distance / pinch.distance);
-      rig.scale.setScalar(Math.min(SCALE_RANGE[1], Math.max(SCALE_RANGE[0], scale)));
+      rig.scale.setScalar(Math.min(range[1], Math.max(range[0], scale)));
+      if (project) onSize?.(rig.scale.x);
       rig.rotation.y = pinch.turn - (now.angle - pinch.angle); // a clockwise twist on screen turns the orb clockwise from above
     }
   };
@@ -299,7 +330,8 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
     } catch {
       // already stopped
     }
-    orb.dispose();
+    orb?.dispose();
+    project?.dispose();
     composer?.dispose();
     glow.geometry.dispose();
     glowMat.dispose();
@@ -345,7 +377,14 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
       // over it. The plate comes first so the canvas is drawn in one go: a phone's GPU pays to leave and come back to it.
       onRender: () => {
         // Anchor hidden: the picture is not in frame. orb.root.visible is the power switch, not the tracker.
-        glow.visible = anchor.visible && orb.root.visible;
+        glow.visible = anchor.visible && !!orb?.root.visible;
+        if (project) {
+          // The project is lit and drawn in the engine's own scene, exactly where the rig is.
+          rig.updateWorldMatrix(true, false);
+          project.stage.matrix.copy(rig.matrixWorld);
+          project.stage.visible = anchor.visible;
+          project.stage.updateMatrixWorld(true);
+        }
         if (!composer || !renderer || !camera || !glow.visible) return;
         camera.updateMatrixWorld();
         anchor.updateMatrixWorld(true);
@@ -375,6 +414,13 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
         composer.renderToScreen = false;
         composer.addPass(new RenderPass(bloomScene, camera, null, new THREE.Color(0x000000), 1));
         composer.addPass(new UnrealBloomPass(new THREE.Vector2(container.clientWidth, container.clientHeight), ORB_BLOOM.strength, ORB_BLOOM.radius, ORB_BLOOM.threshold));
+        if (project) {
+          project.light(renderer);
+          xr.scene.environment = project.environment();
+          xr.scene.environmentIntensity = 0.38;
+          xr.scene.add(project.stage);
+          renderer.resetState();
+        }
         layout(); // sizes the renderer and the bloom plate alike: a plate at 1x on a 3x screen draws every trace fat and soft
         xr.scene.add(glow);
         camera.position.set(0, target ? 3 : CAMERA_HEIGHT, 0); // 3 is the image-target sample's camera; world tracking keeps the room's scale
@@ -404,9 +450,22 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
           // First frame with a real camera pose: float the orb at the middle of the screen.
           placed = true;
           const ahead = new THREE.Vector3(0, 0, -START_DISTANCE).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
-          rig.position.copy(camera.getWorldPosition(new THREE.Vector3())).add(ahead);
+          const at = camera.getWorldPosition(new THREE.Vector3());
+          if (project) {
+            // On the floor, wholly in front of you, turned to face you.
+            const away = ahead.setY(0).normalize();
+            if (!away.lengthSq()) away.set(0, 0, -1); // the phone points straight down
+            putOn(at.setY(0).addScaledVector(away, START_DISTANCE * 0.8 + (project.deep * from) / 2));
+            rig.rotation.y = Math.atan2(-away.x, -away.z);
+            onSize?.(from);
+          } else rig.position.copy(at).add(ahead);
         }
-        orb.update(dt);
+        // What moves begins when it is first there to be seen: put on the floor, or the picture found.
+        if (project?.play && (target ? anchor.visible : placed)) {
+          project.play((since += dt));
+          ball.matrix.copy(project.orbAt);
+        }
+        orb?.update(dt);
       },
       ...(target
         ? {
@@ -426,8 +485,9 @@ export async function startAr(container: HTMLElement, { onReady, onError, onLock
       },
     },
   ]);
-  // No multisampling: only two full-screen quads (the camera and the plate) are ever drawn on the canvas. The orb's lines are
+  // No multisampling for the orb: only two full-screen quads (the camera and the plate) are drawn on the canvas then. Its lines are
   // drawn into the plate, which MSAA on the canvas does nothing for, so it would only cost a full-screen resolve a frame.
-  xr8.run({ canvas, allowedDevices: xr8.XrConfig.device().ANY, glContextConfig: { antialias: false } });
+  // A project's things are drawn on the canvas itself, where their edges need it.
+  xr8.run({ canvas, allowedDevices: xr8.XrConfig.device().ANY, glContextConfig: { antialias: !!project } });
   return stop;
 }

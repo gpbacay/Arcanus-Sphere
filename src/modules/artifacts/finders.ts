@@ -1,10 +1,12 @@
-// What the chat's bar (shared/bar.ts) finds in the artifacts that are files: places on the world map; files, this computer
-// and the web in the search engine. The Graph Engine is app code and offers its own (workspace/NoteGraph.tsx).
+// What the chat's bar (shared/bar.ts) finds in the artifacts that are files: AR projects, what is in them and what can be
+// made in the AR Engine; places on the world map; files, this computer and the web in the search engine. The Graph Engine is app code and offers its own (workspace/NoteGraph.tsx).
 import { formatKm, MAP, suggestPlaces } from "@/modules/location";
 import { engine, findTyped, opensAddress, runSearch } from "@/modules/search";
 import { SEARCH } from "@/modules/web";
-import type { Finder } from "@/shared/bar";
+import { showInBar, type Finder } from "@/shared/bar";
+import { AR_ENGINE } from "@/shared/pane";
 import { Store } from "@/shared/store";
+import { goStudio, studioHits } from "./studio";
 
 /** What the bar asks of a page: to find words, or the very thing offered for them, as its own field would; or to clear
  *  that field. `n` counts them, so a page tells a new one from the one it did. */
@@ -19,6 +21,15 @@ function searchTyped(query: string) {
 }
 
 export const FINDERS: Record<string, Finder> = {
+  // What is gone to is on the page then: the bar is empty again, for what comes next.
+  [AR_ENGINE]: {
+    hits: studioHits,
+    go: (_, hit) => {
+      showInBar(AR_ENGINE, { text: "", filled: false });
+      if (hit) goStudio(hit.data);
+    },
+    clear: () => undefined,
+  },
   // The page does the searching: it says what it is doing, and what it didn't find, on its card.
   [MAP]: {
     hits: async (text, paused) => {

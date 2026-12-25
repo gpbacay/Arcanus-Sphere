@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type Componen
 import { account, GENDERS, passwordError, saveAccount, signOut, type Gender } from "@/modules/account";
 import { deviceSpecs, type Specs } from "@/modules/device";
 import { listen } from "@/modules/listen";
+import { ahead } from "@/modules/vision";
 import { canAskQwen, chosenModel, CLAUDE_MODELS, cloudModel, cloudSaved, cloudSettings, llm, llmEngine, MODELS, OPENAI_BASES, phoneQwen, runsQwen, saveCloud, setModelSize, setPhoneQwen, type Cloud, type ModelSize, type Provider } from "@/modules/llm";
 import { appKept, useOnline } from "@/modules/offline";
 import { voice } from "@/modules/voice";
@@ -170,7 +171,7 @@ function Models() {
             set={setPhoneQwen}
           />
         ) : null}
-        <SpeechDownload />
+        <OtherDownloads />
       </Group>
       <CloudModel />
     </>
@@ -209,10 +210,13 @@ function Loading({ state: { loaded, total, downloading }, name }: { state: LoadS
   );
 }
 
-/** Speech to text on its way to this device. Nothing once it is here. */
-function SpeechDownload() {
-  const state = useStore(listen.state);
-  return state.status === "loading" && state.downloading && state.loaded < state.total ? <Loading state={state} name="speech to text" /> : null;
+/** Speech to text, and what sees pictures, on their way to this device. Nothing once they are here. */
+function OtherDownloads() {
+  const coming = [
+    { name: "speech to text", state: useStore(listen.state) },
+    { name: "what sees pictures", state: useStore(ahead) },
+  ];
+  return coming.filter(({ state }) => state.status === "loading" && state.downloading && state.loaded < state.total).map(({ name, state }) => <Loading key={name} state={state} name={name} />);
 }
 
 /** Optional: your own cloud model (Claude, ChatGPT, or any OpenAI-compatible service) writes the replies. */
@@ -305,6 +309,7 @@ function Offline() {
     ["Language model", useStore(llm.state)],
     ["Voice", useStore(voice.state)],
     ["Speech to text", useStore(listen.state)],
+    ["Seeing pictures", useStore(ahead)],
   ];
   const [space, setSpace] = useState("Reading…");
   const settled = models.map(([, state]) => state.status).join();
@@ -524,6 +529,7 @@ function Facts({ rows, busy }: { rows: Row[]; busy?: boolean }) {
 const PARTS: Row[] = [
   ["Decides", "Hippocampus, with the built-in ARC 1 model, works out what each message needs."],
   ["Writes", "Qwen3 or SmolLM2, on this device, unless you choose a cloud model."],
+  ["Sees", "SmolVLM2 looks at the pictures and videos you attach and says what is in them, and RF-DETR finds, counts and outlines things in them. Both on this device: a picture never leaves it, even with a cloud model."],
   ["Speaks", "Paradee, on this device. The sphere moves with that audio."],
   ["Body", "The sphere, one of its artifacts: a page Arcanus can read, edit and run like the others."],
   ["Thinks", "The Graph Engine shows your files as a 3D graph with its thoughts round them, and the Graph of Thought beside it lists them, live. With the chat open, you can talk to it there."],
