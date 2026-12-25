@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { account, Gate, signOut } from "@/modules/account";
 import { Artifacts, Dock, type ArtifactPage } from "@/modules/artifacts";
 import { brainEngine } from "@/modules/brain";
-import { Agents, cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
+import { cancelGreet, ChatFallback, ChatPanel, greet, hydrateChats, stopReply, useBusy } from "@/modules/chat";
 import { listen, listenEngine } from "@/modules/listen";
 import { llmEngine } from "@/modules/llm";
 import { trackIfAllowed } from "@/modules/location";
@@ -133,7 +133,7 @@ function Home() {
   }, [on, hydrated]);
 
   // The workbench: the sidebar, the Artifacts in the center with the chat among their tabs (it floats over the sphere too, is
-  // a column of the code editor, and the search bar of the map, the Graph Engine and the search engine), the File System (files, version control, git graph, agents) on the right, a status bar below.
+  // a column of the code editor, and the search bar of the map, the Graph Engine and the search engine), the File System (files, version control) on the right, a status bar below.
   return (
     <main className="app-shell">
       <Body />
@@ -144,7 +144,7 @@ function Home() {
       <Boundary fallback={null}>
         {/* The code editor is an artifact while the File System isn't drawing it itself. */}
         <Artifacts pages={editor ? PAGES : PAGES.filter((p) => p.id !== EDITOR)} ar={<ArLink />} />
-        <FileSystem agents={<Agents />} dock={<Dock />} />
+        <FileSystem dock={<Dock />} />
       </Boundary>
       <NothingOpen />
       <SectionEdges />

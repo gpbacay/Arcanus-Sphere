@@ -43,6 +43,15 @@ export function useBarPlace(panel: RefObject<HTMLElement | null>, bar: Bar | nul
       const height = Math.max(LOW, at.height);
       const px = { x: box.left + at.x - from.left, y: box.top + at.y - (height - at.height) / 2 - from.top, w: at.width, h: height, room: from.width };
       for (const [name, value] of Object.entries(px)) el.style.setProperty(`--bar-${name}`, `${Math.round(value)}px`);
+      // The page's results column, when it has one: the answer is laid on it (globals.css, [data-overview]), so they line up.
+      const { column } = bar;
+      el.style.setProperty("--bar-col-x", column ? `${Math.round(box.left + column.x - from.left)}px` : "");
+      el.style.setProperty("--bar-col-w", column ? `${Math.round(column.width)}px` : "");
+      // And where they scroll: the answer is in there with them (InPage.tsx).
+      const { y, height: tall } = column ?? {};
+      el.style.setProperty("--bar-col-y", y === undefined ? "" : `${Math.round(box.top + y - from.top)}px`);
+      el.style.setProperty("--bar-col-h", tall === undefined ? "" : `${Math.round(tall)}px`);
+      el.toggleAttribute("data-results", y !== undefined && tall !== undefined);
       setShort(px.w < SHORT);
     };
     // A page moved, opened or closed moves the field without resizing it: once it has drawn.

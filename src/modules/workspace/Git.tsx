@@ -3,25 +3,26 @@
 // Version control for Arcanus's own source, laid out as an editor's: the changes with a commit box, the branch and its
 // sync with the remote, the commit graph, and GitHub. It is git on the computer Arcanus runs from (source.ts), so it
 // shows the same repository your terminal and editor do, and pushes with the same sign-in.
-import { ArrowDown, ArrowUp, Check, ChevronDown, Cloud, CloudUpload, ExternalLink, FileCode, GitBranch, RefreshCw, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, CloudUpload, ExternalLink, FileCode, GitBranch, RefreshCw, Sparkles, Square, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { errorText, useStore } from "@/shared/store";
+import { chosenModel, cloudModel, cloudSaved, llm, MODELS } from "@/modules/llm";
+import { power } from "@/shared/power";
+import { errorText, loadingText, useStore } from "@/shared/store";
 import { Grip } from "@/shared/ui/grip";
 import { Info } from "@/shared/ui/info";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { SOURCE, git, remove, workspace } from "./fs";
-import { lanes, type Row } from "./graph";
+import { GitGraph, GithubMark, pageOf, type Commit } from "./GitGraph";
 import { ide, openFile } from "./ide";
 import { githubAccount, source, sourceGit, type Repo } from "./source";
+import { draft, stopWriting, writeMessage } from "./write-commit";
 
 type Change = { code: string; path: string };
-type Commit = { hash: string; parents: string[]; refs: string[]; subject: string; author: string; when: string };
 type State = { branch: string; upstream: string; ahead: number; behind: number; changes: Change[]; commits: Commit[] };
 
 const WHAT: Record<string, string> = { M: "Modified", A: "Added", D: "Deleted", R: "Renamed", "?": "Untracked", U: "In conflict" };
 /** The letter an editor shows: an untracked file is U, a conflict ! (git's own U). */
 const LETTER: Record<string, string> = { "?": "U", U: "!" };
-const LANE = ["var(--primary)", "var(--think)", "var(--ok)", "var(--tertiary)", "var(--error)"];
 const SEP = "\x1f";
 
 /** "## main...origin/main [ahead 1, behind 2]" -> its parts. A branch with no commits yet, or no remote, has fewer. */
@@ -52,12 +53,14 @@ async function read(): Promise<State> {
   };
 }
 
-/** Git beside the terminal: the branch and its sync, then the Changes and Git Graph accordions that are switched on. */
-export function Git({ changes = true, graph: showGraph = true }: { changes?: boolean; graph?: boolean }) {
+/** The branch and its sync, then one column of sections that fold: Changes, GitHub, and the Git Graph along the foot. */
+export function Git() {
   const version = useStore(workspace, (s) => s.version);
   const [state, setState] = useState<State | null>(null);
   const [shown, setShown] = useState<{ title: string; text: string } | null>(null);
-  const [message, setMessage] = useState("");
+  const message = useStore(draft, (s) => s.message);
+  const writing = useStore(draft, (s) => s.writing);
+  const box = useRef<HTMLTextAreaElement>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const graphH = useStore(ide, (s) => s.gitGraphH);
@@ -98,9 +101,26 @@ export function Git({ changes = true, graph: showGraph = true }: { changes?: boo
   }
 
   async function commit(push: boolean) {
-    if (!message.trim()) return;
+    if (busy || writing || !state?.changes.length) return;
+    if (!message.trim()) {
+      setNote("Write a message first, or have Arcanus write it.");
+      return box.current?.focus();
+    }
     const sync = !push ? [] : state?.upstream ? [["push"]] : [["push", "-u", "origin", "HEAD"]];
-    if (await run(["add", "-A"], ["commit", "-m", message.trim()], ...sync)) setMessage("");
+    if (await run(["add", "-A"], ["commit", "-m", message.trim()], ...sync)) draft.set({ message: "" });
+  }
+
+  /** Have the chat's model write the message, from the files as they are now. */
+  async function write() {
+    setNote("");
+    try {
+      const now = await read();
+      setState(now);
+      if (!now.changes.length) return setNote("Nothing has changed since the last commit.");
+      setNote(await writeMessage(now.changes));
+    } catch (err) {
+      setNote(errorText(err));
+    }
   }
 
   async function show(change: Change) {
@@ -117,7 +137,6 @@ export function Git({ changes = true, graph: showGraph = true }: { changes?: boo
   }
 
   if (!state) return <div className="pane-body">{note ? <p className="pane-note" role="alert">{note}</p> : <p className="pane-note">Reading git…</p>}</div>;
-  const graph = lanes(state.commits);
 
   return (
     <div className="scm">
@@ -146,190 +165,158 @@ export function Git({ changes = true, graph: showGraph = true }: { changes?: boo
         )}
       </div>
 
-      {changes || shown ? (
-        <div className="pane-body scm-scroll">
-          {changes ? (
-            <details className="scm-section" open>
-              <summary>Changes</summary>
-              <form
-                className="scm-commit"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void commit(false);
+      <div className="pane-body scm-scroll">
+        <details className="scm-section" open>
+          <summary>
+            Changes <span className="scm-count">{state.changes.length}</span>
+          </summary>
+          <form
+            className="scm-commit"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void commit(false);
+            }}
+          >
+            <div className="scm-message">
+              <textarea
+                ref={box}
+                rows={message.split("\n").length} // for a browser that can't size a field by its words (field-sizing)
+                value={message}
+                readOnly={writing}
+                aria-busy={writing}
+                placeholder={writing ? "Reading your changes…" : `Message (Ctrl+⏎ to commit on "${state.branch}")`}
+                aria-label="Commit message"
+                onChange={(e) => draft.set({ message: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    void commit(false);
+                  } else if (e.key === "Escape" && writing) stopWriting();
                 }}
-              >
-                <textarea
-                  className="field"
-                  rows={2}
-                  value={message}
-                  placeholder={`Message (Ctrl+Enter to commit on "${state.branch}")`}
-                  aria-label="Commit message"
-                  onChange={(e) => setMessage(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && e.ctrlKey && (e.preventDefault(), void commit(false))}
-                />
-                <div className="scm-commit-btn">
-                  <button type="submit" className="btn btn-primary" disabled={busy || !message.trim() || !state.changes.length} title="Stage every change and commit it">
-                    <Check size={14} aria-hidden /> Commit
-                  </button>
-                  <PopMenu
-                    label="More commit actions"
-                    disabled={busy || !message.trim() || !state.changes.length}
-                    className="btn btn-primary"
-                    trigger={<ChevronDown size={14} />}
-                    items={[{ label: state.upstream ? "Commit & Push" : "Commit & Publish", icon: CloudUpload, run: () => commit(true) }]}
-                  />
-                </div>
-              </form>
-              {note ? (
-                <pre className="git-note" role="status">
-                  {note}
-                </pre>
-              ) : null}
-              <h3 className="scm-title">
-                Changes <span className="scm-count">{state.changes.length}</span>
-              </h3>
-              {state.changes.length ? (
-                <ul className="entries scm-changes">
-                  {state.changes.map((change) => {
-                    const cut = change.path.lastIndexOf("/");
-                    return (
-                      <li key={change.path} data-code={change.code}>
-                        <button type="button" title={`${change.path} · ${WHAT[change.code] ?? change.code}`} aria-pressed={shown?.title === change.path} onClick={() => void show(change)}>
-                          <span className="truncate">{change.path.slice(cut + 1)}</span>
-                          <span className="scm-dir truncate">{cut > 0 ? change.path.slice(0, cut).replace(/\//g, "\\") : ""}</span>
-                        </button>
-                        {change.code !== "D" ? (
-                          <button type="button" className="icon-btn scm-hover" aria-label={`Open ${change.path}`} title="Open in the editor" onClick={() => void openFile(`${SOURCE}/${change.path}`).catch((err) => setNote(errorText(err)))}>
-                            <FileCode size={14} />
-                          </button>
-                        ) : null}
-                        <button type="button" className="icon-btn scm-hover" aria-label={`Discard changes to ${change.path}`} title="Discard this change" disabled={busy} onClick={() => void discard(change)}>
-                          <Undo2 size={14} />
-                        </button>
-                        <span className="scm-letter" title={WHAT[change.code] ?? change.code}>
-                          {LETTER[change.code] ?? change.code}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="pane-note">Nothing has changed since the last commit.</p>
-              )}
-            </details>
-          ) : null}
-
-          {shown ? (
-            <pre className="diff" aria-label={shown.title}>
-              {shown.text.split("\n").map((line, i) => (
-                <span key={i} data-line={line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : line.startsWith("@@") ? "hunk" : undefined}>
-                  {line}
-                  {"\n"}
-                </span>
-              ))}
+              />
+              <WriteButton writing={writing} disabled={busy || !state.changes.length} onWrite={() => void write()} />
+            </div>
+            <div className="scm-commit-btn">
+              <button type="submit" className="btn btn-primary" disabled={busy || writing || !state.changes.length} title="Stage every change and commit it (Ctrl+Enter)">
+                <Check size={14} aria-hidden /> Commit
+              </button>
+              <PopMenu
+                label="More commit actions"
+                disabled={busy || writing || !state.changes.length}
+                className="btn btn-primary"
+                trigger={<ChevronDown size={14} />}
+                items={[{ label: state.upstream ? "Commit & Push" : "Commit & Publish", icon: CloudUpload, run: () => commit(true) }]}
+              />
+            </div>
+          </form>
+          {note ? (
+            <pre className="git-note" role="status">
+              {note}
             </pre>
           ) : null}
-
-          {changes ? (
-            <details className="scm-section" open>
-              <summary>GitHub</summary>
-              <GitHub />
-            </details>
-          ) : null}
-        </div>
-      ) : null}
-
-      {showGraph ? (
-        <details className="scm-section scm-graph-section" open>
-          {changes ? (
-            <Grip
-              label="Resize the Git Graph"
-              value={graphH}
-              min={60}
-              max={900}
-              drag={(_, y) => {
-                const list = graphBox.current?.getBoundingClientRect();
-                const section = graphBox.current?.parentElement?.getBoundingClientRect();
-                if (list && section) sizeGraph(list.bottom - y - (list.top - section.top)); // the grip is the section's top edge
-              }}
-              nudge={(step) => sizeGraph(graphH - step * 20)}
-            />
-          ) : null}
-          <summary>Git Graph</summary>
-          {state.commits.length ? (
-            <ol className="scm-graph" ref={graphBox} style={changes ? { height: graphH } : undefined}>
-              {state.commits.map((c, i) => (
-                <li key={c.hash}>
-                  <button
-                    type="button"
-                    title={`${c.hash.slice(0, 7)} · ${c.author} · ${c.when}`}
-                    aria-pressed={shown?.title === c.hash}
-                    onClick={() =>
-                      void sourceGit(["show", "--stat", "--format=%H%nAuthor: %an <%ae>%nDate:   %ad%n%n%B", c.hash]).then(({ out }) => setShown({ title: c.hash, text: out }))
-                    }
-                  >
-                    <Lanes row={graph.rows[i]} width={graph.width} head={c.refs.some((r) => r.startsWith("HEAD"))} />
-                    <span className="truncate">{c.subject}</span>
-                    {c.refs.map((ref) => (
-                      <RefBadge key={ref} name={ref} />
-                    ))}
-                  </button>
-                </li>
-              ))}
-            </ol>
+          {state.changes.length ? (
+            <ul className="entries scm-changes">
+              {state.changes.map((change) => {
+                const cut = change.path.lastIndexOf("/");
+                return (
+                  <li key={change.path} data-code={change.code}>
+                    <button type="button" title={`${change.path} · ${WHAT[change.code] ?? change.code}`} aria-pressed={shown?.title === change.path} onClick={() => void show(change)}>
+                      <span className="truncate">{change.path.slice(cut + 1)}</span>
+                      <span className="scm-dir truncate">{cut > 0 ? change.path.slice(0, cut).replace(/\//g, "\\") : ""}</span>
+                    </button>
+                    {change.code !== "D" ? (
+                      <button type="button" className="icon-btn scm-hover" aria-label={`Open ${change.path}`} title="Open in the editor" onClick={() => void openFile(`${SOURCE}/${change.path}`).catch((err) => setNote(errorText(err)))}>
+                        <FileCode size={14} />
+                      </button>
+                    ) : null}
+                    <button type="button" className="icon-btn scm-hover" aria-label={`Discard changes to ${change.path}`} title="Discard this change" disabled={busy} onClick={() => void discard(change)}>
+                      <Undo2 size={14} />
+                    </button>
+                    <span className="scm-letter" title={WHAT[change.code] ?? change.code}>
+                      {LETTER[change.code] ?? change.code}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
-            <p className="pane-note">No commits yet.</p>
+            <p className="pane-note">Nothing has changed since the last commit.</p>
           )}
         </details>
-      ) : null}
+
+        {shown ? (
+          <pre className="diff" aria-label={shown.title}>
+            {shown.text.split("\n").map((line, i) => (
+              <span key={i} data-line={line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : line.startsWith("@@") ? "hunk" : undefined}>
+                {line}
+                {"\n"}
+              </span>
+            ))}
+          </pre>
+        ) : null}
+
+        <details className="scm-section" open>
+          <summary>GitHub</summary>
+          <GitHub />
+        </details>
+      </div>
+
+      <details className="scm-section scm-graph-section" open>
+        <Grip
+          label="Resize the Git Graph"
+          value={graphH}
+          min={60}
+          max={900}
+          drag={(_, y) => {
+            const list = graphBox.current?.getBoundingClientRect();
+            const section = graphBox.current?.parentElement?.getBoundingClientRect();
+            if (list && section) sizeGraph(list.bottom - y - (list.top - section.top)); // the grip is the section's top edge
+          }}
+          nudge={(step) => sizeGraph(graphH - step * 20)}
+        />
+        <summary>Git Graph</summary>
+        {state.commits.length ? (
+          <GitGraph
+            commits={state.commits}
+            box={graphBox}
+            height={graphH}
+            shown={shown?.title}
+            onShow={(hash) => void sourceGit(["show", "--stat", "--format=%H%nAuthor: %an <%ae>%nDate:   %ad%n%n%B", hash]).then(({ out }) => setShown({ title: hash, text: out }))}
+          />
+        ) : (
+          <p className="pane-note">No commits yet.</p>
+        )}
+      </details>
     </div>
   );
 }
 
-/** A branch, remote branch or tag on a commit: the checked-out one marked, a remote one with a cloud. */
-function RefBadge({ name }: { name: string }) {
-  const local = name.startsWith("HEAD -> ") ? name.slice(8) : "";
-  const tag = name.startsWith("tag: ") ? name.slice(5) : "";
-  const remote = !local && !tag && name.includes("/");
+/** The button in the message box: the model that answers in the chat writes the message; pressed as it writes, it stops. */
+function WriteButton({ writing, disabled, onWrite }: { writing: boolean; disabled: boolean; onWrite: () => void }) {
+  const cloud = useStore(cloudSaved, cloudModel);
+  const chosen = useStore(chosenModel, (s) => s.size);
+  const on = useStore(power, (s) => s.on);
+  const loading = useStore(llm.state, (s) => (s.status === "loading" ? loadingText(s) : ""));
+  const by = cloud || MODELS[chosen].label;
+  if (writing)
+    return (
+      <button type="button" className="icon-btn" data-writing aria-label="Stop writing the message" title={`${by} is ${!cloud && loading ? `loading (${loading})` : "writing"} · press to stop (Esc)`} onClick={stopWriting}>
+        <Square size={11} fill="currentColor" aria-hidden />
+      </button>
+    );
   return (
-    <span className="scm-ref" data-kind={local ? "head" : tag ? "tag" : remote ? "remote" : "branch"} title={name}>
-      {remote ? <Cloud size={11} aria-hidden /> : <GitBranch size={11} aria-hidden />}
-      {local || tag || name}
-    </span>
+    <button
+      type="button"
+      className="icon-btn"
+      aria-label="Write the commit message"
+      title={on ? `Write the message with ${by}${cloud ? ", which is sent your changes" : ""}` : "Arcanus is off"}
+      disabled={disabled || !on}
+      onClick={onWrite}
+    >
+      <Sparkles size={15} aria-hidden />
+    </button>
   );
 }
-
-/** GitHub's mark (lucide has no brand icons), at the size and colour of the icons beside it. */
-function Github({ size = 14 }: { size?: number; "aria-hidden"?: boolean }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-    </svg>
-  );
-}
-
-const W = 14;
-const H = 26;
-const x = (lane: number) => W / 2 + lane * W;
-
-/** One row of the graph: the lines through it and the commit's dot. */
-function Lanes({ row, width, head }: { row: Row; width: number; head: boolean }) {
-  const colour = (lane: number) => LANE[lane % LANE.length];
-  return (
-    <svg className="scm-lanes" width={width * W} height={H} viewBox={`0 0 ${width * W} ${H}`} aria-hidden>
-      {row.top.map(([a, b], i) => (
-        <path key={`t${i}`} d={`M${x(a)} 0 C${x(a)} ${H / 4} ${x(b)} ${H / 4} ${x(b)} ${H / 2}`} stroke={colour(a)} />
-      ))}
-      {row.bottom.map(([a, b], i) => (
-        <path key={`b${i}`} d={`M${x(a)} ${H / 2} C${x(a)} ${(H * 3) / 4} ${x(b)} ${(H * 3) / 4} ${x(b)} ${H}`} stroke={colour(b)} />
-      ))}
-      <circle cx={x(row.col)} cy={H / 2} r={head ? 4.5 : 3.5} stroke={colour(row.col)} fill={head ? colour(row.col) : "var(--surface)"} />
-    </svg>
-  );
-}
-
-/** "git@github.com:me/repo.git" or "https://github.com/me/repo.git" -> the repository's page. */
-const pageOf = (remote: string) => remote.replace(/^git@([^:]+):/, "https://$1/").replace(/\.git$/, "");
 
 /** GitHub: sign this computer's git in with a token, then point the source's origin at a repository, or make one. */
 function GitHub() {
@@ -407,7 +394,7 @@ function GitHub() {
         </a>
         <input className="field" type="password" value={token} placeholder="ghp_… or github_pat_…" aria-label="GitHub token" autoComplete="off" onChange={(e) => setToken(e.target.value)} />
         <button type="submit" className="btn btn-primary" disabled={busy || !token.trim()}>
-          <Github size={14} aria-hidden /> Connect GitHub
+          <GithubMark /> Connect GitHub
         </button>
         {note ? <p className="pane-note" role="alert">{note}</p> : null}
       </form>
@@ -416,7 +403,7 @@ function GitHub() {
   return (
     <div className="scm-github">
       <p className="scm-account">
-        <Github size={14} aria-hidden />
+        <GithubMark />
         <a href={`https://github.com/${account.login}`} target="_blank" rel="noreferrer">
           {account.login}
         </a>

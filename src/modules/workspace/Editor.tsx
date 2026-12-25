@@ -1,7 +1,7 @@
 "use client";
 
 // The code editor: CodeMirror 6, with line numbers, syntax colours, undo, find (Ctrl+F), bracket matching, folding,
-// and a minimap down the right side (click or drag it to scroll).
+// and a minimap down the right side (minimap.ts: click or drag it to scroll).
 // It ships with the app, so it works offline, and it is loaded only when a file is first opened (Files.tsx), so it
 // costs the boot nothing.
 // ponytail: one editor per open file, made new when the tab changes, so undo history and scroll don't survive a tab
@@ -14,9 +14,9 @@ import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { keymap } from "@codemirror/view";
-import { showMinimap } from "@replit/codemirror-minimap";
 import { EditorView, basicSetup } from "codemirror";
 import { useEffect, useRef } from "react";
+import { minimap } from "./minimap";
 
 function language(path: string) {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
@@ -43,12 +43,9 @@ const look = EditorView.theme(
     ".cm-panels": { backgroundColor: "var(--surface-container-high)", color: "var(--on-surface)" },
     ".cm-tooltip": { border: "1px solid var(--outline-variant)", borderRadius: "var(--shape-sm)", backgroundColor: "var(--surface-container-high)", color: "var(--on-surface)" },
     "&.cm-focused": { outline: "none" },
-    ".cm-minimap-gutter": { borderLeft: "1px solid var(--outline-variant)" },
   },
   { dark: true },
 );
-
-const minimap = showMinimap.of({ create: () => ({ dom: document.createElement("div") }), displayText: "characters", showOverlay: "always" });
 
 export default function Editor({ path, text, onChange, onSave }: { path: string; text: string; onChange: (text: string) => void; onSave: () => void }) {
   const host = useRef<HTMLDivElement>(null);

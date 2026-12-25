@@ -22,16 +22,42 @@ export const chat: {
   ask(title: string, text: string, into?: string): Promise<{ chat: string; reply: string }>;
   /** The conversation whose message is being carried out, or the one on screen. */
   here(): string;
-  /** Show a conversation. False when it is gone. */
+  /** Show a conversation: in the chat, or in the Automations tab when it is an agent's session. False when it is gone. */
   open(id: string): boolean;
   /** What you wrote since a time, oldest first within its conversation. */
   said(since: number): { text: string; at: number; chat: string }[];
+  /** Start an automation: put agents on a task, those you name or those it needs. It has a session of its own, and as many as
+   *  you like are at work at once. Returns its id. */
+  runTeam(task: string, agents?: string[]): string;
+  /** Stop an automation, or what is being written in one session. */
+  stopTeam(auto: string): void;
+  stopIn(session: string): void;
+  /** Start a session with a role. Returns its id. */
+  startAgent(role: string): string;
+  /** Write to a session. It is answered there, and read, not spoken. */
+  sendTo(session: string, text: string): void;
+  /** Take back something you sent that still waits. */
+  unsend(id: string): void;
+  /** Keep the `session` store on this one ("": none). `to`: only the task with that id, and its reply. */
+  watch(session: string, to?: string): void;
+  /** Delete a session, or an automation with its sessions. Undo brings them back. */
+  removeSession(id: string): void;
+  removeAutomation(id: string): void;
 } = {
   tell: () => undefined,
   ask: () => Promise.reject(new Error("The chat isn't open yet.")),
   here: () => "",
   open: () => false,
   said: () => [],
+  runTeam: () => "",
+  stopTeam: () => undefined,
+  stopIn: () => undefined,
+  startAgent: () => "",
+  sendTo: () => undefined,
+  unsend: () => undefined,
+  watch: () => undefined,
+  removeSession: () => undefined,
+  removeAutomation: () => undefined,
 };
 
 const TICK = 15_000; // ponytail: up to 15 s late, a minute in a tab behind others (browsers slow its timers). A timer set to the next time if that matters.

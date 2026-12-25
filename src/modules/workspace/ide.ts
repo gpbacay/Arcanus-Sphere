@@ -3,7 +3,9 @@
 // What the File System has open: the folder being browsed, the files open in the editor as tabs, and which panels are
 // open beside them. Kept outside React so the chat's commands (/open, /source) and Arcanus's own skills can open a
 // file in the editor, and so open tabs survive closing the pane.
-import { closeDock, EDITOR, editorInArtifacts, openArtifact, openDock, openPane, pane } from "@/shared/pane";
+import { COMPOSER_ID } from "@/shared/bar";
+import { chatStrip } from "@/shared/chat-strip";
+import { closeDock, EDITOR, editorInArtifacts, moveChat, openArtifact, openDock, openPane, pane } from "@/shared/pane";
 import { Store } from "@/shared/store";
 import { read, remove, SOURCE, write } from "./fs";
 import { splitInto } from "./split";
@@ -20,8 +22,8 @@ export type Line = { kind: "in"; text: string; at: string } | { kind: "out" | "e
 export type Term = { id: number; group: number; log: Line[]; line: string; cwd: string; busy: boolean };
 const blank = (id: number, cwd = ""): Term => ({ id, group: id, log: [{ kind: "out", text: "Arcanus terminal\nType help for the commands.\n" }], line: "", cwd, busy: false });
 
-/** What the File System shows: the files, git's changes, its graph, or the agents. */
-export type OsView = "files" | "changes" | "graph" | "agents";
+/** What the File System shows: the files, or git (what changed, over the commit graph). */
+export type OsView = "files" | "changes";
 
 export const ide = new Store({
   view: "files" as OsView,
@@ -32,6 +34,9 @@ export const ide = new Store({
   /** The tab shown in the right group, and the group a file opened from the explorer or the chat goes into. */
   activeRight: "",
   focus: 0 as Group,
+  /** The group the chat is a tab of, while it is one (pane.chatTab), and that strip as you laid it: files and conversations. */
+  chatIn: 0 as Group,
+  laid: [] as string[],
   /** graphOpen stays closed: the knowledge graph is an artifact, not an editor tab. */
   graphOpen: false,
   graphAt: 0,
@@ -124,14 +129,27 @@ export function closeTerminal(id: number) {
 const tidy = (path: string) => path.split("/").filter(Boolean).join("/");
 /** The tabs, with each group still showing its tab if it has it, else its last one. A group left empty gives up the focus. */
 function settle(tabs: Tab[]) {
-  const { active, activeRight, focus, tabs: prev, graphAt } = ide.state;
+  const { active, activeRight, focus, chatIn, tabs: prev, graphAt } = ide.state;
   const pick = (g: Group, now: string) => (tabs.some((t) => t.path === now && t.in.includes(g)) ? now : (tabs.filter((t) => t.in.includes(g)).at(-1)?.path ?? ""));
   const right = pick(1, activeRight);
-  ide.set({ tabs, active: pick(0, active), activeRight: right, focus: right ? focus : 0, graphAt: keptGraph(prev, tabs, graphAt) });
+  ide.set({ tabs, active: pick(0, active), activeRight: right, focus: right ? focus : 0, chatIn: tabs.length ? chatIn : 0, graphAt: keptGraph(prev, tabs, graphAt) });
 }
-export const show = (g: Group, path: string) => ide.set(g ? { activeRight: path, focus: 1 } : { active: path, focus: 0 });
+/** Show a tab in a group. `behind`: not in front of the chat, when that is the tab shown there. */
+export function show(g: Group, path: string, behind = false) {
+  ide.set(g ? { activeRight: path, focus: 1 } : { active: path, focus: 0 });
+  if (!behind && g === ide.state.chatIn && pane.state.chatFront) pane.set({ chatFront: false });
+}
+/** Put the chat among a group's tabs, open on the conversation `id`, just before the file `before` or last, ready to type in. */
+export function chatTo(g: Group, id: string, before: string | null = null) {
+  const files = ide.state.tabs.filter((t) => t.in.includes(g)).map((t) => t.path);
+  const at = before === null ? files.length : Math.max(0, files.indexOf(before));
+  ide.set({ chatIn: g, focus: g, laid: [...files.slice(0, at), ...chatStrip.state.tabs.map((t) => t.key), ...files.slice(at)] });
+  chatStrip.state.choose(id);
+  moveChat(true);
+  requestAnimationFrame(() => document.getElementById(COMPOSER_ID)?.focus()); // once it has drawn there
+}
 /** Open a tab in a group as well (the Split button: the file shown on the left opens on the right too). */
-export function openIn(g: Group, path: string) {
+export function openIn(g: Group, path: string, behind = false) {
   const tab = ide.state.tabs.find((t) => t.path === path);
   if (tab && !tab.in.includes(g)) {
     ide.set({
@@ -139,7 +157,7 @@ export function openIn(g: Group, path: string) {
       ...(g === 0 ? { graphAt: joinedGraph(ide.state.tabs, path, ide.state.graphAt) } : {}),
     });
   }
-  show(g, path);
+  show(g, path, behind);
 }
 /** Drag a tab to just before `before` in its group, or to the end. `id` is a path, or the knowledge graph. */
 export function moveTab(g: Group, id: string, before: string | null) {
@@ -152,9 +170,9 @@ const patch = (path: string, change: Partial<Tab>) => ide.set({ tabs: ide.state.
 
 /**
  * Open a file in the editor, in the File System, in the group last used. A tab with unsaved edits keeps them;
- * otherwise it shows the file as it is now.
+ * otherwise it shows the file as it is now. `behind`: a file Arcanus made while it answers doesn't cover the answer.
  */
-export async function openFile(at: string) {
+export async function openFile(at: string, behind = false) {
   const path = tidy(at);
   const text = await read(path);
   if (text === null) throw new Error(`${path} isn't a file I can open.`);
@@ -162,7 +180,7 @@ export async function openFile(at: string) {
   const open = ide.state.tabs.find((t) => t.path === path);
   if (!open) ide.set({ tabs: [...ide.state.tabs, { path, text, saved: text, in: [g] }], graphAt: openedGraph(ide.state.tabs, g, ide.state.graphAt) });
   else if (open.text === open.saved) patch(path, { text, saved: text });
-  openIn(g, path);
+  openIn(g, path, behind);
   ide.set({ dir: path.split("/").slice(0, -1).join("/") });
   openPane("files");
   showCenter();

@@ -219,15 +219,29 @@ try {
     writeFileSync(join(shots, "signin.png"), Buffer.from(data, "base64"));
     log(`shot ${join(shots, "signin.png")}`);
   }
-  await type(".signin-pane input", "e2e-tester");
-  await type(".signin-pane input[type=password]", "not-my-password");
-  await click(".signin-pane .btn-primary");
+  const next = () => click(".signin-pane .btn-primary");
+  const step = (name) => until(`the form's ${name}`, () => page(`!!document.querySelector(".signin-pane [name=${name}]:not([aria-hidden])")`), 5);
+  await type(".signin-pane [name=username]", "e2e-tester");
+  await next();
+  await step("password");
+  await sleep(400); // the step slides in: a press is aimed at where the button stands
+  await type(".signin-pane [name=password]", "not-my-password");
+  await next();
   await until("the wrong password to be refused", async () => /incorrect/.test(await text(".signin-error")));
+  await click(".signin-who"); // back to who, and from there to a new account
+  await until("the way to a new account", () => page(`!!document.querySelector(".signin-switch button")`), 5);
+  await sleep(400);
   await click(".signin-switch button");
-  await type(".signin-pane input[type=password]", "-and-more"); // "not-my-password-and-more": the same field, now a new password
+  await step("gender");
+  await sleep(400);
   // Signing up asks for a gender (Sir or Ma'am in replies). React hears a select's change only through its own setter.
   await page(`(() => { const s = document.querySelector(".signin-pane select"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "male"); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-  await click(".signin-pane .btn-primary");
+  await next();
+  await step("confirm");
+  await sleep(400);
+  await type(".signin-pane [name=password]", "not-my-password-and-more"); // the username typed before is still there
+  await type(".signin-pane [name=confirm]", "not-my-password-and-more");
+  await next();
   const signedIn = Date.now();
   const since = () => `${((Date.now() - signedIn) / 1000).toFixed(1)} s after signing in`;
 
@@ -341,15 +355,19 @@ try {
       await click('.fs-view[aria-label="Source control"]');
       await sleep(2000);
       await shoot("scm.png");
-      await click('.fs-view[aria-label="Git graph"]');
-      await sleep(1500);
+      // Pointing at a commit opens the card about it.
+      const [gx, gy] = JSON.parse(await page(`(() => { const r = document.querySelector(".scm-graph li:nth-child(2) > button").getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: gx, y: gy });
+      await until("the commit's card", () => page(`!!document.querySelector(".scm-card:popover-open")`), 10);
       await shoot("scm-graph.png");
     });
     await step("the agents", async () => {
-      await click('.fs-view[aria-label="Agents"]');
-      await sleep(800);
-      await shoot("agents.png");
       await click('.fs-view[aria-label="Files"]');
+      await tab("Planner Engine");
+      await sleep(1500);
+      await inArtifact("Planner Engine", `document.getElementById("tab-automations").click()`);
+      await sleep(500);
+      await shoot("agents.png");
     });
     for (const [name, file] of [["Search engine", "search.png"], ["World map", "map.png"], ["Graph Engine", "graph-engine.png"]]) {
       await step(name, async () => {

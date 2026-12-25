@@ -56,9 +56,9 @@ const within = <T,>(work: Promise<T>, ms: number) => Promise.race([work, new Pro
 /**
  * Look `question` up on the web and check it, again and again until the sites agree or ROUNDS steps are spent. Null
  * when the web couldn't be reached at all. `onStep`: what it is doing now, in words, for the reply's trace.
- * `stale`: the reply was replaced, so stop.
+ * `stale`: the reply was replaced, so stop. `behind`: nothing on the screen moves for it, and no person is asked to clear a check.
  */
-export async function research(question: string, parent: string | null, onStep?: (doing: string) => void, stale?: () => boolean): Promise<Researched | null> {
+export async function research(question: string, parent: string | null, onStep?: (doing: string) => void, stale?: () => boolean, behind = false): Promise<Researched | null> {
   const said = new Map<string, string>();
   const tried = new Set<string>(); // queries searched, in lower case
   const pages: string[] = []; // result addresses, best first: what may be read
@@ -83,7 +83,7 @@ export async function research(question: string, parent: string | null, onStep?:
       onStep?.(`Not confirmed yet · reading ${site}`);
       step = thought("retrieve", `Reading ${site}: the snippets weren't enough`, { parents: [at], active: true, detail: page });
       try {
-        const text = pageEvidence((await within(browse(page!), READ_MS)).text, question);
+        const text = pageEvidence((await within(browse(page!, { behind }), READ_MS)).text, question);
         merge(said, new Map(text ? [[site, text]] : []));
         settle(step, { content: `Read ${site}`, detail: text ? `${text.length} characters about the question` : "nothing about the question" });
         steps.push(`read ${site}`);
@@ -96,7 +96,7 @@ export async function research(question: string, parent: string | null, onStep?:
       step = thought("retrieve", round === 1 ? "Searching the web: I don't know this yet" : `Searching again: ${query}`, { parents: [at], active: true, detail: query! });
       let found;
       try {
-        found = await search(query!);
+        found = await search(query!, { behind });
       } catch (err) {
         settle(step, { failed: true, detail: errorText(err) });
         if (round === 1) return null; // the web can't be reached: the reply goes on without it
@@ -105,7 +105,7 @@ export async function research(question: string, parent: string | null, onStep?:
       }
       // The search engine asked for a person: you clear its check in my browser, and the question is asked again. Only
       // Wikipedia answered meanwhile, one site, which can't confirm anything.
-      if (round === 1 && found.check && (await showCheck(found.check, question))) {
+      if (round === 1 && found.check && !behind && (await showCheck(found.check, question))) {
         settle(step, { content: "The search engine asked for a person", detail: found.check });
         const kept = thought("keep_best", "Waiting for you to clear the check", { parents: [step] });
         return { line: checkLine(found.check), known: false, kept, said: new Map(), evidence: [], links: [], keep: () => undefined, step: { label: "Waiting for you", description: `${found.engine} answered alone: the search engine asked for a person`, results: [found.check], kind: "search" } };
@@ -134,7 +134,7 @@ export async function research(question: string, parent: string | null, onStep?:
       (path) => thought("learn", "Kept it in my books", { parents: [looking || parent], detail: path }),
       () => undefined, // no workspace yet: nothing is kept, and the reply goes on
     );
-  const evidence = [...said].slice(0, EVIDENCE_SITES).map(([site, text]) => `${site}: ${text.replaceAll(TITLE, "").replace(/\s+/g, " ").replace(/\s+([.,;:!?])/g, "$1").trim().slice(0, EVIDENCE_CHARS)}`);
+  const evidence = [...said].slice(0, EVIDENCE_SITES).map(([site, text]) => lineOf(site, text));
   const searches = steps.filter((s) => s.startsWith("searched")).length;
   const reads = steps.length - searches;
   const tries = steps.length > 1 ? ` · ${steps.length} steps: ${steps.join(", ")}` : "";
@@ -166,6 +166,32 @@ export async function research(question: string, parent: string | null, onStep?:
     keep: (answer, backers = sites) => keep(answer, backers),
     step: { label: `Checked the web: ${sites.length} sites agree`, description: `on "${best.anchor}"${best.against.length ? ` · ${best.against.length} disagreed` : ""}${tries}`, results: sites.slice(0, 4), kind: "search", output: evidence.join("\n") },
   };
+}
+
+/** What a site said, in a line the language model reads: "site: text". */
+const lineOf = (site: string, text: string) => `${site}: ${text.replaceAll(TITLE, "").replace(/\s+/g, " ").replace(/\s+([.,;:!?])/g, "$1").trim().slice(0, EVIDENCE_CHARS)}`;
+
+/**
+ * Look several things up at once, one search each: what a wider search said nothing of. It is found, not confirmed (that
+ * is research(), several steps for one question), so whoever writes from it names the site. A search that fails or takes
+ * too long finds nothing.
+ */
+export async function lookUpEach(asked: { what: string; query: string }[], parent: string | null, behind = false): Promise<{ what: string; said: Map<string, string>; evidence: string[]; links: Result[] }[]> {
+  return Promise.all(
+    asked.map(async ({ what, query }) => {
+      const step = thought("retrieve", `Looking up ${what} by itself`, { parents: [parent], active: true, detail: query });
+      try {
+        const { results, brief } = await within(search(query, { behind }), READ_MS);
+        const said = sourcesOf(results, brief);
+        const sites = [...said.keys()].slice(0, 3);
+        settle(step, { content: `Looked up ${what}`, detail: `${said.size} sites`, results: sites });
+        return { what, said, evidence: sites.map((site) => lineOf(site, said.get(site)!)), links: sites.flatMap((site) => results.find((r) => siteOf(r.url) === site) ?? []) };
+      } catch (err) {
+        settle(step, { failed: true, detail: errorText(err) });
+        return { what, said: new Map<string, string>(), evidence: [], links: [] };
+      }
+    }),
+  );
 }
 
 /** A confirmed answer as a book of its own: the answer first (the sentence quoted next time), then its provenance. */

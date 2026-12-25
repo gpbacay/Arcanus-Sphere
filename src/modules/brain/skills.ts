@@ -11,7 +11,7 @@ import { videoId, videoUrl, youtubeSearch, type Video } from "@/shared/media";
 import { askToUse, deviceCommand, deviceUsed, findApp, lastDeviceUse, openDocument, openInstalled, operate, operateSteps, risky, writeNote, type Command } from "@/modules/device";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, lastShown, located, lore, madeMovedOn, makeAction, makeCommand, memories, newArtifact, openFile, removeArtifactData, removeFile, restoreArtifact, TEMPLATE_KINDS, retitleArtifact, runAsked, scripts, searchFiles, shortPath, sourceAction, sourceCommand, switchArtifact, type Made, type Script } from "@/modules/workspace";
 import { cardFor, coordinates, gps, hereCard, MAP, mapCard, noFixReason, showPlace, showWay, whereabouts, type MapCard } from "@/modules/location";
-import { allFound, engine, findFiles, findPc, foundCommand, openFound, noteSought, pcSearch, showQuery, type FoundCommand, type Found, type PcAsk } from "@/modules/search";
+import { allFound, engine, findFiles, findPc, foundCommand, openFound, noteSought, pcSearch, showQuery, type FoundCommand, type Found, type FoundRow, type PcAsk } from "@/modules/search";
 import { plannerAction, plannerCommand, type PlanCard } from "@/modules/planner";
 import { offlineMode, online } from "@/shared/net";
 import { openArtifact, openPane, showWork } from "@/shared/pane";
@@ -29,7 +29,7 @@ import { calculate, clockLine, findExpression, tellTime, textAnswer, zoneFor } f
  * where the facts came from (a web page, a search); without it they are facts about Arcanus. `map`: what the reply used
  * the world map for, shown under it as a small map that opens the real one; `planner`: the same for the Planner.
  */
-export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; planner?: PlanCard; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
+export type Outcome = { step: ThoughtStep; reply?: string; facts?: string[]; source?: string; map?: MapCard; planner?: PlanCard; /** What was found on this computer, listed under the reply as rows to open. */ listed?: FoundRow[]; /** The page it opened, read or found, and the sites behind what it says. */ link?: Result; sources?: Result[]; /** Opens that page, or plays that video, for you: see Plan (brain.ts). */ open?: () => void };
 
 export type Skill = Route & {
   /** Handle the message, or return null to hand it to the language model as plain chat. `guard` throws once the turn
@@ -105,9 +105,15 @@ async function lookOnPc(ask: PcAsk, text: string, guard: () => void, { otherwise
   const first = all[0];
   if ("app" in first && (ask.what === "app" || all.length === 1)) return { step, reply: `Found it: ${first.app} is installed on this computer. Say open it and I will.` };
   if (all.length === 1) return { step, reply: `${otherwise ? `${otherwise} ` : ""}Found it ${where}: ${pathOf(first)}. Say open it and I will.${early}` };
-  const listed = all.slice(0, 5).map((f, i) => `${i + 1}. ${nameOf(f)}, ${"app" in f ? "an app" : `in ${folderOf(f)}${f.hit.named || !f.hit.lines.length ? "" : ` (line ${f.hit.lines[0].line})`}`}`);
-  return { step, reply: `${otherwise ? `${otherwise} ` : ""}I found ${all.length}${end.cut === "limit" ? " or more" : ""} for ${what} ${where}${all.length > 5 ? ". The closest" : ""}:\n${listed.join("\n")}\n\nSay open the first one, or pick one in the search engine.${early}` };
+  // The list itself is shown as rows under the reply (found), not read out: the reply is only the sentence about it.
+  return { step, listed: all.slice(0, 8).map(rowOf), reply: `${otherwise ? `${otherwise} ` : ""}I found ${all.length}${end.cut === "limit" ? " or more" : ""} for ${what} ${where}. Say open the first one, or pick one in the search engine.${early}` };
 }
+
+/** A found thing as the answer lists it: what it is called, where it is, and how it is opened. */
+const rowOf = (f: Found): FoundRow =>
+  "app" in f
+    ? { kind: "app", name: f.app, folder: "Installed app" }
+    : { kind: f.hit.kind === "folder" ? "folder" : "file", name: nameOf(f), folder: folderOf(f), path: f.hit.path, line: f.hit.named || !f.hit.lines.length ? undefined : f.hit.lines[0].line };
 
 /** Open one thing that was found, or show the folder it is in. An app is asked about first, as any app is. */
 async function openOne(one: Found, text: string, guard: () => void, folder = false): Promise<Outcome> {

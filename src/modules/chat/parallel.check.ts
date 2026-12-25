@@ -9,8 +9,8 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const out = mkdtempSync(join(tmpdir(), "arcanus-chat-"));
-const built: Record<string, string> = { "@/shared/store": "store", "./store": "chats", "./boot": "boot", "@/shared/net": "net", "./net": "net" };
-for (const [from, to] of [["./conversation.ts", "conversation"], ["./store.ts", "chats"], ["../../shared/store.ts", "store"], ["../../shared/boot.ts", "boot"], ["../../shared/net.ts", "net"]]) {
+const built: Record<string, string> = { "@/shared/store": "store", "./store": "chats", "./swarm": "swarm", "./contract": "contract", "./contract.ts": "contract", "./boot": "boot", "@/shared/net": "net", "./net": "net" };
+for (const [from, to] of [["./conversation.ts", "conversation"], ["./store.ts", "chats"], ["./swarm.ts", "swarm"], ["./contract.ts", "contract"], ["../../shared/store.ts", "store"], ["../../shared/boot.ts", "boot"], ["../../shared/net.ts", "net"], ["../planner/automations.ts", "automations"]]) {
   const js = ts.transpileModule(readFileSync(new URL(from, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   writeFileSync(join(out, `${to}.mjs`), js.replace(/\bfrom\s+["']([^"']+)["']/g, (_, spec) => `from "./${built[spec] ?? "stubs"}.mjs"`));
 }
@@ -20,29 +20,45 @@ writeFileSync(
   join(out, "stubs.mjs"),
   `
 import { Store } from "./store.mjs";
+export { closed, goesWith } from "./automations.mjs";
 export const asked = [], spoken = [];
 const nothing = () => null, no = () => false, same = (x) => x, later = async () => "", list = async () => [];
 export const useSyncExternalStore = nothing;
 // brain
 export const think = async (text) => ({ route: "chat", trace: [{ label: "Read the message" }, { label: "Hippocampus" }], ...(/time/.test(text) ? { reply: "noon" } : {}) });
-export const almanac = nothing, pastAsked = nothing, followUp = nothing, nameIn = nothing, unknownOfYours = nothing, research = async () => null;
+export const almanac = nothing, pastAsked = nothing, followUp = nothing, nameIn = nothing, unknownOfYours = nothing;
+// What each search finds, by its words: set by the check.
+export const web = { on: false, sites: {} }, lookedUp = [];
+const looks = (query) => { lookedUp.push(query); const said = new Map(Object.entries(web.sites[query] ?? {})); return { said, evidence: [...said].map(([s, t]) => s + ": " + t), links: [...said.keys()].map((s) => ({ url: "https://" + s, title: s })) }; };
+export const research = async (query) => (web.on ? { ...looks(query), step: { label: "Checked the web" } } : null);
+export const lookUpEach = async (asked) => asked.map((a) => ({ what: a.what, ...looks(a.query) }));
 export const asksForFact = no, asksName = no, newTopic = no, asksForExact = no, halfAsked = no, worldly = no, fresh = no;
 export const recallAbout = () => [], recallNotes = () => [], factsIn = () => [], meantOf = () => [], routeNames = () => [], unbacked = () => [];
-export const recallOlder = () => () => "", recallPast = () => () => "", recallPassages = list;
+export const recalled = [];
+export const recallOlder = () => () => "", recallPast = (_, chats) => (recalled.push(chats.map((c) => c.title)), () => ""), recallPassages = list;
 export const coreOf = () => "", toThem = same, keepTurns = same, lookupQuery = same, grounding = () => ({ score: 1, unsupported: [] });
 export const nextNote = nothing, teach = later, enter = () => {};
 // harness
 export const addressed = nothing, presence = nothing, aboutOpen = no, needsReasoning = no, answersCall = nothing, missedName = nothing;
-export const asYou = same, asSelf = same, toYours = same, unnarrated = same, notByMyName = same, keepPronouns = same, keepYears = same, courteous = same;
+export const unlooped = (t) => (t.endsWith("round round round") ? t.slice(0, -12) : t), asYou = same, asSelf = same, toYours = same, unnarrated = same, notByMyName = same, keepPronouns = same, keepYears = same, courteous = same;
 export const assemble = () => ({ sections: [], report: [], used: 0 }), chatTurns = (content) => [{ role: "user", content }], liveTurns = nothing;
 export const deskSections = () => [], earlier = () => "", factsBlock = () => "", greeting = () => "hi", slug = same, titleFor = () => "";
 export const EARLIER = "", CALL_TURNS = [], NOT_ORDERS = "", ONLY_ASKED = "";
 // device, mind, location, web
 export const deviceCommand = nothing, movedOn = () => {}, permitted = nothing, plainText = same, sentTooSoon = no, writeNote = later;
-export const thought = () => "t", settle = () => {}, revise = () => {}, interrupted = () => {};
+export const graph = [], thought = (operation, content, o = {}) => (graph.push({ id: "t" + graph.length, operation, content, parents: o.parents ?? [] }), graph.at(-1).id);
+export const settle = () => {}, revise = () => {}, interrupted = () => {};
 export const MAP = "map.html", mapContext = () => "", savedCard = nothing, asLinks = () => undefined, go = later, SEARCH = "";
 // planner
-export const claimsPlanWork = no, draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {}, savedPlanCard = nothing;
+export const claimsPlanWork = no, draftSentTooSoon = no, planNote = () => "", plannerCommand = nothing, plannerChat = {}, savedPlanCard = nothing, team = new Store({ agents: [] }), automations = new Store({ all: [], ready: true }), session = new Store({ id: "", open: null }), writing = new Store({ now: null });
+export const putAutomation = (a) => automations.set({ all: automations.state.all.some((x) => x.id === a.id) ? automations.state.all.map((x) => (x.id === a.id ? a : x)) : [a, ...automations.state.all] });
+export const dropAutomations = (ids) => { const gone = automations.state.all.filter((a) => !ids || ids.includes(a.id)); automations.set({ all: automations.state.all.filter((a) => !gone.includes(a)) }); return gone; };
+export const putBack = (gone) => automations.set({ all: [...automations.state.all, ...gone] });
+export const AGENTS_FILE = "AGENTS.md", PLANNER = "planner.html", shownInPlanner = [], showPlanner = (view, at = {}) => { shownInPlanner.push([view, at.id]); }, swarmAuto = () => true, boards = [];
+export const runs = [], learned = [], LINES = { "not-found": "Each item the task names is looked up by itself." }, CODED = new Set(["not-found", "cut", "echo"]);
+export const learnFrom = async (run) => (runs.push(run), []), lessonBook = async () => ({}), toldTo = (_, role) => learned.filter((l) => l.role === role);
+export const undos = [];
+export const plans = { undoable: (label, back) => undos.push([label, back]), addBoard: async (title, steps) => (boards.push([title, steps]), { id: "b", title }), boardPath: (id) => id };
 // workspace
 export const claimsFileWork = no, lastMade = () => "", madeSentTooSoon = no, makeCommand = nothing, runAsked = later, saveCode = later, FILE_COMMANDS = [], HOME = ".arcanus";
 export const writeFile = later, createSkill = later, fileCommand = nothing, guardrails = later, instructions = later, linkedNotes = list, memories = list;
@@ -58,15 +74,16 @@ export const listen = { state: new Store({ on: false, state: {} }), cancel() {},
 export const isEcho = no, isStop = (t) => /^stop$/i.test(t), spokenLine = same, wholeSentences = same;
 export const takeSentences = (t) => (t.endsWith("\\n") ? { sentences: [t.trim()], rest: "" } : { sentences: [], rest: t });
 // llm
-export const cloudOn = no, writerLabel = () => "Model", MODELS = { small: { label: "Model" } };
+export const model = { size: "small" };
+export const cloudOn = () => !!model.cloud, writerLabel = () => "Model", MODELS = { small: { label: "Model" }, qwen: { label: "Model" } };
 export const llm = {
-  state: new Store({ status: "ready" }), size: () => "small", standIn: () => "", stop() {}, occupied: false,
-  generate: (turns, onToken, opts) => new Promise((resolve) => asked.push({ opts, end: (text) => { onToken(text); resolve({ text, tokens: 3, firstMs: 1, perSecond: 1 }); } })),
+  state: new Store({ status: "ready" }), size: () => model.size, standIn: () => "", stop() {}, occupied: false,
+  generate: (turns, onToken, opts) => new Promise((resolve) => asked.push({ turns, opts, end: (text) => { onToken(text); resolve({ text, tokens: 3, firstMs: 1, perSecond: 1 }); } })),
 };
 // app
 export const account = { state: { user: null } }, scopedKey = same, kept = async () => undefined, timed = same;
 export const power = { state: { on: true }, subscribe: () => () => {} }, setPower = () => {}, markBooted = () => {};
-export const chatLine = {}, openArtifact = () => {}, openPane = () => {}, pin = () => {}, runningArtifact = () => "", pane = { state: { pinned: null } };
+export const EDITOR = "editor", chatLine = {}, openArtifact = () => {}, openPane = () => {}, pin = () => {}, runningArtifact = () => "", showWork = () => {}, pane = { state: { pinned: null } };
 export const stageShown = no, whenShown = () => () => {};
 `,
 );
@@ -78,9 +95,12 @@ Object.defineProperties(globalThis, {
 });
 
 const load = (name: string) => import(pathToFileURL(join(out, `${name}.mjs`)).href);
-const { send, stop, queued } = await load("conversation");
-const { chatStore, listed, newChat, select, togglePin } = await load("chats");
-const { asked, spoken } = await load("stubs");
+const { send, stop, queued, discard } = await load("conversation");
+const { chatStore, listed, newChat, select, togglePin, undo } = await load("chats");
+const { asked, spoken, graph, boards, model, automations, session, writing, undos, shownInPlanner, workspace, web, lookedUp, runs, learned, recalled, plannerChat } = await load("stubs");
+type Auto = { id: string; task: string; from: string; own?: true; state: string; parts: { id: string; role: string; by?: string; chat?: string; stage: number; state: string; now?: string }[] };
+const autos = () => automations.state.all as Auto[];
+const working = () => autos().filter((x) => x.state === "working");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 const replies = (id: string) => chatStore.state.chats.find((c: { id: string }) => c.id === id).messages.filter((m: { role: string; kind?: string }) => m.role === "assistant").map((m: { text: string }) => m.text);
 
@@ -145,6 +165,289 @@ assert.equal(queued.state.items.length, 1, "the conversation that asked for the 
 stop();
 await tick();
 assert.equal(asked[3].opts.signal.aborted, true, "Stop there ends the team");
+assert.deepEqual([working().length, autos()[0].state], [0, "stopped"], "and the Planner shows no one at work");
+assert.equal(replies(c).at(-2), "Stopped.", "the reply they were writing ends as any stopped one does");
+
+// Swarm mode: a heavy message is worked on by the agents it needs, those of a stage at once, and what comes of it is the reply.
+const chats = () => chatStore.state.chats as { id: string; title: string; role?: string; messages: { role: string; text: string; kind?: string; trace?: { label: string; steps?: { label: string }[] }[]; planner?: { view: string } }[] }[];
+const role = (name: string, more = {}) => ({ name, description: `${name} it.`, body: name, path: "AGENTS.md", ...more });
+workspace.state.agents = [role("planner", { uses: ["planner"] }), role("researcher", { uses: ["web"], beside: true }), role("coder"), role("writer"), role("reviewer")];
+const heavy = "Plan a kite course, research the best kites for beginners, and write a report that says which one to buy";
+const d = newChat();
+send(heavy);
+await tick();
+assert.equal(chats().some((x) => x.role === "researcher"), false, "not by itself on the smallest model");
+asked.at(-1).end("One reply.");
+await tick();
+model.size = "qwen";
+send("write a poem about kites");
+await tick();
+assert.equal(asked.at(-1).turns.at(-1).content, "write a poem about kites", "nor for what one reply can hold");
+asked.at(-1).end("Kites fly.");
+await tick();
+const n = asked.length, thoughts = graph.length;
+send(heavy);
+await tick();
+assert.equal(asked.length, n + 2, "the planner and the researcher write at the same time");
+assert.equal(chatStore.state.currentId, d, "while you stay in your conversation");
+assert.deepEqual(working()[0].parts.map((p) => `${p.stage} ${p.role} ${p.state}`), ["1 planner working", "1 researcher working", "2 writer waiting", "3 reviewer waiting"]);
+asked[n].end("1. Look\n2. Choose");
+await tick();
+assert.equal(asked.length, n + 2, "the writer waits for both");
+asked[n + 1].end("The Delta is easiest.");
+await tick();
+const given = asked[n + 2].turns.at(-1).content;
+assert.ok(given.includes("Notes from the planner:\n1. Look") && given.includes("Notes from the researcher:\nThe Delta"), "and is handed what both wrote");
+assert.deepEqual(boards, [["Plan a kite course, research the best kites for", ["Look", "Choose"]]], "the planner's steps are on a board");
+asked[n + 2].end("Buy the Delta.");
+await tick();
+asked[n + 3].end("It is right.");
+await tick();
+await tick();
+const reply = chats().find((x) => x.id === d)!.messages.at(-1)!;
+assert.ok(reply.text.startsWith("Buy the Delta.") && reply.text.includes("board in the Planner"), "what was asked for comes first, not the notes it was made from");
+assert.ok(!/Planner\n|Researcher|Reviewer|It is right/.test(reply.text), "nor a review with nothing to change");
+assert.equal(runs.length, 1, "and the team learns from it, once the reply is out");
+assert.deepEqual([runs[0].score, runs[0].gaps], [1, []]);
+assert.equal(reply.kind, undefined, "it is a reply, which can be read back, copied and tried again");
+assert.deepEqual(reply.trace!.map((s) => s.label), ["Read the message", "Swarm mode", "Shared the work among 4 agents", "2 agents at the same time", "Writer", "Reviewer", "Put their work together"]);
+assert.deepEqual(reply.trace![3].steps!.map((s) => s.label), ["Planner", "Researcher"], "those who worked at once share a fork");
+assert.equal(reply.planner!.view, "automations");
+assert.deepEqual([working().length, autos()[0].state, autos()[0].from, autos()[0].own], [0, "done", d, undefined], "and stays in the Planner, with the conversation its reply is in");
+// The Graph of Thought: it forks for the two, joins at the writer, and the reply comes from the last.
+const mine = graph.slice(thoughts) as { id: string; operation: string; content: string; parents: string[] }[];
+const at = (start: string) => mine.find((t) => t.content.startsWith(start))!;
+const lead = at("Sharing the work out");
+assert.deepEqual([at("Planner:").parents, at("Researcher:").parents], [[lead.id], [lead.id]]);
+assert.deepEqual(at("Writer:").parents, [at("Planner:").id, at("Researcher:").id]);
+assert.deepEqual(at("Put their work together").parents, [at("Reviewer:").id]);
+assert.ok(mine.some((t) => t.operation === "generate" && t.parents[0] === at("Researcher:").id || t.parents.includes(at("Researcher:").id)), "an agent's own thoughts grow from its part");
+
+// Stopped halfway: its steps are what was done, none of them still at work, and not those that never began.
+const halfway = newChat();
+send(heavy);
+await tick();
+stop();
+await tick();
+type Step = { label: string; status?: string; steps?: Step[] };
+const every = (steps: Step[]): Step[] => steps.flatMap((s) => [s, ...every(s.steps ?? [])]);
+const cutShort = every(chats().find((x) => x.id === halfway)!.messages.at(-1)!.trace as Step[]);
+assert.deepEqual(cutShort.filter((s) => s.status), [], "nothing in a stopped reply is still at work");
+assert.deepEqual(cutShort.map((s) => s.label).filter((l) => /^(?:Planner|Researcher|Writer|Reviewer|Stopped)$/.test(l)), ["Planner", "Researcher", "Stopped"]);
+
+// The harness, on this device: what the task names is looked up again by itself when the first search misses it, goes on in
+// the sites' own words, and work that leaves it out is put right once, with it in hand.
+workspace.state.agents = [role("planner", { uses: ["planner"] }), role("researcher", { uses: ["web"], beside: true }), role("writer"), role("reviewer")];
+web.on = true;
+const naming = "Compare Notion and Obsidian for note taking, then write a report on them, and review it for mistakes";
+const wide = "Notion Obsidian for note taking";
+const NOTION = "Notion Plus is $10 a month for each person.", OBSIDIAN = "Obsidian Sync is $4 a month for one person.";
+web.sites = { [wide]: { "notion.so": NOTION }, "Obsidian for note taking": { "obsidian.md": OBSIDIAN } };
+const last = (id: string) => chats().find((x) => x.id === id)!.messages.at(-1)!;
+const e = newChat();
+const m = asked.length;
+send(naming);
+await tick();
+assert.deepEqual(lookedUp, [wide, "Obsidian for note taking"], "only what the first search said nothing of is looked up again");
+assert.deepEqual(working()[0].parts.map((p) => `${p.id} ${p.role} ${p.state}`), ["1 researcher done", "1.1 researcher done", "2 writer working", "3 reviewer waiting"], "a report from what is found needs no planner, and what is found needs no model");
+const toWriter = asked[m].turns.at(-1).content;
+assert.ok(toWriter.includes(`Notes from the researcher:\n- ${NOTION} [notion.so]\n- ${OBSIDIAN} [obsidian.md]`), toWriter);
+assert.ok(toWriter.endsWith("The finished work must cover Notion; Obsidian.\nWrite only a report on them, whole and ready to use. Say nothing of the task, the notes or how it was made."), toWriter);
+assert.equal(asked[m].opts.maxNewTokens, 1024, "who makes it has room for it");
+asked[m].end("Notion is a fine place to keep your notes.");
+await tick();
+const again = asked[m + 1].turns.at(-1).content;
+assert.ok(again.startsWith("Task: Compare Notion") && again.includes("Your first try was wrong. It says nothing of Obsidian.") && again.includes("Obsidian Sync is $4"), "sent back once, whole, with what is missing");
+assert.match(working()[0].parts[2].now!, /Putting it right: Obsidian/);
+asked[m + 1].end("Notion is $10 a month and Obsidian is $4.");
+await tick();
+assert.match(asked[m + 2].turns.at(-1).content, /write only: Approved/);
+asked[m + 2].end("- The comparison was not fully addressed in the report.");
+await tick();
+await tick();
+assert.equal(last(e).text, "Notion is $10 a month and Obsidian is $4.", "a review that points at nothing in the work isn't put under it");
+assert.equal(last(e).trace!.at(-1)!.label, "Checked it against the task: all there");
+assert.deepEqual(runs.at(-1).gaps.map((g: { role: string; kind: string }) => `${g.role} ${g.kind}`), ["researcher not-found", "writer uncovered", "reviewer echo"]);
+
+// Learned: each is looked up from the start. What no one finds is said to be unknown, to the agents and under the reply.
+learned.push({ role: "researcher", kind: "not-found" });
+lookedUp.length = 0;
+web.sites = { [wide]: { "notion.so": NOTION } };
+const g = newChat();
+const k = asked.length;
+send(naming);
+await tick();
+assert.deepEqual([...lookedUp].sort(), [wide, "Notion for note taking", "Obsidian for note taking"].sort());
+assert.ok(asked[k].turns.at(-1).content.includes("Nobody found anything about Obsidian. Say so; don't make it up."));
+asked[k].end("Notion Plus is $10 a month.");
+await tick();
+asked[k + 1].end("Notion is $10 a month, and that is all.");
+await tick();
+assert.ok(asked[k + 2].turns.at(-1).content.includes("Notion Plus is $10 a month.\n\nYou are"), "one try to put it right, no better: the first stands, and the next one goes on");
+asked[k + 2].end("1. The $10 is for Notion Plus: say what the free Notion has.");
+await tick();
+await tick();
+assert.ok(last(g).text.startsWith("Notion Plus is $10 a month.\n\n### Reviewer\n\n1. The $10"), last(g).text);
+assert.ok(last(g).text.includes("Not in it: Obsidian (nothing was found about it)."), last(g).text);
+
+// With a cloud model it shares the work out, and what the split leaves out is put in. An agent's figure goes on with its
+// site or not at all, and work that is whole and approved isn't written all over again.
+model.cloud = true;
+learned.length = 0;
+web.sites = { Notion: { "notion.so": NOTION }, Obsidian: { "obsidian.md": OBSIDIAN } };
+const h = newChat();
+const q = asked.length;
+send(naming);
+await tick();
+assert.equal(asked[q].opts.cloudOnly, true);
+asked[q].end("1 researcher: Look up Notion\n2 writer: Write the report\n3 reviewer: Check it");
+await tick();
+assert.match(asked[q + 1].turns.at(-1).content, /Your part: Look up Notion\. Also cover Obsidian\./);
+asked[q + 1].end("Notion Plus is $10 a month.\nNotion is used by 81% of teams.");
+await tick();
+const cloudy = asked[q + 2].turns.at(-1).content;
+assert.ok(cloudy.includes("Notion Plus is $10 a month. [notion.so]") && !cloudy.includes("81%"), `a figure goes on with its site, or not at all: ${cloudy}`);
+assert.ok(cloudy.includes(`Also found:\n- obsidian.md: ${OBSIDIAN}`), "what it found and left out goes along");
+asked[q + 2].end("Notion is $10 a month and Obsidian is $4.");
+await tick();
+asked[q + 3].end("Approved.");
+await tick();
+await tick();
+assert.equal(asked.length, q + 4, "no call to write up what is ready");
+assert.equal(last(h).text, "Notion is $10 a month and Obsidian is $4.");
+model.cloud = false;
+
+// What I wrote to an agent, web pages and all, is never taken for something you said, nor for an earlier conversation.
+assert.ok(chats().some((x) => x.role === "writer" && x.messages[0].text.startsWith("Task: ")));
+assert.ok(plannerChat.said(0).length && plannerChat.said(0).every((s: { text: string }) => !s.text.startsWith("Task: ")));
+newChat();
+send("tell me a joke");
+await tick();
+assert.ok(recalled.at(-1).length && !recalled.at(-1).some((title: string) => /^(?:Writer|Reviewer|Researcher|Planner) ·/.test(title)), String(recalled.at(-1)));
+asked.at(-1).end("Knock knock.");
+await tick();
+
+// Automations started in the Planner: as many at once as you like, each in a session of its own, with the agents you choose.
+// Nothing of them is among the chat's conversations, and the one on screen stays.
+workspace.state.agents = [role("planner", { uses: ["planner"] }), role("researcher", { uses: ["web"], beside: true }), role("writer"), role("reviewer")];
+web.on = true;
+web.sites = {};
+const here = chatStore.state.currentId, talksBefore = order().length;
+const p1 = asked.length;
+const one = plannerChat.runTeam("write a haiku about rain", ["writer"]);
+const two = plannerChat.runTeam("write a haiku about snow", ["writer", "reviewer"]);
+await tick();
+assert.deepEqual(working().map((x) => [x.id, x.own, x.parts.map((p) => `${p.role} ${p.state}`).join(", ")]), [[two, true, "writer working, reviewer waiting"], [one, true, "writer working"]], "both are at work, each with the agents chosen for it");
+assert.equal(asked.length, p1 + 2);
+assert.deepEqual([chatStore.state.currentId, order().length], [here, talksBefore], "none of it in the chat");
+send("what time is it");
+await tick();
+assert.equal(replies(here).at(-1), "noon", "which goes on meanwhile");
+// Each session is written to on its own: one that is busy holds it till it is free.
+const writer1 = autos().find((x) => x.id === one)!.parts[0].chat!, writer2 = autos().find((x) => x.id === two)!.parts[0].chat!;
+plannerChat.watch(writer2);
+plannerChat.sendTo(writer2, "make it shorter");
+assert.deepEqual([session.state.open.role, session.state.open.busy, session.state.open.messages.length, session.state.open.waiting.map((w: { text: string }) => w.text)], ["writer", true, 1, ["make it shorter"]]);
+assert.throws(() => plannerChat.sendTo(writer2, "/clear"), /for the chat/);
+assert.throws(() => plannerChat.removeSession(writer2), /still at work/);
+// Stopping one leaves the other at work.
+plannerChat.stopTeam(two);
+await tick();
+assert.deepEqual([asked[p1].opts.signal.aborted, asked[p1 + 1].opts.signal.aborted], [false, true]);
+assert.deepEqual(autos().slice(0, 2).map((x) => [x.state, x.parts.map((p) => p.state).join()]), [["stopped", "stopped,waiting"], ["working", "working"]]);
+assert.equal(asked.at(-1).turns.at(-1).content, "make it shorter", "then what waited there goes, to that agent");
+assert.equal(writing.state.now.id, writer2);
+asked.at(-1).end("Snow falls.");
+await tick();
+assert.deepEqual([session.state.open.messages.at(-1).text, session.state.open.busy, writing.state.now], ["Snow falls.", false, null]);
+asked[p1].end("Rain on the roof.");
+await tick();
+await tick();
+const first = autos().find((x) => x.id === one)!;
+assert.deepEqual([first.state, replies(first.from).at(-1)], ["done", "Rain on the roof."], "one agent's work is the reply, in the automation's own session");
+assert.ok(replies(here).at(-1)!.startsWith("My agents are done with “write a haiku about rain”"), "and you are told where you are, away from the Planner");
+assert.ok(!spoken.includes("Rain on the roof."), "an automation is read, not spoken");
+// Deleted with its sessions, and brought back.
+const count = chats().length;
+plannerChat.removeAutomation(one);
+assert.deepEqual([autos().some((x) => x.id === one), chats().length], [false, count - 2]);
+await undos.at(-1)[1]();
+assert.deepEqual([autos().some((x) => x.id === one), chats().length, chats().some((x) => x.id === writer1)], [true, count, true]);
+
+// A session you start: its agent answers in it, named by what you say first. The chat only ever points at it.
+const mine2 = plannerChat.startAgent("writer");
+plannerChat.sendTo(mine2, "write a line about wind");
+await tick();
+assert.match(asked.at(-1).turns.at(-1).content, /wind/);
+asked.at(-1).end("Wind moves the grass.");
+await tick();
+assert.deepEqual([chats().find((x) => x.id === mine2)!.title, replies(mine2)], ["write a line about wind", ["Wind moves the grass."]]);
+assert.ok(plannerChat.open(mine2));
+assert.deepEqual([shownInPlanner.at(-1), chatStore.state.currentId], [["automations", mine2], here], "opened in the Planner, not in the chat");
+send("/role writer");
+assert.equal(chats().find((x) => x.id === here)!.role, undefined);
+assert.equal(chats().find((x) => x.id === shownInPlanner.at(-1)[1])!.role, "writer");
+
+// Sub-agents. A writer alone on work made of facts calls on one who can look them up, and writes from what it found.
+web.sites = { [wide]: { "notion.so": NOTION, "obsidian.md": OBSIDIAN } };
+lookedUp.length = 0;
+const p2 = asked.length;
+plannerChat.runTeam(naming, ["writer"]);
+await tick();
+assert.deepEqual(working()[0].parts.map((p) => `${p.id} ${p.role} ${p.by ?? "-"} ${p.state}`), ["1 writer - working", "1.1 researcher 1 done"]);
+assert.ok(asked[p2].turns.at(-1).content.includes(`Notes from the researcher:\n- ${NOTION} [notion.so]`), asked[p2].turns.at(-1).content);
+asked[p2].end("Notion is $10 a month and Obsidian is $4.");
+await tick();
+await tick();
+assert.equal(autos()[0].state, "done");
+type Shown = { label: string; steps?: Shown[] };
+const leadTrace = chats().find((x) => x.id === autos()[0].from)!.messages.at(-1)!.trace as Shown[];
+assert.ok(leadTrace.find((s) => s.label === "Writer")!.steps!.some((s) => s.label === "Called on the researcher"), "and its Chain of Thought shows who called whom");
+// Not for a poem.
+plannerChat.runTeam("write a poem on the sea", ["writer"]);
+await tick();
+assert.deepEqual(working()[0].parts.map((p) => p.id), ["1"]);
+asked.at(-1).end("The sea.");
+await tick();
+await tick();
+
+// A cloud model asks for whom it needs. They work at once, it is handed what they did, and none calls on without end.
+model.cloud = true;
+web.sites = {};
+const p3 = asked.length;
+plannerChat.runTeam("write a haiku about hail", ["writer"]);
+await tick();
+assert.match(asked[p3].turns.at(-1).content, /reply with nothing but one line for each, 3 at most/);
+asked[p3].end("@planner: a plan of three lines\n@reviewer: what haikus get wrong");
+await tick();
+assert.deepEqual(working()[0].parts.map((p) => `${p.id} ${p.role} ${p.state}`), ["1 writer working", "1.1 planner working", "1.2 reviewer working"]);
+asked[p3 + 1].end("1. Ice\n2. Roof");
+asked[p3 + 2].end("Too many syllables.");
+await tick();
+const handedBack = asked[p3 + 3].turns.at(-1).content;
+assert.ok(handedBack.includes("From the planner (a plan of three lines):\n1. Ice") && handedBack.includes("From the reviewer") && handedBack.endsWith("call on no one else."), handedBack);
+asked[p3 + 3].end("Hail taps the tin roof.");
+await tick();
+await tick();
+assert.deepEqual([autos()[0].state, replies(autos()[0].from).at(-1)!.split("\n")[0]], ["done", "Hail taps the tin roof."]);
+model.cloud = false;
+
+// Every conversation deleted: the agents' too, and what they were on. One undo brings all of it back.
+const all = [chats().length, autos().length];
+discard({ kind: "all" });
+assert.deepEqual([chats().length, autos().length, listed(chatStore.state.chats).length], [1, 0, 0]);
+undo();
+assert.deepEqual([chats().length, autos().length], all);
+newChat();
+
+// A reply that goes round is stopped there, and what it said once is the reply.
+send("tell me about wheels");
+await tick();
+const spin = asked.at(-1);
+spin.end("A wheel is a disc that turns on an axle, and it goes round round round");
+await tick();
+assert.equal(spin.opts.signal.aborted, true);
+assert.equal(chats().find((x) => x.id === chatStore.state.currentId)!.messages.at(-1)!.text, "A wheel is a disc that turns on an axle, and it goes round");
 
 rmSync(out, { recursive: true, force: true });
 console.log("parallel chats ok");

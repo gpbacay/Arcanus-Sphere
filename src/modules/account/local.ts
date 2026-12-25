@@ -83,6 +83,40 @@ export function writeSession(user: User | null, remember = false) {
 /** Save a changed user without changing how long the session lasts. */
 export const refreshSession = (user: User) => writeSession(user, localStorage.getItem(SESSION_KEY) !== null);
 
+// ------------------------------------------------------------------ who is remembered here
+
+const REMEMBERED_KEY = "arcanus_remembered_v2";
+const REMEMBERED_ONE = "arcanus_remembered_username"; // before there could be several
+
+function rememberedNames(): string[] {
+  try {
+    const names: unknown = JSON.parse(localStorage.getItem(REMEMBERED_KEY) ?? "null");
+    if (Array.isArray(names)) return names.filter((n) => typeof n === "string");
+    const one = localStorage.getItem(REMEMBERED_ONE);
+    return one ? [one] : [];
+  } catch {
+    return []; // storage blocked, or a bad save: nobody is
+  }
+}
+
+/** The accounts that asked to be remembered on this device, the last to sign in first: the only ones the sign-in page may
+ *  name. The rest, the seeded one on every device included, stay unsaid. */
+export function rememberedAccounts(): User[] {
+  const accounts = readAccounts();
+  return rememberedNames().flatMap((name) => accounts.find((a) => a.username === name) ?? []).map(asUser);
+}
+
+/** Remember an account that just signed in, or forget it: as it asked, each time. */
+export function remember(username: string, on: boolean) {
+  const others = rememberedNames().filter((n) => n !== norm(username));
+  try {
+    localStorage.setItem(REMEMBERED_KEY, JSON.stringify(on ? [norm(username), ...others] : others));
+    localStorage.removeItem(REMEMBERED_ONE);
+  } catch {
+    /* storage blocked */
+  }
+}
+
 // ------------------------------------------------------------------ signing in and up
 
 /** The user, or the reason they could not sign in. */

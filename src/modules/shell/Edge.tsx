@@ -97,7 +97,7 @@ export function Edge({ name, label, at, folded, fold }: { name: Name; label: str
 /** The lines of the side sections that have a page in them, and of the chat in the code editor. A section expanded over the center has none: it is as wide as it gets. */
 export function SectionEdges() {
   const sides = useStore(pane, (s) => (["left", "right"] as const).filter((side) => s.expanded !== side && (shownAt(s, "artifacts") === side || shownAt(s, "files") === side)).join(" "));
-  const chat = useStore(pane, (s) => (!s.narrow && chatDocks(s.artifact) && chatShown(s) ? shownAt(s, "artifacts") : null));
+  const chat = useStore(pane, (s) => (!s.narrow && chatDocks(s.artifact) && !s.chatTab && chatShown(s) ? shownAt(s, "artifacts") : null));
   return (
     <>
       {chat ? <Edge name="chat" at={chat} label="Resize the chat" /> : null}

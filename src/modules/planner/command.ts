@@ -4,7 +4,7 @@
 import { spelled } from "./spell.ts"; // with its extension, for Node
 import { dayOf, minutesIn, parseWhen, repeats, type When } from "./when.ts";
 
-export type View = "board" | "calendar" | "schedule" | "notes" | "map";
+export type View = "board" | "calendar" | "schedule" | "automations" | "notes" | "map";
 export type PlannerCommand =
   /** `when` null: no time was said, so it is asked for. */
   | { kind: "remind"; what: string; when: When | null }
@@ -36,6 +36,8 @@ export type PlannerCommand =
   | { kind: "branch"; text: string; map: string }
   /** The language model drafts the steps; nothing is added until you say so. */
   | { kind: "draft"; goal: string }
+  /** Who is on the team (AGENTS.md). `about`: what the agent does, or its new name. "": not said, so it is asked for. */
+  | { kind: "agent"; act: "add" | "remove" | "change" | "tell" | "rename" | "list"; name: string; about: string }
   | { kind: "answer"; yes: boolean }
   | { kind: "snooze"; when: When };
 
@@ -59,7 +61,7 @@ const NO = /^(?:no|nope|don'?t|cancel|never ?mind|(?:no )?(?:discard|drop|forget
 
 const ASKED = /^(?:(?:please|kindly|arcanus|hey|hi|hey arcanus|can you|could you|would you|will you|i want you to|i need you to|now|also|and|then)[,\s]+)+/i;
 const DO =
-  /^(?:please\s+)?(?:search|look|check|find|tell|give|show|read|open|run|start|execute|launch|summari[sz]e|say|list|play|write|browse|go to|review|update|get|make|create|send|ask|report|calculate|count|google|pull|commit|save|draw)\b/i;
+  /^(?:please\s+)?(?:search|look|check|find|tell|give|show|read|open|run|start|execute|launch|summari[sz]e|say|list|play|write|browse|go to|review|update|get|make|create|send|ask|report|calculate|count|google|pull|commit|save|draw|research|compare|use (?:your|the) (?:ai )?(?:agents|team))\b/i;
 const EVENT = "meeting|appointment|event|call|interview|class|lesson|session|visit|lunch|dinner|breakfast|brunch|date|standup|stand-up|sync|party|reservation|check-?up|webinar|demo|flight|rehearsal|practice|game|birthday|anniversary";
 const COLUMN = "to-?\\s?do|doing|in progress|done|complete|completed|finished|backlog|review|in review|testing|blocked|waiting|next|someday|later|ideas";
 const MINE = "(?:my|the|your|our)";
@@ -120,9 +122,29 @@ function agendaAsk(asking: string, now: Date): PlannerCommand | null {
 const VIEWS: [RegExp, View][] = [
   [/^(?:planner(?: engine)?|kanban(?: board)?|(?:task |project )?boards?|to-?do list|projects)$/i, "board"],
   [/^calendar$/i, "calendar"],
-  [/^(?:scheduler?|automations?|cron jobs|scheduled jobs)$/i, "schedule"],
+  [/^(?:scheduler?|cron jobs|scheduled jobs)$/i, "schedule"],
+  [/^(?:automations?|(?:ai )?agents|(?:ai |agent )?team)$/i, "automations"],
   [/^(?:mind ?maps?)$/i, "map"],
 ];
+
+// ------------------------------------------------------------------ the team
+
+const AGENT = "(?:ai )?agent";
+/** "add an agent called tester that writes unit tests", "remove the reviewer agent": who is on Arcanus's team. Not "build an
+ *  AI agent in python", which is code, nor "ask the reviewer agent to check this", which is work for it. */
+function agentAsk(text: string): PlannerCommand | null {
+  let m: RegExpMatchArray | null;
+  const is = (act: Extract<PlannerCommand, { kind: "agent" }>["act"], name = "", about = ""): PlannerCommand => ({ kind: "agent", act, name: unquoted(name), about: unquoted(about) });
+  const whose = "(?:(?:the|my|your|our)\\s+)?";
+  const team = "(?:\\s+(?:to|on|from|in|off) (?:the|my|your|our) team)?";
+  if ((m = text.match(new RegExp(`^(?:add|create|make|new|hire)\\s+(?:me\\s+)?(?:an?\\s+|another\\s+)?(?:new\\s+)?(?:((?!ai\\b)[\\w-]+(?:\\s+(?!ai\\b)[\\w-]+)?)\\s+)?${AGENT}${team}(?:\\s+(?:called|named)\\s+(["“']?[\\w-]+(?:\\s+(?!that\\b|who\\b|which\\b|to\\b|for\\b|and\\b)[\\w-]+){0,2}["”']?))?${team}(?:\\s*[,:]?\\s*(?:(?:and|that|who|which|to|for)(?:\\s+(?:should|can|will|it should))?)\\s+(.+))?$`, "i"))) && (m[1] || m[2] || m[3])) return is("add", m[2] ?? m[1], m[3]);
+  if ((m = text.match(new RegExp(`^(?:remove|delete|fire|drop|dismiss)\\s+${whose}(?:([\\w -]+?)\\s+${AGENT}|${AGENT}\\s+(?:called\\s+|named\\s+)?(["“']?[\\w-]+(?: [\\w-]+){0,2}["”']?))${team}$`, "i")))) return is("remove", m[1] ?? m[2]);
+  if ((m = text.match(new RegExp(`^rename\\s+${whose}(?:([\\w -]+?)\\s+${AGENT}|${AGENT}\\s+([\\w-]+))\\s+(?:to|as)\\s+(.+)$`, "i")))) return is("rename", m[1] ?? m[2], m[3]);
+  if ((m = text.match(new RegExp(`^(?:change|update|edit|set)\\s+${whose}([\\w -]+?)\\s+${AGENT}(?:'s (?:job|role|instructions?|task))?\\s+(?:to|so (?:that )?it|and have it)\\s+(.+)$`, "i")))) return is("change", m[1], m[2]);
+  if ((m = text.match(new RegExp(`^tell\\s+${whose}([\\w -]+?)\\s+${AGENT}\\s+to\\s+((?:always|never|also|not)\\s+.+)$`, "i")))) return is("tell", m[1], m[2]);
+  if (/^(?:list|who are|what are|which are|name)\s+(?:all\s+)?(?:of\s+)?(?:your|the|my)\s+(?:ai\s+)?agents$|^who(?:'s| is) on (?:your|the|my) (?:agent )?team$|^(?:what|which|how many) (?:ai )?agents (?:do you have|are there|are on (?:your|the|my) team)$/i.test(text)) return is("list");
+  return null;
+}
 
 // ------------------------------------------------------------------ told, rather than asked for
 // "I have a meeting at 10pm, mark my calendar and remind me later": what is coming up is told, and what to do with it is
@@ -272,6 +294,10 @@ export const claimsPlanWork = (reply: string) => CLAIMS.test(reply);
 function read(text: string, now: Date): PlannerCommand | null {
   let m: RegExpMatchArray | null;
 
+  // ---- the team, before "remove the …" and "add …" take it for a task's
+  const agent = agentAsk(text);
+  if (agent) return agent;
+
   // ---- again in a while
   if ((m = text.match(/^(?:snooze(?: it| that| this)?|remind me again)(?:\s+(.+))?$/i))) {
     const said = m[1]?.replace(/^for\s+/i, "") ?? "10 minutes";
@@ -330,7 +356,8 @@ function read(text: string, now: Date): PlannerCommand | null {
 
   // ---- open it. "open my calendar", not "open the calendar app"
   if ((m = text.match(/^(?:open|show(?: me)?|go to|pull up|switch to|launch)(?: up)?\s+(?:(?:my|the|your)\s+)?(.+)$/i))) {
-    const view = VIEWS.find(([re]) => re.test(m![1]))?.[1];
+    const named = m[1].replace(/\s+(?:tab|view|section|page)(?:\s+(?:of|in|on)\s+(?:my |the |your )?planner(?: engine)?)?$/i, ""); // "the automations tab"
+    const view = VIEWS.find(([re]) => re.test(named))?.[1];
     if (view) return { kind: "open", view };
   }
 

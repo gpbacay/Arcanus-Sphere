@@ -291,11 +291,12 @@ function agentTab(): TabState {
  * "agent": Arcanus's own tab, which the chat uses so what it opens or reads never replaces a page of yours. `light`:
  * read it with the relay first (see `fetchPage`), for when what is wanted is its words. Stepping back or reloading
  * opens the live browser. `aside`: Arcanus looks it up to answer you, so it doesn't take the chat off the screen; nothing
- * plays, and the question goes to no one but the search engines unless it is `rich`.
+ * plays, and the question goes to no one but the search engines unless it is `rich`. `behind`: nothing on the screen
+ * moves for it at all: an agent looks it up while you are elsewhere.
  */
-export function go(input: string, { light = false, tab = "same", aside = false, rich = !aside }: { light?: boolean; tab?: "same" | "agent"; aside?: boolean; rich?: boolean } = {}): Promise<View> {
+export function go(input: string, { light = false, tab = "same", behind = false, aside = behind, rich = !aside }: { light?: boolean; tab?: "same" | "agent"; behind?: boolean; aside?: boolean; rich?: boolean } = {}): Promise<View> {
   const t = tab === "agent" ? agentTab() : here();
-  (aside ? showWork : openArtifact)(SEARCH);
+  if (!behind) (aside ? showWork : openArtifact)(SEARCH);
   return visit(t, toTarget(input), { light, rich, play: !aside });
 }
 
@@ -406,8 +407,8 @@ export function openMany(inputs: string[]): Promise<PromiseSettledResult<View>[]
 
 /** Read a page in Arcanus's browser: its words (light first), or `open`ed to be seen (the live browser first). In
  *  Arcanus's own tab. `live`: it is in the live browser; otherwise it is text in the reader (liveProblem says why). */
-export async function browse(url: string, { open = false } = {}): Promise<Page & { live: boolean }> {
-  const view = await go(url, { light: !open, tab: "agent", aside: !open });
+export async function browse(url: string, { open = false, behind = false } = {}): Promise<Page & { live: boolean }> {
+  const view = await go(url, { light: !open, tab: "agent", aside: !open, behind });
   if (view.kind !== "page") throw new Error("That address didn't open a page.");
   return { ...view.page, live: !!view.live };
 }
@@ -458,7 +459,7 @@ export async function picture(url: string): Promise<Blob> {
 
 /** Search the web in Arcanus's browser. `brief` is the page text free-search read, when it ran. `rich`: you asked for this
  *  search, so its page shows all it can. */
-export async function search(query: string, { rich = false } = {}) {
-  const view = await go(`search:${query}`, { tab: "agent", aside: true, rich });
+export async function search(query: string, { rich = false, behind = false } = {}) {
+  const view = await go(`search:${query}`, { tab: "agent", aside: true, rich, behind });
   return view.kind === "results" ? view : { results: [] as Result[], engine: "", query, brief: undefined as string | undefined, check: undefined as string | undefined };
 }

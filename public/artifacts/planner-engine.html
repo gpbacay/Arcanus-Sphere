@@ -1,7 +1,7 @@
 <!--
   Planner Engine: an Arcanus artifact.
 
-  Boards for tasks, a calendar, what Arcanus does by itself on a schedule, notes and mind maps. Arcanus uses it from the
+  Boards for tasks, a calendar, what Arcanus does by itself on a schedule, its team of agents, notes and mind maps. Arcanus uses it from the
   chat ("add a task to call Ana friday", "every weekday at 8 search for AI news", "what's on today"), and you use it here:
   both change the same files. A board, the calendar and a mind map are each a markdown file in .arcanus/planner; notes
   are Arcanus's own memory, so it recalls them in a reply.
@@ -28,13 +28,30 @@
     planner.open({ kind, value })     kind: file, graph, web, search, place, chat, ask
     planner.task.set | move | remove, planner.board.add | rename | remove, planner.column.add | rename | remove
     planner.job.add | set | remove | run, planner.scripts(), planner.notify()
+    arcanus.on("team", (t) => …)      t: { on, auto, file, roles: [{ name, description, beside, uses, learned: [{ kind, line,
+                                           trial, why }] }], agents: [{ id, role, auto?, title, said, at, working }] }
+                                           agents: their sessions, auto: the automation one is part of; learned: what an agent is
+                                           told because of how its earlier work went
+    arcanus.on("automations", (a) => …)  a: { ready, all: [{ id, task, from, to, own?, picked?, at, ended?, state, doing?, parts: [{ id,
+                                           role, what, stage, by?, chat?, state, now?, note?, ms? }] }] }   newest first. from: the
+                                           session or conversation its reply is in, own: a session; parts of one stage work at
+                                           once; by: the part whose agent called on this one
+    arcanus.on("session", (s) => …)   s: { id, open: { id, title, role?, auto?, chat?, busy, messages: [{ id, role, text, at, brief?, ms?,
+                                           trace?, sources? }], waiting: [{ id, text }] } | null }   the one asked for with show
+    arcanus.on("writing", (w) => …)   w: { now: { id, text, trace, begun } | null }   what is being written in it
+    planner.team.run(task, agents?)   start an automation, with the agents you name or those it needs; its id. Any number at once
+    planner.team.stop(id) | remove(id), planner.team.auto(on)   on: the chat uses them by itself
+    planner.session.start(role)       a new session with an agent; its id
+    planner.session.show(id, to?), planner.session.send(id, text) | unsend(messageId) | stop(id) | remove(id)
+    planner.agent.read(name) | save(name or null, { name, description, instructions, beside, uses }) | remove(name) | move(name, by) |
+                                      forget(name, kind)
     planner.draft(goal), planner.draft.keep(steps, board?), planner.draft.drop()
     planner.note.read | save | remove, planner.map.add | save | remove, planner.undo()
 
   This file is the copy Arcanus ships (public/artifacts/). Edit yours freely: the ⋮ menu beside the tabs restores it.
 -->
 <title>Planner Engine</title>
-<meta name="description" content="Boards, a calendar, notes, mind maps, and what Arcanus does by itself on a schedule." />
+<meta name="description" content="Boards, a calendar, notes, mind maps, your team of agents, and what Arcanus does by itself on a schedule." />
 <style>
   /* Material 3 tokens, handed in by Arcanus (src/modules/artifacts/seal.ts). Flat: tone and a 1px line, no glow. */
   * {
@@ -433,6 +450,17 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+  }
+  /* The notes search and its button stay on one row. */
+  #view-notes .quick {
+    flex-wrap: nowrap;
+  }
+  #view-notes .quick .field {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  #view-notes .quick .btn {
+    flex: none;
   }
 
   /* —— Boards —— */
@@ -874,6 +902,674 @@
     height: 2px;
     background: var(--error);
     pointer-events: none;
+  }
+
+  /* —— Automations: the agents, a column for each in the order they hand work on, and the task they are on —— */
+  /* The task: as high as its words, up to a few lines. In it: a tone step and the caret, as in the fields that suggest. */
+  .task {
+    flex: 1 1 280px;
+    width: auto;
+    min-width: 0;
+    max-height: 180px;
+    overflow: auto;
+    field-sizing: content;
+  }
+  textarea.task {
+    min-height: 40px;
+    padding: 9px 12px;
+    resize: none;
+  }
+  .task:focus {
+    border-color: var(--outline);
+    outline: 2px solid transparent; /* seen only in a high-contrast mode, which draws no fills */
+    background: var(--fill-1);
+  }
+  /* Who works on it: a button as wide as what it says, and the list behind it. */
+  .who {
+    max-width: 220px;
+    padding: 0 10px 0 12px;
+    border-color: transparent;
+    color: var(--on-surface-variant);
+  }
+  .who:hover:not(:disabled) {
+    background: var(--fill-1);
+    color: var(--on-surface);
+  }
+  #who {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    max-height: calc(100vh - 16px);
+    overflow: auto;
+  }
+  #who:popover-open {
+    display: flex;
+  }
+  #who hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+  .team-home {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .team-home[hidden] {
+    display: none;
+  }
+  /* The automations, one a row: those at work first, with who is on them. */
+  .auto-list {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 60px;
+    max-height: 46%;
+    padding: 6px 12px 4px;
+    overflow: auto;
+  }
+  .auto {
+    flex: none;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-low);
+  }
+  .auto[data-live] {
+    background: var(--surface-container);
+  }
+  .auto-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-right: 8px;
+  }
+  .auto-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 52px;
+    padding: 6px 8px 6px 14px;
+    border-radius: var(--shape-md);
+    transition: background var(--t-short) var(--ease);
+  }
+  .auto-main:hover {
+    background: var(--fill-1);
+  }
+  .auto .name {
+    display: block;
+    font: var(--title-small);
+  }
+  .auto .state {
+    display: block;
+  }
+  .auto-more {
+    align-self: flex-start;
+    margin-left: 4px;
+  }
+  /* Who is on it: a stage after the other, those who work at the same time one above the other. */
+  .track {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 2px 14px 12px;
+    overflow: auto;
+  }
+  .track > svg {
+    flex: none;
+    height: 44px;
+    color: var(--on-surface-variant);
+  }
+  .track > div {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .part {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 132px;
+    max-width: 220px;
+    min-height: 44px;
+    padding: 4px 12px 4px 10px;
+    border-radius: var(--shape-sm);
+    background: var(--surface-container-high);
+    text-align: left;
+    transition: background var(--t-short) var(--ease);
+  }
+  button.part:hover {
+    background: var(--surface-container-highest);
+  }
+  /* Called on by the one above it. */
+  .part[data-deep] {
+    margin-left: 22px;
+  }
+  .part .name {
+    display: block;
+    font: var(--label-large);
+  }
+  .part[data-state="waiting"] .name {
+    color: var(--on-surface-variant);
+  }
+  /* Its state: a ring while it waits, a pulse while it works, a tick when it is done. */
+  .pip {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 2px var(--outline-variant);
+  }
+  [data-state="working"] > .pip {
+    background: var(--primary);
+    box-shadow: none;
+    animation: pulse 1.6s var(--ease) infinite;
+  }
+  [data-state="done"] > .pip {
+    background: var(--secondary-container);
+    box-shadow: none;
+    color: var(--on-secondary-container);
+  }
+  [data-state="failed"] > .pip {
+    background: var(--error-container);
+    box-shadow: none;
+    color: var(--on-error-container);
+  }
+  [data-state="stopped"] > .pip {
+    background: var(--surface-container-highest);
+    box-shadow: none;
+    color: var(--on-surface-variant);
+  }
+  .team-head {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 8px 12px 0 26px;
+  }
+  .team-head h2 {
+    font: var(--title-medium);
+  }
+  .team-head label {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-right: 4px;
+    cursor: pointer;
+  }
+  .team {
+    gap: 4px;
+  }
+  .team .column {
+    flex-basis: 232px;
+  }
+  /* Work goes from one agent to the next, or they work side by side. */
+  .hand {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 44px;
+    color: var(--on-surface-variant);
+  }
+  .role {
+    padding: 0 14px 4px;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+    overflow-wrap: anywhere;
+  }
+  .team .facts {
+    margin: 0;
+    padding: 2px 14px 12px;
+  }
+  .step {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin: 0 4px 0 -4px;
+    border-radius: 50%;
+    background: var(--surface-container-highest);
+    font: var(--label-small);
+    color: var(--on-surface-variant);
+  }
+  .column[data-state="done"] .step {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .column[data-state="working"] .step {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .column-head .state {
+    white-space: nowrap;
+  }
+  .auto-list .empty {
+    padding: 2px 14px 8px;
+  }
+  .state {
+    font: var(--label-small);
+    color: var(--on-surface-variant);
+  }
+  .column[data-state="working"] .column-head .state,
+  .card[data-working] .state {
+    color: var(--primary);
+    animation: pulse 1.6s var(--ease) infinite;
+  }
+  .team .card {
+    padding-left: 12px;
+  }
+  .team .card .said {
+    margin-top: 2px;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+    -webkit-line-clamp: 4;
+  }
+  .team .card .state {
+    display: block;
+    margin-top: 6px;
+  }
+  .cards > .btn {
+    align-self: flex-start;
+  }
+
+  /* —— A session: what is in its automation, or the agent's other sessions, and beside it what was said —— */
+  .work {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .tree {
+    display: flex;
+    flex: 0 0 264px;
+    flex-direction: column;
+    min-width: 0;
+    border-right: 1px solid var(--outline-variant);
+    background: var(--surface-container-low);
+  }
+  .tree > .btn {
+    flex: none;
+    align-self: flex-start;
+    margin: 8px 8px 0;
+    padding: 0 12px 0 8px;
+  }
+  .tree-head {
+    flex: none;
+    padding: 6px 16px 10px;
+  }
+  .tree-head h2 {
+    display: -webkit-box;
+    overflow: hidden;
+    font: var(--title-small);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+  .tree-head p {
+    margin-top: 2px;
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .tree-head .actions {
+    margin-top: 8px;
+  }
+  .tree-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    padding: 0 8px 12px;
+    overflow: auto;
+  }
+  .tree-list h3 {
+    padding: 10px 8px 4px;
+    font: var(--label-small);
+    color: var(--on-surface-variant);
+  }
+  .tree-item {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px 10px 4px 8px;
+    border-radius: var(--shape-sm);
+    transition: background var(--t-short) var(--ease);
+  }
+  button.tree-item:hover {
+    background: var(--fill-1);
+  }
+  .tree-item[aria-current="true"],
+  .tree-item[aria-current="true"]:hover {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+  .tree-item[aria-current="true"] .state {
+    color: inherit;
+  }
+  .tree-item[aria-current="true"][data-state="done"] > .pip {
+    background: var(--surface);
+    color: var(--on-surface);
+  }
+  .tree-item .name {
+    display: block;
+    font: var(--label-large);
+  }
+  .tree-item .state {
+    display: block;
+  }
+  .tree-item[data-state="waiting"] {
+    color: var(--on-surface-variant);
+  }
+  /* Called on by the one above it. */
+  .tree-item[data-deep] {
+    width: calc(100% - var(--deep) * 20px);
+    margin-left: calc(var(--deep) * 20px);
+  }
+  .talk {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .talk-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 6px 8px 6px 20px;
+    border-bottom: 1px solid var(--outline-variant);
+  }
+  .talk-head h2 {
+    font: var(--title-small);
+    outline: none;
+  }
+  .talk-head p {
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+  }
+  .talk-head .narrow {
+    display: none;
+  }
+  .log {
+    flex: 1;
+    min-height: 0;
+    padding: 16px 20px 24px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .log > div {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+  .log > div + div:not(:empty) {
+    margin-top: 16px;
+  }
+  .msg[data-from="you"] {
+    align-self: flex-end;
+    max-width: 85%;
+    padding: 8px 14px;
+    border-radius: var(--shape-lg);
+    background: var(--surface-container-high);
+    white-space: pre-wrap;
+  }
+  .msg[data-waiting] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 6px;
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+    color: var(--on-surface-variant);
+  }
+  .msg[data-from="agent"] {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .fold > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 28px;
+    padding: 0 10px 0 6px;
+    margin-left: -6px;
+    border-radius: var(--shape-sm);
+    font: var(--label-medium);
+    color: var(--on-surface-variant);
+    list-style: none;
+    cursor: pointer;
+  }
+  .fold > summary::-webkit-details-marker {
+    display: none;
+  }
+  .fold > summary:hover {
+    background: var(--fill-1);
+    color: var(--on-surface);
+  }
+  .fold > summary svg {
+    transition: transform var(--t-short) var(--ease);
+  }
+  .fold[open] > summary svg {
+    transform: rotate(90deg);
+  }
+  .handed {
+    max-height: 320px;
+    margin-top: 6px;
+    padding: 12px 14px;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-low);
+    font: var(--body-small);
+    color: var(--on-surface-variant);
+    white-space: pre-wrap;
+    overflow: auto;
+  }
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+  }
+  .steps .steps {
+    padding-top: 8px;
+  }
+  .steps li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font: var(--body-small);
+  }
+  .steps .pip {
+    margin-top: 1px;
+  }
+  .steps li > .pip:has(+ [data-plain]) {
+    width: 6px;
+    height: 6px;
+    margin: 6px;
+    background: var(--outline-variant);
+    box-shadow: none;
+  }
+  .now {
+    font: var(--body-medium);
+    color: var(--on-surface-variant);
+  }
+  /* What an agent wrote, as a page. */
+  .page {
+    font: var(--body-medium);
+    line-height: 1.6;
+  }
+  .page > * + * {
+    margin-top: 10px;
+  }
+  .page > .item + .item {
+    margin-top: 4px;
+  }
+  .page :is(h2, h3, h4) {
+    margin-top: 18px;
+    font: var(--title-small);
+  }
+  .page h2 {
+    font: var(--title-medium);
+  }
+  .page > :first-child {
+    margin-top: 0;
+  }
+  .page .item {
+    position: relative;
+    padding-left: 20px;
+  }
+  .page .item::before {
+    content: "";
+    position: absolute;
+    top: 0.72em;
+    left: 6px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--on-surface-variant);
+  }
+  .page .numbered::before {
+    content: none;
+  }
+  .page .numbered > span {
+    position: absolute;
+    left: 0;
+    color: var(--on-surface-variant);
+  }
+  .page a {
+    color: var(--primary);
+  }
+  .page code {
+    padding: 1px 5px;
+    border-radius: var(--shape-xs);
+    background: var(--surface-container-high);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.92em;
+  }
+  .page pre {
+    padding: 12px 14px;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-low);
+    overflow: auto;
+  }
+  .page pre code {
+    padding: 0;
+    background: none;
+  }
+  .page blockquote {
+    margin: 10px 0 0;
+    padding-left: 14px;
+    color: var(--on-surface-variant);
+    box-shadow: inset 2px 0 0 var(--outline-variant);
+  }
+  .page hr {
+    border: 0;
+    border-top: 1px solid var(--outline-variant);
+  }
+  .table {
+    overflow: auto;
+  }
+  .page table {
+    border-collapse: collapse;
+    font: var(--body-small);
+  }
+  .page :is(th, td) {
+    padding: 6px 12px 6px 0;
+    border-bottom: 1px solid var(--outline-variant);
+    text-align: left;
+    vertical-align: top;
+  }
+  a.chip {
+    text-decoration: none;
+  }
+  a.chip:hover {
+    background: var(--fill-1);
+  }
+  .talk-foot {
+    display: flex;
+    flex: none;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px 12px 12px;
+    border-top: 1px solid var(--outline-variant);
+  }
+  .talk-foot .btn {
+    height: 40px;
+  }
+
+  /* The form of an agent. */
+  .check {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 10px;
+    font: var(--body-medium);
+    color: var(--on-surface);
+    cursor: pointer;
+  }
+  .check input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 1px 0 0;
+    accent-color: var(--primary);
+  }
+  .check .hint {
+    display: block;
+  }
+  textarea.agent-how {
+    height: auto;
+    min-height: 120px;
+    max-height: 340px;
+    resize: none;
+    field-sizing: content;
+  }
+  .habits {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .habits li {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    font: var(--body-medium);
+    color: var(--on-surface);
+  }
+  .habits .grow {
+    padding: 6px 0;
+  }
+  .habits .hint {
+    display: block;
+  }
+  /* The team is at work while you are on another tab. */
+  .tab[data-live]::before {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: 26px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary);
+    animation: pulse 1.6s var(--ease) infinite;
   }
 
   /* —— Lists: a day, the schedule, the notes —— */
@@ -1339,6 +2035,32 @@
     .note-list {
       flex-basis: 220px;
     }
+    .tree {
+      flex-basis: 224px;
+    }
+  }
+  /* One of the two at a time: what was said, and behind its button what else there is. */
+  @media (max-width: 680px) {
+    .tree {
+      display: none;
+    }
+    .work[data-side] .tree {
+      display: flex;
+      flex: 1;
+      border-right: 0;
+    }
+    .work[data-side] .talk {
+      display: none;
+    }
+    .talk-head {
+      padding-left: 8px;
+    }
+    .talk-head .narrow {
+      display: inline-flex;
+    }
+    .log {
+      padding: 12px 14px 20px;
+    }
   }
   @media (max-width: 560px) {
     .tab {
@@ -1407,8 +2129,16 @@
     .smart {
       height: 48px;
     }
+    textarea.task {
+      height: auto;
+      min-height: 48px;
+      padding: 13px 12px;
+    }
     .select select.field {
       height: 40px;
+    }
+    .check {
+      min-height: 44px;
     }
     /* A touch screen has no Tab key. */
     .take {
@@ -1467,9 +2197,13 @@
     <li>“Every morning at 7 search the web for AI news”</li>
     <li>“Make a plan for the product launch”</li>
     <li>“What's on this week?”, “what should I do next?”</li>
+    <li>“/agents write a script that renames my photos by date”</li>
   </ul>
   <p>The grey words in an empty field are what I think you'll add next, from what you added, said and wrote before. Press Tab to use them, or Esc for another. I work that out on this device, and keep what I learned in .arcanus/planner/habits.json.</p>
   <p>I give reminders and run the schedule while I'm open in a tab, whichever one you're on. What came due while I was closed runs once when you open me again.</p>
+  <p>Automations is where my agents work. Give them a task here, as many as you like at once, or with /agents in the chat. When something you ask there is heavy, I put them on it by myself, unless you switch that off. I choose the agents a task needs, or you do. They hand their work on, use the search engine, the File System and this planner as they go, and call on one another when their part needs it.</p>
+  <p>Press an automation or an agent's session to read what each was handed and wrote, and to write to it. Every agent can have as many sessions as you like. With a cloud model they write at the same time; the one on this device writes for one at a time.</p>
+  <p>Each agent is a role in .arcanus/AGENTS.md with its own instructions: add, change, reorder or remove them here, or say “add an agent called tester that writes unit tests”.</p>
   <p>Boards and mind maps are files in .arcanus/planner, so a file search finds them and the Graph Engine draws them. Notes are my memory: I recall them when we talk.</p>
 </div>
 
@@ -1523,6 +2257,46 @@
     <div class="list" id="jobs"></div>
   </section>
 
+  <section class="view" id="view-automations" role="tabpanel" aria-labelledby="tab-automations" hidden>
+    <div class="team-home" id="team-home">
+      <div class="toolbar">
+        <div class="quick">
+          <textarea class="field task" id="team-task" rows="1" maxlength="1900" aria-label="A task for the agents" placeholder="Give the agents a task…"></textarea>
+          <button type="button" class="btn who" id="team-who" aria-haspopup="dialog" title="Who works on it"><span data-icon="bot" style="display: flex"></span><span class="truncate" id="team-who-words"></span><span data-icon="down" style="display: flex"></span></button>
+          <button type="button" class="btn btn-primary" id="team-go" title="Start it (Enter). You can start as many as you like"><span data-icon="play" style="display: flex"></span>Run</button>
+        </div>
+      </div>
+      <div class="team-head">
+        <h2 id="autos-title">Automations</h2>
+        <span class="count grow" id="autos-count" role="status"></span>
+        <label title="When something you ask in the chat needs several kinds of work, Arcanus puts the agents on it without being told to">Use agents automatically for heavy tasks<button type="button" class="switch" role="switch" id="team-auto" aria-checked="true" aria-label="Use the agents automatically for heavy tasks"></button></label>
+      </div>
+      <ul class="auto-list" id="autos" aria-labelledby="autos-title"></ul>
+      <div class="team-head">
+        <h2 id="agents-title">Agents</h2>
+        <span class="count grow" id="team-count"></span>
+        <button type="button" class="btn" data-act="agentNew">New agent</button>
+        <button type="button" class="icon-btn" data-act="teamEdit" aria-label="Open AGENTS.md" title="Open AGENTS.md" data-icon="file"></button>
+      </div>
+      <div class="columns team" id="team" role="group" aria-labelledby="agents-title"></div>
+    </div>
+    <div class="work" id="work" hidden>
+      <nav class="tree" id="tree" aria-label="Sessions"></nav>
+      <section class="talk" aria-labelledby="talk-title">
+        <header class="talk-head" id="talk-head"></header>
+        <div class="log" id="log" tabindex="0" role="region" aria-labelledby="talk-title">
+          <div id="log-said"></div>
+          <div id="log-live"></div>
+        </div>
+        <div class="talk-foot" id="talk-foot">
+          <textarea class="field task" id="talk-text" rows="1" maxlength="2000" aria-label="Your message"></textarea>
+          <button type="button" class="btn btn-primary" id="talk-send" title="Send it (Enter)">Send</button>
+          <button type="button" class="btn" id="talk-chat" data-act="toChat" hidden><span data-icon="chat" style="display: flex"></span>Continue in the chat</button>
+        </div>
+      </section>
+    </div>
+  </section>
+
   <section class="view" id="view-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
     <div class="toolbar">
       <div class="quick">
@@ -1564,6 +2338,7 @@
 
 <div class="menu" id="menu" popover role="menu"></div>
 <div class="ask" id="ask" popover></div>
+<div class="ask" id="who" popover role="dialog" aria-label="Who works on it"></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="sr" id="live" aria-live="polite"></div>
 
@@ -1572,6 +2347,7 @@
     board: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>',
     calendar: '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
     note: '<path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/>',
     map: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
@@ -1604,7 +2380,10 @@
     pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
     pulse: '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
     tasks: '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
+    stop: '<rect width="12" height="12" x="6" y="6" rx="2"/>',
+    again: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    beside: '<path d="M8 6v12"/><path d="M16 6v12"/>',
     sibling: '<path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>',
   };
   const icon = (name, size = 16) =>
@@ -1644,10 +2423,10 @@
   const weekOf = (d) => plusDays(d, -((d.getDay() - FIRST + 7) % 7));
 
   // —— What is shown ——
-  const VIEWS = [["board", "Board", "board"], ["calendar", "Calendar", "calendar"], ["schedule", "Schedule", "clock"], ["notes", "Notes", "note"], ["map", "Mind map", "map"]];
+  const VIEWS = [["board", "Board", "board"], ["calendar", "Calendar", "calendar"], ["schedule", "Schedule", "clock"], ["automations", "Automations", "bot"], ["notes", "Notes", "note"], ["map", "Mind map", "map"]];
   let sent = null; // the plan as Arcanus last sent it
   let s = null; // the same, with what you just moved already moved
-  const ui = { view: "board", board: "", mode: "month", map: "", shown: 0, dismissed: 0 }; // kept for the next time you open this
+  const ui = { view: "board", board: "", mode: "month", map: "", shown: 0, dismissed: 0, open: null, who: [] }; // kept for the next time you open this
   const cal = { day: today(), picked: "", slots: [] }; // `picked`: the day, or the hour, a new appointment goes to
   let lit = ""; // what the chat, or you, just added: outlined until the next press
   let seek = false; // the chat sent you to it: it is brought into sight once it is drawn
@@ -1677,7 +2456,9 @@
     if (el.drawn === html) return;
     const key = el.contains(document.activeElement) && document.activeElement.dataset.key;
     const at = [...el.querySelectorAll("[data-scroll]")].map((x) => [x.dataset.scroll, x.scrollTop, x.scrollLeft]);
+    const unfolded = [...el.querySelectorAll("details[open]")].map((x) => x.dataset.key);
     el.innerHTML = el.drawn = html;
+    for (const name of unfolded) el.querySelector(`details[data-key="${CSS.escape(name)}"]`)?.setAttribute("open", "");
     for (const [name, top, left] of at) el.querySelector(`[data-scroll="${CSS.escape(name)}"]`)?.scrollTo(left, top);
     if (key) el.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
@@ -1809,6 +2590,7 @@
     $(`tab-${ui.view}`).focus();
   });
   function view(name) {
+    if (name === "automations" && ui.view === name && ui.open) return leave(); // its tab, pressed from inside one, goes back to all of them
     ui.view = name;
     if (panel) shut(false);
     draw();
@@ -1841,7 +2623,7 @@
     for (const bar of document.querySelectorAll(".toolbar")) bar.inert = !s.ready;
     if (!s.ready) for (const [id, what] of [["task-add", "boards"], ["event-add", "calendar"]]) suggest($(id), "", s.error ? `Your ${what} didn't open` : `Opening your ${what}…`);
     if (!s.ready) return s.error ? undefined : put($("columns"), `<div class="column skeleton"></div>`.repeat(3));
-    ({ board: drawBoard, calendar: drawCalendar, schedule: drawSchedule, notes: drawNotes, map: drawMap })[ui.view]();
+    ({ board: drawBoard, calendar: drawCalendar, schedule: drawSchedule, automations: drawTeam, notes: drawNotes, map: drawMap })[ui.view]();
     const sought = seek && $(`view-${ui.view}`).querySelector("[data-lit], .card[data-open]"); // the calendar's come a moment after its days
     if (sought) (seek = false), bring(sought);
     drawPanel();
@@ -2213,6 +2995,423 @@
   }
   $("job-new").addEventListener("click", () => show({ kind: "job", id: "" }));
 
+  // —— Automations: what the agents are on and were on, who they are, and what was said in each of their sessions ——
+  let team = { on: true, auto: true, file: "", roles: [], agents: [] };
+  let autos = { all: [], ready: false };
+  let talk = { id: "", open: null }; // the session Arcanus sends: the one that is open, once it has caught up
+  let words = null; // what is being written in it
+  const USES = [["web", "search", "Search engine", "Looks its part up before it writes"], ["files", "file", "File System", "Saves the code it writes"], ["planner", "board", "Planner", "Puts its numbered steps on a board"]];
+  const STATES = { done: "Done", working: "Working", waiting: "Waiting", failed: "Couldn't do it", stopped: "Stopped" };
+  const nameOf = (role) => capital(role.replace(/-/g, " "));
+  const oneLine = (text) => text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (letter) => letter.toUpperCase());
+  const sayMs = (ms) => (ms < 950 ? "under a second" : ms < 59_500 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+  const when = (at) => sayDue(momentOf(new Date(at)));
+  const PIPS = { done: "check", failed: "x", stopped: "stop" };
+  const pip = (state) => `<span class="pip" aria-hidden="true">${PIPS[state] ? icon(PIPS[state], state === "stopped" ? 10 : 12) : ""}</span>`;
+  /** "Planner · build a timer", under the planner: "build a timer". One you started has the name of the first thing you said. */
+  const aboutTask = (a) => {
+    const task = a.title.toLowerCase().startsWith(`${a.role} · `.toLowerCase()) ? a.title.slice(a.role.length + 3) : a.title;
+    return ["untitled", a.role.toLowerCase()].includes(task.toLowerCase()) ? "New session" : oneLine(task);
+  };
+  const autoOf = (id) => autos.all.find((a) => a.id === id);
+  const working = () => autos.all.filter((a) => a.state === "working");
+  /** How far one is, in a line. */
+  function progress(a) {
+    const own = a.parts.filter((p) => !p.by), ended = own.filter((p) => p.state === "done" || p.state === "failed").length;
+    if (a.state === "working") return a.doing === "splitting" || !own.length ? "Sharing the work out" : a.doing === "joining" || ended === own.length ? "Writing the reply from their work" : `${ended} of ${own.length} done`;
+    const agents = a.parts.filter((p) => p.state === "done").length;
+    return [STATES[a.state], agents ? plural(agents, "agent") : "", a.ended ? sayMs(a.ended - a.at) : ""].filter(Boolean).join(" · ");
+  }
+  const doing = (p) => (p.state === "working" ? (p.now ?? "Starting") : (p.note ?? STATES[p.state]));
+
+  function drawTeam() {
+    // One that is gone, deleted here or with every conversation in the chat.
+    if (ui.open?.auto && autos.ready && !autoOf(ui.open.auto)) ui.open = null;
+    $("team-home").hidden = !!ui.open;
+    $("work").hidden = !ui.open;
+    ui.open ? drawWork() : drawHome();
+  }
+
+  // —— All of them, and the agents ——
+  const FEW = 3, SOME = 8; // automations that are over, and sessions of an agent, until you ask for more
+  let allAutos = false;
+  const unrolled = new Set(); // the agents whose sessions are all shown
+  function drawHome() {
+    const { roles, agents } = team;
+    ui.who = ui.who.filter((name) => !roles.length || roles.some((r) => r.name === name));
+    $("team-go").disabled = !team.on || !roles.length || !$("team-task").value.trim();
+    $("team-who").disabled = !roles.length;
+    $("team-who-words").textContent = !ui.who.length ? "The agents it needs" : ui.who.length < 3 ? ui.who.map(nameOf).join(", ") : plural(ui.who.length, "agent");
+    $("team-auto").setAttribute("aria-checked", team.auto);
+    $("team-count").textContent = roles.length || "";
+    const live = working(), over = autos.all.filter((a) => a.state !== "working");
+    $("autos-count").textContent = live.length ? `${live.length} at work` : autos.all.length || "";
+    const chip = (a, p) => {
+      const inside = `${pip(p.state)}<span class="grow"><span class="name truncate">${esc(nameOf(p.role))}</span><span class="state truncate" style="display:block">${esc(p.by && p.state === "done" ? p.what : doing(p))}</span></span>`;
+      const about = ` title="${esc([p.by ? `Called on for: ${p.what}` : p.what, p.note].filter(Boolean).join("\n"))}" data-state="${p.state}"${p.by ? " data-deep" : ""}`;
+      return p.chat ? `<button type="button" class="part"${about} data-act="auto" data-id="${esc(a.id)}" data-chat="${esc(p.chat)}" data-key="part-${esc(a.id)}-${p.id}">${inside}</button>` : `<div class="part"${about}>${inside}</div>`;
+    };
+    const track = (a) => `<div class="track" data-scroll="track-${esc(a.id)}">${[...new Set(a.parts.map((p) => p.stage))].map((stage) => `<div>${a.parts.filter((p) => p.stage === stage).map((p) => chip(a, p)).join("")}</div>`).join(icon("right"))}</div>`;
+    const row = (a) => {
+      const on = a.state === "working", title = oneLine(a.task);
+      return (
+        `<li class="auto"${on ? " data-live" : ""}><div class="auto-row"><button type="button" class="auto-main" data-state="${a.state}" data-act="auto" data-id="${esc(a.id)}" data-key="auto-${esc(a.id)}" title="${esc(a.task)}">${pip(a.state)}<span class="grow"><span class="name truncate">${esc(title)}</span><span class="state truncate">${esc(on ? progress(a) : `${progress(a)} · ${when(a.at)}`)}</span></span></button>` +
+        (on ? `<button type="button" class="btn btn-text" data-act="autoStop" data-id="${esc(a.id)}" data-key="stop-${esc(a.id)}" aria-label="Stop: ${esc(title)}">Stop</button>` : `<button type="button" class="icon-btn" data-act="autoMenu" data-id="${esc(a.id)}" data-key="menu-${esc(a.id)}" aria-label="Options for ${esc(title)}" title="Options">${icon("more")}</button>`) +
+        `</div>${on && a.parts.length ? track(a) : ""}</li>`
+      );
+    };
+    const rest = over.length - FEW;
+    put(
+      $("autos"),
+      [...live, ...(allAutos ? over : over.slice(0, FEW))].map(row).join("") +
+        (rest > 0 ? `<li class="auto-more"><button type="button" class="btn btn-text" data-act="autosAll" data-key="autosAll">${allAutos ? "Show fewer" : `Show ${rest} more`}</button></li>` : "") ||
+        (autos.ready ? `<li class="empty">Nothing yet. Give the agents a task above, or ask for something heavy in the chat. As many as you like can be at work at once.</li>` : `<li class="skeleton" style="height:52px"></li>`),
+    );
+    const its = live.flatMap((a) => a.parts);
+    const card = (a) =>
+      `<li class="card"${a.working ? " data-working" : ""}><div class="card-main" role="button" tabindex="0" data-act="session" data-id="${esc(a.id)}" data-key="agent-${esc(a.id)}"><span class="title">${esc(aboutTask(a))}</span>${a.said ? `<span class="said">${esc(a.said)}</span>` : ""}<span class="state">${a.working ? "Writing…" : a.at ? esc(when(a.at)) : "Nothing said yet"}</span></div></li>`;
+    const cards = (all, key) => {
+      const left = all.length - SOME;
+      return (unrolled.has(key) ? all : all.slice(0, SOME)).map(card).join("") + (left > 0 && !unrolled.has(key) ? `<li><button type="button" class="btn btn-text" data-act="unroll" data-role="${esc(key)}" data-key="unroll-${esc(key)}">Show ${left} more</button></li>` : "");
+    };
+    const column = (role, i) => {
+      // It can have several parts, of one task and of others: at work while any of them is.
+      const states = its.filter((p) => p.role === role.name).map((p) => p.state), busy = states.filter((x) => x === "working").length;
+      const state = ["working", "failed", "waiting", "done"].find((x) => states.includes(x)) ?? "";
+      const said = agents.filter((a) => a.role === role.name);
+      const name = nameOf(role.name), tools = USES.filter(([tool]) => role.uses.includes(tool));
+      return (
+        `<section class="column" aria-label="${esc(name)}"${state ? ` data-state="${state}"` : ""}><div class="column-head"><span class="step" aria-hidden="true">${state === "done" ? icon("check", 12) : i + 1}</span><h3 class="truncate">${esc(name)}</h3><span class="count grow">${state ? "" : said.length || ""}</span>${state ? `<span class="state">${busy > 1 ? `${busy} at work` : STATES[state]}</span>` : ""}<button type="button" class="icon-btn" data-act="agent" data-role="${esc(role.name)}" data-key="edit-${esc(role.name)}" aria-label="Edit the ${esc(name)}" title="Edit">${icon("pencil")}</button><button type="button" class="icon-btn" data-act="sessionNew" data-role="${esc(role.name)}" data-key="new-${esc(role.name)}" aria-label="New session with the ${esc(name)}" title="New session">${icon("plus")}</button></div>` +
+        `<p class="role">${esc(role.description)}</p><div class="facts">${tools.map(([, mark, words, why]) => `<span class="fact" title="${why}">${icon(mark)}${words}</span>`).join("")}${role.learned.length ? `<span class="fact" title="${esc(role.learned.map((l) => l.line).join("\n"))}">${icon("wand")}Learned ${role.learned.length === 1 ? "a habit" : `${role.learned.length} habits`}</span>` : ""}</div>` +
+        `<ul class="cards" data-scroll="${esc(role.name)}">${!agents.length && !live.length && !i ? `<li class="empty">What the agents write shows up under their names, a session for each piece of work. Press + to start one yourself.</li>` : ""}${cards(said, role.name)}</ul></section>`
+      );
+    };
+    const hand = (role) => `<span class="hand" title="${role.beside ? "At the same time" : "Then"}" aria-hidden="true">${icon(role.beside ? "beside" : "right")}</span>`;
+    const left = agents.filter((a) => !roles.some((r) => r.name === a.role));
+    put(
+      $("team"),
+      roles.length || left.length
+        ? roles.map((role, i) => (i ? hand(role) : "") + column(role, i)).join("") +
+            (left.length ? `<section class="column" aria-label="No longer on the team" style="margin-left:8px"><div class="column-head"><h3 class="truncate">No longer on the team</h3><span class="count grow">${left.length}</span></div><ul class="cards" data-scroll="left">${cards(left, " left")}</ul></section>` : "")
+        : `<div class="list"><p class="lead">There are no agents yet. Each one does one kind of work, in its own way: one plans, one looks things up, one checks. Add the first, or say “add an agent called tester that writes unit tests”.</p><button type="button" class="btn btn-primary" data-act="agentNew">New agent</button></div>`,
+    );
+  }
+
+  // Who works on the next one: those it needs, or those you tick.
+  $("team-who").addEventListener("click", (e) => {
+    const el = $("who");
+    const row = (name, words, why, on) => `<label class="check"><input type="checkbox" data-who="${esc(name)}"${on ? " checked" : ""} /><span>${esc(words)}<span class="hint">${esc(why)}</span></span></label>`;
+    el.innerHTML = row("", "The agents it needs", "Arcanus chooses them for the task", !ui.who.length) + "<hr />" + team.roles.map((r) => row(r.name, nameOf(r.name), r.description, ui.who.includes(r.name))).join("");
+    showAt(el, e.currentTarget);
+    el.querySelector("input").focus();
+  });
+  $("who").addEventListener("change", ({ target: { dataset, checked } }) => {
+    if (!dataset.who) ui.who = [];
+    else ui.who = team.roles.map((r) => r.name).filter((name) => (name === dataset.who ? checked : ui.who.includes(name)));
+    for (const box of $("who").querySelectorAll("[data-who]")) box.checked = box.dataset.who ? ui.who.includes(box.dataset.who) : !ui.who.length;
+    draw();
+  });
+  async function runTeam() {
+    const field = $("team-task"), task = field.value.trim();
+    if (!task || $("team-go").disabled) return;
+    const id = await call("planner.team.run", task, ui.who);
+    if (id === false) return;
+    field.value = "";
+    draw();
+    $("autos").scrollTop = 0; // where the newest one is
+    say("Started. You can start another.");
+  }
+  $("team-go").addEventListener("click", runTeam);
+  $("team-auto").addEventListener("click", () => {
+    team.auto = !team.auto;
+    drawTeam();
+    call("planner.team.auto", team.auto);
+  });
+  $("team-task").addEventListener("input", () => drawTeam());
+  $("team-task").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    runTeam();
+  });
+
+  // —— One session, and what is around it ——
+  // ui.open: { chat, auto } in an automation, { chat, role } among the sessions of an agent.
+  const drafts = {}; // what you had typed in each
+  let arrived = false; // just opened: it is shown from the start of the last thing said in it
+  let cameFrom = ""; // what was pressed to get here, to go back to
+  /** Of a conversation of the chat's only the task and its reply are shown. */
+  const watch = () => {
+    const a = ui.open?.auto && autoOf(ui.open.auto);
+    arcanus.call("planner.session.show", ui.open?.chat ?? "", a && !a.own && a.from === ui.open.chat ? a.to : "").catch(() => {});
+  };
+  function enter(next) {
+    if (ui.open) drafts[ui.open.chat] = $("talk-text").value;
+    else cameFrom = document.activeElement?.dataset?.key ?? "";
+    wanted = "";
+    ui.open = next;
+    ui.view = "automations";
+    panel = null;
+    arrived = true;
+    $("talk-text").value = drafts[next.chat] ?? "";
+    $("work").removeAttribute("data-side");
+    watch();
+    draw();
+    const session = team.agents.find((x) => x.id === next.chat);
+    (session && !session.at && !session.working ? $("talk-text") : $("talk-title"))?.focus({ preventScroll: true }); // a new one is there to be written to
+  }
+  function leave() {
+    const { auto, chat } = ui.open;
+    drafts[chat] = $("talk-text").value;
+    ui.open = null;
+    watch();
+    draw();
+    const keyed = (key) => key && document.querySelector(`.view:not([hidden]) [data-key="${CSS.escape(key)}"]`);
+    (keyed(cameFrom) || keyed(auto ? `auto-${auto}` : `agent-${chat}`) || $("team-task")).focus();
+  }
+  const openAuto = (id, chat) => enter({ auto: id, chat: chat ?? autoOf(id).from });
+  const openRole = (a) => enter({ role: a.role, chat: a.id });
+  /** The chat asked for an automation or a session. It can be here before what it names is. */
+  let wanted = "";
+  function follow() {
+    const session = team.agents.find((a) => a.id === wanted), lead = autos.all.find((a) => a.id === wanted || (a.own && a.from === wanted));
+    if (!wanted) return;
+    if (lead) openAuto(lead.id);
+    else if (session) session.auto && autoOf(session.auto) ? openAuto(session.auto, session.id) : openRole(session);
+  }
+
+  function drawWork() {
+    const { auto: id, role, chat } = ui.open, a = autoOf(id);
+    if (id && !a) return; // not read yet
+    const part = a?.parts.find((p) => p.chat === chat), session = team.agents.find((x) => x.id === chat);
+    const s = talk.id === chat ? talk.open : undefined; // null: deleted
+    const item = (state, current, name, sub, act, more = "") => {
+      const inside = `${pip(state)}<span class="grow"><span class="name truncate">${esc(name)}</span><span class="state truncate">${esc(sub)}</span></span>`;
+      return act ? `<button type="button" class="tree-item" data-state="${state}"${current ? ' aria-current="true"' : ""} ${act}${more}>${inside}</button>` : `<div class="tree-item" data-state="${state}"${more}>${inside}</div>`;
+    };
+    const back = `<button type="button" class="btn btn-text" data-act="leave" data-key="leave">${icon("back")}Automations</button>`;
+    if (a) {
+      const stages = [...new Set(a.parts.map((p) => p.stage))];
+      const of = (p) => {
+        const deep = p.id.split(".").length - 1, open = p.chat && team.agents.some((x) => x.id === p.chat);
+        return item(p.state, p.chat === chat, nameOf(p.role), p.state === "done" ? (p.note ?? (p.what !== a.task ? p.what : p.ms ? sayMs(p.ms) : STATES.done)) : doing(p), open && `data-act="talk" data-id="${esc(p.chat)}" data-key="tree-${esc(p.chat)}"`, ` title="${esc(deep ? `Called on for: ${p.what}` : p.what)}"${deep ? ` data-deep style="--deep:${Math.min(deep, 2)}"` : ""}`);
+      };
+      put(
+        $("tree"),
+        `${back}<div class="tree-head"><h2 title="${esc(a.task)}">${esc(oneLine(a.task))}</h2><p>${esc(progress(a))}</p></div><div class="tree-list" data-scroll="tree">` +
+          item(a.state, chat === a.from, "Result", a.state === "working" ? "Comes when they are done" : a.own ? "What came of it" : "The reply in the chat", `data-act="talk" data-id="${esc(a.from)}" data-key="tree-result"`) +
+          stages.map((stage, i) => {
+            const those = a.parts.filter((p) => p.stage === stage), own = those.filter((p) => !p.by).length;
+            return `<h3>Step ${i + 1}${own > 1 ? ", at the same time" : ""}</h3>${those.map(of).join("")}`;
+          }).join("") +
+          "</div>",
+      );
+    } else {
+      const all = team.agents.filter((x) => x.role === role), known = team.roles.find((r) => r.name === role);
+      put(
+        $("tree"),
+        `${back}<div class="tree-head"><h2>${esc(nameOf(role))}</h2><p>${esc(known?.description ?? "No longer on the team")}</p>${known ? `<div class="actions"><button type="button" class="btn" data-act="sessionNew" data-role="${esc(role)}" data-key="tree-new">${icon("plus")}New session</button></div>` : ""}</div><div class="tree-list" data-scroll="tree"><h3>Sessions</h3>` +
+          all.map((x) => item(x.working ? "working" : x.at ? "done" : "waiting", x.id === chat, aboutTask(x), x.working ? "Writing…" : x.at ? when(x.at) : "Nothing said yet", `data-act="talk" data-id="${esc(x.id)}" data-key="tree-${esc(x.id)}"`, ` title="${esc(aboutTask(x))}"`)).join("") +
+          "</div>",
+      );
+    }
+    // Who it is with, what it is about, and what can be done with it.
+    const result = a && chat === a.from, busy = !!s?.busy || (a?.state === "working" && (result || part?.state === "working"));
+    const title = result ? "Result" : nameOf(session?.role ?? part?.role ?? role ?? "");
+    const about = result ? oneLine(a.task) : (part?.what ?? (session ? aboutTask(session) : ""));
+    const tool = (act, mark, words) => `<button type="button" class="icon-btn" data-act="${act}" data-key="${act}" aria-label="${words}" title="${words}">${icon(mark)}</button>`;
+    put(
+      $("talk-head"),
+      `<button type="button" class="icon-btn narrow" data-act="leave" aria-label="Back to the automations" title="Back">${icon("back")}</button><div class="grow"><h2 class="truncate" id="talk-title" tabindex="-1">${esc(title)}</h2><p class="truncate" title="${esc(about)}">${esc(about)}</p></div>` +
+        (busy ? `<button type="button" class="btn btn-text" data-act="talkStop" data-key="talkStop">${a?.state === "working" ? "Stop all of it" : "Stop"}</button>` : result && a.state !== "working" ? `<button type="button" class="btn btn-text" data-act="autoAgain" data-id="${esc(a.id)}" data-key="autoAgain">${icon("again")}Run again</button>` : "") +
+        `<button type="button" class="icon-btn narrow" data-act="side" aria-label="${a ? "The agents on it" : "Other sessions"}" title="${a ? "The agents on it" : "Other sessions"}">${icon("text")}</button>` +
+        (a?.state === "working" ? "" : tool("talkMenu", "more", "Options")),
+    );
+    // What was said. A word being written is drawn apart, as it changes with every one.
+    put($("log-said"), s === undefined ? `<div class="skeleton" style="height:64px"></div>` : s === null ? `<p class="now">This session was deleted.</p>` : (s.messages.map((m, i) => message(m, i, s)).join("") || (busy ? "" : `<p class="now">${s.chat ? "The conversation this was asked in no longer has it." : `Say what you'd like from the ${esc(title.toLowerCase())}. It answers here, and what it says stays here.`}</p>`)));
+    drawWords(busy, part);
+    const toChat = !!s?.chat, field = $("talk-text");
+    $("talk-chat").hidden = !toChat;
+    field.hidden = $("talk-send").hidden = toChat;
+    $("talk-foot").hidden = s === null;
+    field.placeholder = !team.on ? "Arcanus is switched off" : busy ? (a?.state === "working" ? "Write to it: it answers once this automation is done" : "Write to it: it answers this next") : result ? "Ask for a change, or for more" : `Write to the ${title.toLowerCase()}`;
+    $("talk-send").disabled = !team.on || !field.value.trim();
+    if (arrived && s !== undefined) {
+      arrived = false;
+      const log = $("log"), last = $("log-said").lastElementChild;
+      // From where the last reply starts. While one is being written, the end of it.
+      log.scrollTop = busy ? log.scrollHeight : last ? last.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 16 : 0;
+    }
+  }
+  /** One thing said. What Arcanus handed to its agent is folded away: it is long, and not what you came to read. */
+  function message(m, i, s) {
+    if (m.role === "user" && m.brief) return `<details class="fold" data-key="brief-${esc(m.id)}"><summary>${icon("right", 14)}${i ? "What it was handed next" : "What it was handed"}</summary><div class="handed">${esc(m.text)}</div></details>`;
+    if (m.role === "user") return `<div class="msg" data-from="you">${esc(m.text)}</div>`;
+    const sources = (m.sources ?? []).filter((x) => /^https?:/i.test(x.url));
+    return (
+      `<div class="msg" data-from="agent">${m.trace?.length ? folded(m.trace, `trace-${m.id}`, m.ms ? `Worked for ${sayMs(m.ms)}` : "How it was done") : ""}<div class="page">${blocks(m.text)}</div>` +
+      (sources.length ? `<div class="chips">${sources.map((x) => `<a class="chip" href="${esc(x.url)}" title="${esc(x.title || x.url)}">${icon("globe")}<span class="truncate">${esc(siteOf(x.url))}</span></a>`).join("")}</div>` : "") +
+      `<span class="hint">${esc(when(m.at))}</span></div>`
+    );
+  }
+  const siteOf = (url) => url.replace(/^https?:\/\/(?:www\.)?/i, "").split(/[/?#]/)[0];
+  const folded = (trace, key, words) => `<details class="fold" data-key="${esc(key)}"><summary>${icon("right", 14)}${esc(words)}</summary>${steps(trace)}</details>`;
+  /** The steps of a reply, each with its own: an agent's with what it did, and those it called on. */
+  const steps = (list) =>
+    `<ul class="steps">${list.map((x) => { const state = x.status === "active" ? "working" : x.status === "pending" ? "waiting" : x.status === "failed" ? "failed" : "done"; return `<li data-state="${state}">${pip(state)}<div class="grow"${x.steps?.length || state !== "done" ? "" : " data-plain"}><span>${esc(x.label)}</span>${x.description ? `<span class="hint" style="display:block">${esc(x.description.slice(0, 260))}</span>` : ""}${x.steps?.length ? steps(x.steps) : ""}</div></li>`; }).join("")}</ul>`;
+  /** The step it is at: the innermost of those under way. */
+  const atNow = (list) => {
+    const at = list?.findLast((x) => x.status === "active");
+    return at && (atNow(at.steps) ?? at);
+  };
+  function drawWords(busy, part) {
+    const log = $("log"), near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    const now = words?.id === ui.open?.chat ? words : null, at = now && atNow(now.trace);
+    const line = at ? [at.label, at.description].filter(Boolean).join(" · ") : (part?.now ?? "Waiting its turn");
+    const waiting = talk.id === ui.open?.chat ? (talk.open?.waiting ?? []) : [];
+    put(
+      $("log-live"),
+      (busy ? `<div class="msg" data-from="agent"><p class="now writing">${esc(line.slice(0, 200))}</p>${now?.trace.length ? folded(now.trace, "trace-live", "What it did so far") : ""}${now?.text ? `<div class="page">${blocks(now.text)}</div>` : ""}</div>` : "") +
+        waiting.map((w) => `<div class="msg" data-from="you" data-waiting><span class="grow">${esc(w.text)}</span><button type="button" class="icon-btn" data-act="unsend" data-id="${esc(w.id)}" aria-label="Take it back" title="Take it back">${icon("x")}</button></div>`).join(""),
+    );
+    if (near && (busy || waiting.length)) log.scrollTop = log.scrollHeight;
+  }
+  async function sendWords() {
+    const field = $("talk-text"), said = field.value.trim();
+    if (!said || $("talk-send").disabled || field.hidden) return;
+    if ((await call("planner.session.send", ui.open.chat, said)) === false) return;
+    field.value = "";
+    drawWork();
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+  $("talk-send").addEventListener("click", sendWords);
+  $("talk-text").addEventListener("input", () => ($("talk-send").disabled = !team.on || !$("talk-text").value.trim()));
+  $("talk-text").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    sendWords();
+  });
+
+  // What an agent writes is Markdown: shown as a page, as in the search engine.
+  // ponytail: the marks models use (headings, lists, quotes, code, tables, emphasis, links), not all of CommonMark.
+  const INLINE = /`([^`]+)`|\[([^\]]*)\]\((https?:[^)\s]*)\)|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)(.+?)\*(?!\w)/;
+  function inline(text) {
+    let rest = text, html = "";
+    for (let m = rest.match(INLINE); m; m = rest.match(INLINE)) {
+      html += esc(rest.slice(0, m.index));
+      if (m[1] != null) html += `<code>${esc(m[1])}</code>`;
+      else if (m[3]) html += `<a href="${esc(m[3])}">${inline(m[2])}</a>`;
+      else if (m[4] ?? m[5]) html += `<strong>${inline(m[4] ?? m[5])}</strong>`;
+      else html += `<em>${inline(m[6])}</em>`;
+      rest = rest.slice(m.index + m[0].length);
+    }
+    return html + esc(rest);
+  }
+  const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  function blocks(text) {
+    const lines = text.split("\n");
+    let html = "";
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (/^\s*```/.test(l)) {
+        const code = [];
+        while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+        html += `<pre><code>${esc(code.join("\n"))}</code></pre>`;
+        continue;
+      }
+      if (/^\s*\|.*\|\s*$/.test(l)) {
+        const rows = [];
+        for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) if (!/^[\s|:-]+$/.test(lines[i])) rows.push(cells(lines[i]));
+        i--;
+        const [head = [], ...body] = rows;
+        html += `<div class="table"><table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+        continue;
+      }
+      const h = l.match(/^\s*(#{1,6})\s+(.*)$/);
+      if (h) html += `<h${Math.min(h[1].length + 1, 4)}>${inline(h[2])}</h${Math.min(h[1].length + 1, 4)}>`;
+      else if (/^\s*[-*+•]\s+/.test(l)) html += `<p class="item">${inline(l.replace(/^\s*[-*+•]\s+/, ""))}</p>`;
+      else if (/^\s*\d+[.)]\s+/.test(l)) html += `<p class="item numbered"><span>${esc(l.match(/\d+/)[0])}.</span> ${inline(l.replace(/^\s*\d+[.)]\s+/, ""))}</p>`;
+      else if (/^\s*>/.test(l)) html += `<blockquote>${inline(l.replace(/^\s*>\s?/, ""))}</blockquote>`;
+      else if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l)) html += "<hr>";
+      else if (l.trim()) html += `<p>${inline(l)}</p>`;
+    }
+    return html;
+  }
+
+  // —— What Arcanus sends of them ——
+  arcanus.on("team", (now) => {
+    const known = team.roles;
+    team = now;
+    if (wanted) follow();
+    if (ui.view !== "automations") return;
+    draw();
+    // One that has just joined is shown, wherever in the row it stands.
+    const joined = known.length && !ui.open ? now.roles.find((r) => !known.some((k) => k.name === r.name)) : null;
+    if (joined) $("team").querySelector(`[data-scroll="${CSS.escape(joined.name)}"]`)?.closest(".column").scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  arcanus.on("automations", (now) => {
+    const was = working();
+    autos = now;
+    $("tab-automations").toggleAttribute("data-live", working().length > 0);
+    // Over by itself. One you stopped has nothing to say, nor has the one you are looking at.
+    for (const { id } of was) {
+      const a = autoOf(id);
+      if (!a || a.state === "working" || a.state === "stopped" || (ui.view === "automations" && ui.open?.auto === id)) continue;
+      const title = oneLine(a.task), short = title.length > 60 ? `${title.slice(0, 60).replace(/\s+\S*$/, "")}…` : title;
+      toast(a.state === "done" ? `Done: “${short}”` : `The agents couldn't do “${short}”`, { label: "Open", action: () => autoOf(id) && openAuto(id) });
+    }
+    if (wanted) follow();
+    if (ui.view === "automations") draw();
+  });
+  arcanus.on("session", (now) => {
+    talk = now;
+    if (ui.open && now.id !== ui.open.chat && !now.id) watch(); // Arcanus was loaded again and forgot which one it was
+    if (ui.view === "automations" && ui.open) draw();
+  });
+  arcanus.on("writing", ({ now }) => {
+    words = now;
+    if (!held && s && ui.view === "automations" && ui.open && !$("work").hidden) drawWords(!!now || !!talk.open?.busy, autoOf(ui.open.auto)?.parts.find((p) => p.chat === ui.open.chat));
+  });
+
+  // An agent, as you fill it in. It is written to AGENTS.md when you save it.
+  let agentDraft = null;
+  function agentForm(a) {
+    const i = team.roles.findIndex((r) => r.name === panel.id);
+    const check = (name, value, on, words, why) => `<label class="check"><input type="checkbox" data-agent="${name}" value="${value}"${on ? " checked" : ""} /><span>${words}<span class="hint">${why}</span></span></label>`;
+    const move = (by, mark, words, off) => `<button type="button" class="icon-btn" data-act="agentMove" data-by="${by}" aria-label="${words}" title="${words}"${off ? " disabled" : ""}>${icon(mark)}</button>`;
+    return (
+      HEAD(panel.id ? nameOf(panel.id) : "New agent") +
+      `<div class="panel-body"><label>Name<input class="field" data-agent="name" value="${esc(a.name)}" maxlength="40" placeholder="tester" autocomplete="off" /></label>` +
+      `<label>What it does<input class="field" data-agent="description" value="${esc(a.description)}" maxlength="300" placeholder="Writes unit tests." autocomplete="off" /></label>` +
+      `<label>How it should do it<textarea class="field agent-how" rows="5" data-agent="instructions" maxlength="6000" placeholder="Cover the edge cases. One test per behaviour.">${esc(a.instructions)}</textarea></label><p class="hint">It reads this before every piece of work, so keep it short.</p>` +
+      `<div class="label" role="group" aria-label="What it works with" style="gap:10px">What it works with${USES.map(([tool, , words, why]) => check("uses", tool, a.uses.includes(tool), words, why)).join("")}</div>` +
+      (i === 0 ? "" : `<div class="label" style="gap:10px">When it works${check("beside", "1", a.beside, "At the same time as the one before it", "Otherwise it waits, and is handed that one's work")}</div>`) +
+      (team.roles[i]?.learned.length ? `<div class="label" role="group" aria-labelledby="habits-title" style="gap:6px"><span id="habits-title">What it learned</span><p class="hint">From its own work. A new habit is tried on a few tasks, and kept only if they go better.</p><ul class="habits">${team.roles[i].learned.map((l) => `<li><span class="grow">${esc(l.line)}<span class="hint">${esc(l.why)}</span></span><button type="button" class="icon-btn" data-act="agentForget" data-kind="${esc(l.kind)}" aria-label="Forget: ${esc(l.line)}" title="Forget this">${icon("x")}</button></li>`).join("")}</ul></div>` : "") +
+      `</div><div class="panel-foot"><button type="button" class="btn btn-primary" data-act="agentSave">${panel.id ? "Save" : "Add agent"}</button><span class="grow"></span>` +
+      (panel.id ? move(-1, "left", "Work earlier", i <= 0) + move(1, "right", "Work later", i === team.roles.length - 1) + `<button type="button" class="icon-btn" data-bad data-act="agentRemove" aria-label="Take it off the team" title="Take it off the team">${icon("trash")}</button>` : "") +
+      "</div>"
+    );
+  }
+  const ofAgent = (name) => $("panel").querySelector(`[data-agent="${name}"]`);
+  const filledIn = () => ({
+    name: ofAgent("name").value.trim(),
+    description: ofAgent("description").value.trim(),
+    instructions: ofAgent("instructions").value.trim(),
+    beside: ofAgent("beside")?.checked ?? agentDraft.beside, // the first has no one to work beside, and isn't asked
+    uses: [...$("panel").querySelectorAll('[data-agent="uses"]:checked')].map((x) => x.value),
+  });
+  async function editAgent(name) {
+    const a = await call("planner.agent.read", name);
+    if (!a) return;
+    agentDraft = a;
+    show({ kind: "agent", id: name });
+  }
+  async function saveAgent() {
+    const a = filledIn();
+    const empty = ["name", "description"].find((x) => !a[x]);
+    if (empty) return ofAgent(empty).focus();
+    if ((await call("planner.agent.save", panel.id || null, a)) !== false) shut();
+  }
+
   // —— The panel ——
   function show(next) {
     lit = "";
@@ -2226,6 +3425,7 @@
     panel = null;
     if (!redraw) return;
     draw();
+    if (was?.kind === "agent") return document.querySelector(`[data-key="edit-${CSS.escape(was.id)}"]`)?.focus();
     if (was?.id) document.querySelector(`.view:not([hidden]) [data-key^="${was.kind === "job" ? "job" : "task"}-${CSS.escape(was.id)}"], .view:not([hidden]) [data-key^="slot-${CSS.escape(was.id)}"]`)?.focus();
   }
   const HEAD = (title, before = "") => `<div class="panel-head">${before}<h2 class="truncate">${esc(title)}</h2><button type="button" class="icon-btn" data-act="shut" aria-label="Close" title="Close">${icon("x")}</button></div>`;
@@ -2233,6 +3433,7 @@
     const el = $("panel");
     if (panel?.kind === "task" && !found(panel.id)) panel = null; // deleted, here or in the chat
     if (panel?.kind === "job" && panel.id && !s.jobs.some((j) => j.id === panel.id)) panel = null;
+    if (panel?.kind === "agent" && panel.id && !team.roles.some((r) => r.name === panel.id)) panel = null;
     el.hidden = !panel;
     if (!panel) return void (el.built = "");
     if (panel.kind === "day") {
@@ -2243,7 +3444,7 @@
     const id = `${panel.kind} ${panel.id}`;
     if (el.built !== id) {
       el.drawn = "";
-      el.innerHTML = panel.kind === "task" ? taskForm(found(panel.id).task) : jobForm(s.jobs.find((j) => j.id === panel.id));
+      el.innerHTML = panel.kind === "task" ? taskForm(found(panel.id).task) : panel.kind === "agent" ? agentForm(agentDraft) : jobForm(s.jobs.find((j) => j.id === panel.id));
       el.built = id;
       if (panel.kind === "job") readWhen();
     }
@@ -2667,6 +3868,21 @@
     ]),
   );
 
+  /** The same task again, with the agents you chose for it. It is one of its own: what came of this one stays. */
+  async function again(a) {
+    const id = await call("planner.team.run", a.task, a.picked ?? []);
+    if (id) (wanted = id), follow();
+  }
+  const autoMenu = (el, a) =>
+    menu(el, [
+      ["Run again", "again", () => again(a)],
+      ...(a.own ? [] : [["Open in the chat", "chat", () => open("chat", a.from)]]),
+      ["Delete automation", "trash", () => {
+        if (ui.open) leave();
+        call("planner.team.remove", a.id);
+      }, true],
+    ]);
+
   // —— Every other press ——
   const task = () => found(panel.id).task;
   const ACTS = {
@@ -2756,6 +3972,62 @@
       draw();
     },
     mapNew: (el) => newMap(el),
+    agent: (el) => editAgent(el.dataset.role),
+    agentNew: () => {
+      agentDraft = { name: "", description: "", instructions: "", beside: false, uses: [] };
+      show({ kind: "agent", id: "" });
+      ofAgent("name").focus();
+    },
+    // A new session is in the list a moment after it is made, so it is followed as one the chat asks for.
+    sessionNew: async ({ dataset: { role } }) => {
+      const id = await call("planner.session.start", role);
+      if (id) (wanted = id), follow();
+    },
+    session: (el) => openRole(team.agents.find((a) => a.id === el.dataset.id)),
+    talk: (el) => enter({ ...ui.open, chat: el.dataset.id }),
+    auto: (el) => openAuto(el.dataset.id, el.dataset.chat),
+    leave: () => leave(),
+    side: () => $("work").setAttribute("data-side", ""),
+    toChat: () => open("chat", ui.open.chat),
+    talkStop: () => (autoOf(ui.open.auto)?.state === "working" ? call("planner.team.stop", ui.open.auto) : call("planner.session.stop", ui.open.chat)),
+    unsend: (el) => call("planner.session.unsend", el.dataset.id),
+    talkMenu: (el) => {
+      const { auto, chat } = ui.open, a = autoOf(auto), its = team.agents.find((x) => x.id === chat)?.auto;
+      if (a && chat === a.from) return autoMenu(el, a);
+      menu(el, [
+        ...(a ? [[`All sessions of the ${nameOf(team.agents.find((x) => x.id === chat)?.role ?? "")}`, "bot", () => openRole(team.agents.find((x) => x.id === chat))]] : its && autoOf(its) ? [["The automation it is part of", "bot", () => openAuto(its, chat)]] : []),
+        ["Delete session", "trash", async () => {
+          if (a) enter({ auto, chat: a.from });
+          else leave();
+          call("planner.session.remove", chat);
+        }, true],
+      ]);
+    },
+    autoMenu: (el) => autoMenu(el, autoOf(el.dataset.id)),
+    autoStop: (el) => call("planner.team.stop", el.dataset.id),
+    autoAgain: (el) => again(autoOf(el.dataset.id)),
+    autosAll: () => ((allAutos = !allAutos), draw()),
+    unroll: (el) => (unrolled.add(el.dataset.role), draw()),
+    agentSave: () => saveAgent(),
+    agentRemove: () => call("planner.agent.remove", panel.id),
+    // Taken out here: the form isn't built again while you may be typing in it.
+    agentForget: async (el) => {
+      if ((await call("planner.agent.forget", panel.id, el.dataset.kind)) === false) return;
+      const list = el.closest("ul");
+      el.closest("li").remove();
+      (list.querySelector("button") ?? $("panel")).focus();
+      if (!list.children.length) list.parentElement.remove();
+    },
+    // Shown at once where it now stands, with what you had typed.
+    agentMove: (el) => {
+      const { id } = panel, by = Number(el.dataset.by), i = team.roles.findIndex((r) => r.name === id);
+      agentDraft = filledIn();
+      team.roles.splice(i + by, 0, ...team.roles.splice(i, 1));
+      show({ kind: "agent", id });
+      $("panel").querySelector(`[data-by="${by}"]:not(:disabled)`)?.focus();
+      call("planner.agent.move", id, by);
+    },
+    teamEdit: () => open("file", team.file),
   };
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
@@ -2763,7 +4035,10 @@
   });
   document.addEventListener("keydown", (e) => {
     const el = e.target;
-    if (e.key === "Escape" && panel && !document.querySelector("[popover]:popover-open")) return shut();
+    if (e.key === "Escape" && !document.querySelector("[popover]:popover-open")) {
+      if (panel) return shut();
+      if (ui.view === "automations" && ui.open && !el.value) return leave();
+    }
     if (el.getAttribute?.("role") !== "button") return;
     if (e.key === "Enter" || e.key === " ") return e.preventDefault(), el.click();
     // Alt and an arrow move a card, for who doesn't drag.
@@ -2786,7 +4061,10 @@
   addEventListener("blur", (e) => e.target === window && release());
   addEventListener("pointermove", (e) => !e.buttons && release());
 
-  const kepts = arcanus.call("store.get", "ui").then((saved) => Object.assign(ui, saved), () => {}); // nothing kept yet
+  const kepts = arcanus.call("store.get", "ui").then((saved) => {
+    Object.assign(ui, saved);
+    if (ui.open) (arrived = true), watch(); // the session you were in
+  }, () => {}); // nothing kept yet
   arcanus.on("plan", (plan) =>
     kepts.then(() => {
       sent = plan;
@@ -2802,6 +4080,8 @@
         if (name === "notes" && id && plan.ready) openNote(id);
         lit = task || id;
         seek = true;
+        if (name === "automations") (wanted = id), follow(); // an automation, or an agent's session
+        if (name === "automations" && !id && ui.open) leave();
       }
       if (plan.undo && plan.undo.at > undone) {
         undone = plan.undo.at;

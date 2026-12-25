@@ -15,7 +15,7 @@ import { openSettings } from "./Settings";
 export const PAGES: { page: Page; label: string; title: string; icon: LucideIcon }[] = [
   { page: "chat", label: "Chat", title: "Chat", icon: MessageSquare },
   { page: "artifacts", label: "Artifacts", title: "Artifacts: the sphere, the Graph Engine (your files and Arcanus's thoughts), the search engine, the world map, AR and your open files", icon: Shapes },
-  { page: "files", label: "File System", title: "File System: files, version control, git graph, agents and terminal", icon: FolderOpen },
+  { page: "files", label: "File System", title: "File System: files, version control and terminal", icon: FolderOpen },
 ];
 
 const RAIL_KEY = "arcanus_side_v1";
@@ -57,6 +57,7 @@ function Avatar({ name }: { name: string }) {
 export function AppNav() {
   const [rail, setRail] = useState(startsAsRail);
   const side = useRef<HTMLElement>(null);
+  const toggles = useRef<HTMLDivElement>(null);
   // Which pages are open, in whatever section: one string, so the selector returns a primitive.
   const shown = useStore(pane, (s) => PAGES.map((p) => p.page).filter((p) => (p === "chat" ? chatShown(s) : sectionOf(s, p))).join(" "));
   const front = useStore(pane, (s) => s.front);
@@ -80,6 +81,11 @@ export function AppNav() {
       /* storage blocked: it lasts until the next visit */
     }
   };
+  /** Folded or opened by its button, which gives way to the other: the keyboard goes on from there. */
+  const press = () => {
+    fold(!rail);
+    requestAnimationFrame(() => toggles.current?.querySelector("button")?.focus());
+  };
 
   return (
     <>
@@ -96,14 +102,22 @@ export function AppNav() {
         </button>
       </header>
       <nav ref={side} id="app-side" popover="auto" className="app-side" data-rail={rail || undefined} aria-label="Arcanus" onClick={pressed}>
-        <div className="app-side-head">
+        {/* In line with the strips of tabs beside it. Folded, the mark is the button that opens it again. */}
+        <div ref={toggles} className="app-side-head" data-folded={rail || undefined}>
           <span className="app-brand">
             <Logo size={20} />
             <span>Arcanus</span>
           </span>
-          <button type="button" className="icon-btn" aria-label={rail ? "Expand the sidebar" : "Collapse the sidebar"} title={rail ? "Expand the sidebar" : "Collapse the sidebar"} aria-expanded={!rail} onClick={() => fold(!rail)}>
-            <PanelLeft size={18} aria-hidden />
-          </button>
+          {rail ? (
+            <button type="button" className="side-expand" aria-label="Expand the sidebar" title="Expand the sidebar" aria-expanded={false} onClick={press}>
+              <Logo size={20} />
+              <PanelLeft size={18} aria-hidden />
+            </button>
+          ) : (
+            <button type="button" className="icon-btn" aria-label="Collapse the sidebar" title="Collapse the sidebar" aria-expanded onClick={press}>
+              <PanelLeft size={16} aria-hidden />
+            </button>
+          )}
         </div>
         <Item icon={Plus} label="New conversation" aria-current={(fresh && shown.split(" ").includes("chat")) || undefined} onClick={() => startNew()} />
         {PAGES.map(({ page, label, title, icon }) => (

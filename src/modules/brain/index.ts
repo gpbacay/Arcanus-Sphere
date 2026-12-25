@@ -4,7 +4,7 @@ export { recallPassages } from "./library";
 export { asksForExact, halfAsked, asksForFact, lookupQuery } from "./shelf";
 export { almanac, fresh, type Known } from "./almanac";
 export { grounding } from "./ground";
-export { research, worldly, type Researched } from "./research";
+export { lookUpEach, research, worldly, type Researched } from "./research";
 export { unbacked } from "./verify";
 export { searchIntent } from "./arc1";
 export type { Outcome } from "./skills";

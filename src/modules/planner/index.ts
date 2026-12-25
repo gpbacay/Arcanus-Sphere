@@ -8,4 +8,7 @@ export { agenda, asBranches, asChange, everyTask, jobSlots, type JobKind } from 
 export * as plans from "./store";
 export { planner, PLANNER, showPlanner } from "./store";
 export { idOf as ideaOf, judged } from "./suggest";
+export { CODED, LINES, sayLesson, toldTo, type Gap, type Lesson } from "./lessons";
+export { closed, goesWith, type Automation, type TeamPart } from "./automations";
+export { AGENTS_FILE, automations, dropAutomations, forgetLesson, learnFrom, lessonBook, moveAgent, putAutomation, putBack, readAgent, readAutomations, removeAgent, saveAgent, session, setSwarmAuto, swarmAuto, team, writing, type Session, type SessionMsg } from "./team";
 export { dateOf, dayOf, momentOf, nextAt, parseWhen, repeats, sayRule, validRule } from "./when";

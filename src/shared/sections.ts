@@ -8,7 +8,7 @@ export const SECTIONS: Section[] = ["left", "center", "right"];
 
 export type Layout = Record<Section, Docked | null>;
 /** The part of the window the layout functions read and write. */
-export type View = Layout & { /** a phone: one page at a time, each the whole window */ narrow: boolean; /** the chat is open beside the code editor, and on a phone */ chat: boolean; /** the Graph of Thought is open beside the Graph Engine's 3D graph */ thoughts: boolean; /** and minimized to its bar */ thoughtsMin: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null; /** Settings has a tab: the tab and the front page it was opened over. Null: it is closed */ settings: { tab: string; front: Page | null } | null };
+export type View = Layout & { /** a phone: one page at a time, each the whole window */ narrow: boolean; /** the chat is open beside the code editor, and on a phone */ chat: boolean; /** in the code editor it is a tab among the files, not the column at the right */ chatTab: boolean; /** and that tab is the one shown there */ chatFront: boolean; /** the Graph of Thought is open beside the Graph Engine's 3D graph */ thoughts: boolean; /** and minimized to its bar */ thoughtsMin: boolean; expanded: Side | null; artifact: string; artifactBack: string; front: Page | null; /** Settings has a tab: the tab and the front page it was opened over. Null: it is closed */ settings: { tab: string; front: Page | null } | null };
 
 // The workbench: the chat and the artifacts are the center's tabs, the code editor one of them, the File System is on the right.
 const HOME: Record<Docked, Section> = { artifacts: "center", files: "right" };
@@ -27,8 +27,10 @@ export const SETTINGS = "settings";
 export const EDITOR = "editor";
 const MAP = "world-map.html";
 const SEARCH = "search-engine.html";
-/** The code editor has the chat as a column of its own at its right, as in Cursor, while it is open. */
+/** The code editor has the chat while it is open, as in Cursor: as a column of its own at its right, or as one of its tabs. */
 export const chatDocks = (artifact: string) => artifact === EDITOR;
+/** The code editor has the chat as one of its tabs, among the files. */
+export const chatInTabs = (s: View) => !s.narrow && chatDocks(s.artifact) && s.chat && s.chatTab;
 /** The AR Engine is Arcanus's body, and the chat is part of it: always there, minimized at most, never closed. "" is the tab
  *  shown at the start, the same one. */
 export const chatBuiltIn = (artifact: string) => ["", AR_ENGINE].includes(artifact);
@@ -67,8 +69,9 @@ export function shownAt(s: View, page: Page): Section | null {
   return home;
 }
 
-/** A wide window shows the chat: its tab is the one in use, or the AR Engine, or it is open over the artifact that is. */
-export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || chatBuiltIn(s.artifact) || (s.chat && hasChat(s.artifact)));
+/** A wide window shows the chat: its tab is the one in use, or the AR Engine, or it is open over the artifact that is. Among
+ *  the code editor's tabs, it is behind the file while that is the one shown. */
+export const chatShown = (s: View) => !!shownAt(s, "artifacts") && (s.artifact === CHAT || chatBuiltIn(s.artifact) || (s.chat && hasChat(s.artifact) && (!chatInTabs(s) || s.chatFront)));
 
 /** The artifact on screen whose own search field the chat's message box stands in for (hasBar), or "". On a phone the
  *  Artifacts are in front: the chat there is a page of its own. */
@@ -112,11 +115,14 @@ export const offChat = (s: View): View => (s.artifact === CHAT ? { ...s, artifac
 export function chatOpened(s: View, narrow: boolean): View {
   if (narrow) return { ...offChat(s), chat: true, front: CHAT };
   const over = !!shownAt(s, "artifacts") && hasChat(s.artifact);
-  return { ...placed(s, "artifacts"), ...(over ? { chat: true } : picked(s, CHAT)), front: CHAT };
+  return { ...placed(s, "artifacts"), ...(over ? { chat: true, chatFront: true } : picked(s, CHAT)), front: CHAT };
 }
 
-/** The chat's tab pressed. Closed beside the code editor, it opens there again; otherwise its tab does. */
-export const chatTabbed = (s: View): View => (chatDocks(s.artifact) && !s.chat ? chatOpened(s, false) : { ...s, ...picked(s, CHAT) });
+/** Put the chat in the code editor among the files' tabs, or in the column at the right of them, and show it there. */
+export const chatMoved = (s: View, chatTab: boolean): View => ({ ...placed(s, "artifacts"), ...picked(s, EDITOR), chat: true, chatTab, chatFront: true, front: CHAT });
+
+/** The chat's tab pressed. Closed in the code editor, or behind a file there, it opens there again; otherwise its tab does. */
+export const chatTabbed = (s: View): View => (chatDocks(s.artifact) && !chatShown(s) ? chatOpened(s, false) : { ...s, ...picked(s, CHAT) });
 
 /** Put the chat away: from its tab, back to the artifact before it. */
 export function chatClosed(s: View, narrow: boolean): View {

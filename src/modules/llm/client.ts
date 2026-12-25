@@ -119,6 +119,8 @@ type Options = {
   prefix?: string;
   /** Qwen3 thinks before it answers (llm.worker.ts). */
   reason?: boolean;
+  /** Only a cloud model writes this: it is too long, or too hard, for the one on this device. It rejects when that fails. */
+  cloudOnly?: boolean;
   /** Aborting it stops this reply alone: one still waiting its turn is never started. */
   signal?: AbortSignal;
 };
@@ -279,7 +281,7 @@ class Llm {
         return await cloudWrite(turns, (piece) => ((wrote = true), onToken(piece)), { signal: abort.signal, short: opts?.maxNewTokens !== undefined });
       } catch (err) {
         fellBack = `${cloudSettings().model}: ${err instanceof Error ? err.message : String(err)}`;
-        if (wrote) throw err; // half a reply is out: SmolLM2 starting over would say it twice
+        if (wrote || opts?.cloudOnly) throw err; // half a reply is out: SmolLM2 starting over would say it twice
       } finally {
         opts?.signal?.removeEventListener("abort", halt);
       }

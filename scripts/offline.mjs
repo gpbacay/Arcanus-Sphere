@@ -109,16 +109,17 @@ async function browser(alone) {
       await send("Page.navigate", { url });
     },
     async signUp(name) {
+      const next = () => page(`document.querySelector(".signin-pane .btn-primary").click()`);
+      // React hears a field's change only through its own setter.
+      const fill = (values) => page(`(() => { for (const [name, v] of Object.entries(${JSON.stringify(values)})) { const el = document.querySelector(\`.signin-pane [name=\${name}]\`); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v); el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); } })()`);
       await until(() => page(`!!document.querySelector(".signin-switch button")`));
       await page(`document.querySelector(".signin-switch button").click()`);
-      await sleep(200);
-      await page(`(() => {
-        const set = (el, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v); el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
-        set(document.querySelector(".signin-pane input"), "${name}");
-        set(document.querySelector(".signin-pane input[type=password]"), "not-my-password-and-more");
-        set(document.querySelector(".signin-pane select"), "male");
-        document.querySelector(".signin-pane .btn-primary").click();
-      })()`);
+      await until(() => page(`!!document.querySelector(".signin-pane [name=gender]")`), 3);
+      await fill({ gender: "male" });
+      await next();
+      await until(() => page(`!!document.querySelector(".signin-pane [name=confirm]")`), 3);
+      await fill({ username: name, password: "not-my-password-and-more", confirm: "not-my-password-and-more" });
+      await next();
       return until(() => page(`!!document.querySelector(".app-shell")`));
     },
     /** The tabs of the workbench, once the shipped artifacts are among them. */

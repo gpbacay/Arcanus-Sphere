@@ -2,10 +2,10 @@
 
 // The Planner in small, under a reply that used it: the appointment, task, day or job it was about, and when. Pressed,
 // it opens the Planner there: the calendar on that day, the board with that task outlined, the schedule, a note, a mind map.
-import { ChevronRight, Clock, Network, SquareKanban, StickyNote, type LucideIcon } from "lucide-react";
+import { Bot, ChevronRight, Clock, Network, SquareKanban, StickyNote, type LucideIcon } from "lucide-react";
 import { cardWords, dateOf, lineWhen, OPENS, showPlanner, type PlanCard as Card } from "@/modules/planner";
 
-const ICONS: Record<Exclude<Card["view"], "calendar">, LucideIcon> = { board: SquareKanban, schedule: Clock, notes: StickyNote, map: Network };
+const ICONS: Record<Exclude<Card["view"], "calendar">, LucideIcon> = { board: SquareKanban, schedule: Clock, automations: Bot, notes: StickyNote, map: Network };
 
 /** A calendar's leaf for a day, the view's own icon otherwise. */
 function Tile({ view, day }: Card) {

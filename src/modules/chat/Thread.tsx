@@ -6,6 +6,7 @@ import { useStore } from "@/shared/store";
 import { ChainOfThoughtTrace, type ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { booting, discard, live, resend, retry, speak, useBusyHere } from "./conversation";
+import { FoundList } from "./FoundList";
 import { LinkCard, Sources } from "./Links";
 import { MapCard } from "./MapCard";
 import { linkMentions } from "./mention";
@@ -161,6 +162,7 @@ export function Said({ message, over = "" }: { message: Msg; over?: string }) {
       ) : null}
       {message.map && over !== MAP ? <MapCard card={message.map} /> : null}
       {message.planner ? <PlanCard card={message.planner} /> : null}
+      {message.listed?.length && over !== SEARCH ? <FoundList rows={message.listed} /> : null}
       {message.link && over !== SEARCH ? <LinkCard page={message.link} /> : null}
     </>
   );

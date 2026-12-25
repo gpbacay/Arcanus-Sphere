@@ -16,7 +16,7 @@ import { connectSource, knownFolders, source, sourceFiles } from "./source";
  *  you first). `run`: a file you asked to run, found or just saved, still to be run (run.ts runAsked). `missing`: what wasn't among my files, for the search engine to look for on the whole computer. */
 export type Made = { label: string; reply: string; results?: string[]; launch?: string; run?: string; missing?: { name: string; what: "file" | "folder" | ""; place: string } };
 type What = "folder" | "file" | "";
-type Want = { folder: boolean; name: string; content: string; run?: true };
+type Want = { folder: boolean; name: string; content: string; run?: true; /** Kept, and not opened: an agent saves it while you are elsewhere. */ behind?: boolean };
 
 /** A change asked about and not yet made: `to` is the new path, or "" to delete. */
 type Change = { path: string; to: string };
@@ -80,7 +80,7 @@ export async function pcPlace(place: string, signal?: AbortSignal): Promise<stri
 }
 
 /** Make it in `base`. Nothing is ever replaced: a file takes the next free name. */
-async function createAt({ folder, name, content, run }: Want, base: string): Promise<Made> {
+async function createAt({ folder, name, content, run, behind }: Want, base: string): Promise<Made> {
   const path = target(base, name);
   const there = await entryAt(path);
   if (folder) {
@@ -97,7 +97,7 @@ async function createAt({ folder, name, content, run }: Want, base: string): Pro
   for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${stem}-${n}${ext}`;
   const file = join(dirOf(path), free);
   await write(file, content);
-  await openFile(file);
+  if (!behind) await openFile(file, true);
   noteMade(file);
   return { label: "Saved a file", reply: `${free === leaf ? "" : `${leaf} is taken, so I named it ${free}. `}Saved ${located(file)}.`, results: [file], ...(run ? { run: file } : {}) };
 }
@@ -382,13 +382,13 @@ export async function makeAction(command: MakeCommand, guard: () => void = () =>
 }
 
 /** Keep the code the language model wrote for `ask`. Null when its reply holds no code block. */
-export async function saveCode(command: { name: string; place: string; run?: true }, ask: string, reply: string, guard: () => void = () => undefined): Promise<Made | null> {
+export async function saveCode(command: { name: string; place: string; run?: true }, ask: string, reply: string, guard: () => void = () => undefined, behind = false): Promise<Made | null> {
   const block = codeBlock(reply);
   if (!block) return null;
-  held = placing = null;
+  if (!behind) held = placing = null; // what I asked you in the chat isn't answered by an agent's file
   await ready();
   const name = codeName(ask, block.lang, command.name);
   const run = command.run && !block.cut && runnable(name) ? command.run : undefined;
-  const done = await put({ folder: false, name, content: block.code, run }, command.place, false, guard);
+  const done = await put({ folder: false, name, content: block.code, run, behind }, command.place, false, guard);
   return block.cut ? { ...done, reply: `${done.reply} The code was cut off before its end${command.run ? ", so I didn't run it" : ""}.` } : done;
 }

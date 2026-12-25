@@ -1,6 +1,14 @@
 // Run: node src/modules/harness/harness.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { aboutOpen, addressed, CHAT_SYSTEM, natureReply, notByMyName, smallTalk, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, parseAgents, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { unlooped } from "./index.ts";
+// ---- a reply that goes round is cut back to its first round; rows of code, tables and short words are left alone
+{
+  const go = "I am here to help you with that. ";
+  assert.equal(unlooped(`The Moon pulls the sea. ${go.repeat(4)}I am here`), "The Moon pulls the sea. I am here to help you with that.");
+  assert.equal(unlooped(`- one\n${"- three things here\n".repeat(3)}`), "- one\n- three things here");
+  for (const fine of [`\`\`\`html\n${'<div class="cell"></div>\n'.repeat(9)}`, "| a | b |\n| --- | --- |\n", "no, no, no, no!", `${go}${go}`, "Once. Twice."]) assert.equal(unlooped(fine), fine);
+}
+import { aboutOpen, addressed, CHAT_SYSTEM, natureReply, notByMyName, smallTalk, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, movedAgent, parseAgents, withAgent, withoutAgent, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -151,6 +159,32 @@ assert.deepEqual(parseAgents("# Agents\n<!-- ## fake\nnot a role -->\n## Planner
   { name: "planner", description: "Plans it.", body: "Plans it.\nFive steps." },
   { name: "code-reviewer", description: "Checks it.", body: "Checks it." },
 ]);
+// What a role works with, and beside whom: two lines for Arcanus, which the model never reads.
+assert.deepEqual(parseAgents("## Researcher\nLooks it up.\nUses: the web, planner\nWorks beside the one before it.\nBe brief.\n## plain\nWrites.\nUses: short words\n"), [
+  { name: "researcher", description: "Looks it up.", body: "Looks it up.\nBe brief.", beside: true, uses: ["web", "planner"] },
+  { name: "plain", description: "Writes.", body: "Writes.\nUses: short words" },
+]);
+// Roles added, changed, moved and taken off: every comment and every other role is left as it was written.
+{
+  const file = "# Agents\n\n<!-- how to\n## not a role\n-->\n\n## planner\nPlans it.\nFive steps.\n<!-- mine -->\n\n## coder\nWrites it.\n";
+  const names = (text: string) => parseAgents(text).map((a) => a.name);
+  const more = withAgent(file, null, { name: "Fact Checker", description: "Checks  facts.", instructions: "One.\n## Two\n<!--three", beside: true, uses: ["web"] });
+  assert.deepEqual(names(more), ["planner", "coder", "fact-checker"]);
+  assert.deepEqual(parseAgents(more)[2], { name: "fact-checker", description: "Checks facts.", body: "Checks facts.\nOne.\n### Two\nthree", beside: true, uses: ["web"] });
+  assert.ok(more.startsWith("# Agents\n\n<!-- how to\n## not a role\n-->\n\n## planner\nPlans it.\nFive steps.\n<!-- mine -->\n\n## coder"));
+  const changed = withAgent(more, "planner", { name: "lead", description: "Leads.", instructions: "" });
+  assert.deepEqual(names(changed), ["lead", "coder", "fact-checker"]);
+  assert.match(changed, /## lead\nLeads\.\n<!-- mine -->\n\n## coder/);
+  assert.deepEqual(names(movedAgent(more, "fact-checker", -1)), ["planner", "fact-checker", "coder"]);
+  assert.deepEqual(names(movedAgent(more, "planner", -1)), ["planner", "coder", "fact-checker"]);
+  assert.equal(withoutAgent(more, "fact-checker"), file);
+  assert.equal(withoutAgent(file.replace(/\n/g, "\r\n"), "coder").includes("coder"), false);
+  assert.throws(() => withAgent(file, null, { name: "coder", description: "x", instructions: "" }), /already/);
+  assert.throws(() => withAgent(file, "planner", { name: "coder", description: "x", instructions: "" }), /already/);
+  assert.throws(() => withAgent(file, null, { name: "!!", description: "x", instructions: "" }), /name/);
+  assert.throws(() => withAgent(file, null, { name: "Arcanus", description: "x", instructions: "" }), /another/);
+  assert.throws(() => withoutAgent(file, "nobody"), /no nobody/);
+}
 // Open editor files and the running artifact are context. A question about them is not a web search.
 const open = [
   { path: ".arcanus/source/src/modules/artifacts/bridge.ts", text: "export function connect() {\n  return 1;\n}", active: true },

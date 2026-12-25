@@ -2,18 +2,21 @@
 
 // The code editor: the open files as tabs, as in Cursor, and the one you are on, split in two groups side by side like VS
 // Code's once a file is opened to the right. An artifact of its own (EDITOR_PAGE), with the terminal under it and the chat
-// beside it; or the File System draws it, when that has the room (expanded, or in the window's center).
+// beside it, or among its tabs once you drag it there; or the File System draws it, when that has the room (expanded, or in
+// the window's center).
 import { ChevronRight, Code, CodeXml, Columns2, EllipsisVertical, Eye, FolderTree, Globe, MessageSquareText, Play, Save, SquareTerminal, Trash2, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COMPOSER_ID } from "@/shared/bar";
-import { EDITOR, openPane, pane, pin, shownAt } from "@/shared/pane";
+import { chatInHand, chatStrip, isChat, placeChat } from "@/shared/chat-strip";
+import { chatInTabs, EDITOR, openPane, pane, pin, shownAt } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
+import { arranged, movedTo } from "@/shared/tab-order";
 import { Markdown, WikiLinks } from "@/shared/ui/markdown";
 import { PopMenu, type PopItem } from "@/shared/ui/pop-menu";
-import { tabId, TabStrip, type StripTab } from "@/shared/ui/tab-strip";
+import { TabDrop, tabId, TabStrip, type StripTab, type Take } from "@/shared/ui/tab-strip";
 import { SOURCE } from "./fs";
-import { closeFile, discard, editTab, ide, moveTab, openDir, openIn, saveTab, show, showTerminal, togglePreview, type Group } from "./ide";
+import { chatTo, closeFile, discard, editTab, ide, moveTab, openDir, openIn, saveTab, show, showTerminal, togglePreview, type Group } from "./ide";
 import { openNote } from "./notes";
 import { RUNNERS } from "./command";
 import { runFile } from "./run";
@@ -72,16 +75,33 @@ function commentText(body: string) {
   return [first, ...rest.map((l) => l.slice(Number.isFinite(indent) ? indent : 0))].map((l) => (/^\s+\S/.test(l) ? `> ${l.trim()}` : l)).join("\n");
 }
 
-/** The center. With nothing open, `away` (the code editor's own tab) says how to start; the File System says it itself. */
+/** A group takes the chat's tab, from the column at its right, the other group or the Artifacts' strip. */
+const takeChat = (g: Group): Take => (tab) => {
+  const id = chatInHand(tab);
+  return id ? (before) => chatTo(g, id, before) : undefined;
+};
+
+/** The center. With nothing open, `away` (the code editor's own tab) says how to start; the File System says it itself. The
+ *  chat is a tab of the code editor's own tab only. */
 export function Center({ away = false }: { away?: boolean }) {
   const tabs = useStore(ide, (s) => s.tabs);
-  if (!tabs.length) return away ? <Start /> : null;
+  const chatIn = useStore(ide, (s) => s.chatIn);
+  const chat = useStore(pane, chatInTabs) && away;
+  if (!tabs.length && !chat) return away ? <Start /> : null;
+  const host = chat ? chatIn : null;
   return (
     <div className="fs-center">
-      <EditorGroup g={0} />
-      {tabs.some((t) => t.in.includes(1)) ? <EditorGroup g={1} /> : null}
+      <EditorGroup g={0} chat={host === 0} take={away ? takeChat(0) : undefined} />
+      {host === 1 || tabs.some((t) => t.in.includes(1)) ? <EditorGroup g={1} chat={host === 1} take={away ? takeChat(1) : undefined} /> : null}
     </div>
   );
+}
+
+/** The room for the chat while its tab is the one shown: it is drawn over this (chat/ChatPanel.tsx). */
+function ChatRoom() {
+  const room = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => placeChat(room.current!), []);
+  return <div ref={room} className="fs-chat" />;
 }
 
 /** The code editor with no file open: where to get one. */
@@ -94,7 +114,7 @@ function Start() {
     requestAnimationFrame(() => document.getElementById(COMPOSER_ID)?.focus()); // once it has drawn: a hidden field takes no focus
   };
   return (
-    <div className="ed-start">
+    <TabDrop className="ed-start" take={takeChat(0)}>
       <h2>{files ? "Pick a file to open it here" : "Open a file to edit it here"}</h2>
       <ul className="ideas-list">
         {files ? null : (
@@ -128,28 +148,55 @@ function Start() {
           </li>
         )}
       </ul>
-    </div>
+    </TabDrop>
   );
 }
 
 /** One editor group: its files as tabs, what to do with the open one at their right, and under them where it is and what
- *  it holds. Using it gives it the focus. */
-function EditorGroup({ g }: { g: Group }) {
+ *  it holds. Using it gives it the focus. `chat`: the conversations are tabs of it too, and the one in use is shown here while
+ *  its tab is chosen. */
+function EditorGroup({ g, chat, take }: { g: Group; chat: boolean; take?: Take }) {
   const all = useStore(ide, (s) => s.tabs);
   const active = useStore(ide, (s) => (g ? s.activeRight : s.active));
   const focused = useStore(ide, (s) => s.focus === g);
   const [error, setError] = useState("");
   const files = all.filter((t) => t.in.includes(g));
-  const tab = files.find((t) => t.path === active);
+  const chats = useStore(chatStrip);
+  const laid = useStore(ide, (s) => s.laid);
+  const chosen = useStore(pane, (s) => s.chatFront);
+  const talking = chat && (chosen || !files.length); // the chat is what is shown
+  const tab = talking ? undefined : files.find((t) => t.path === active);
+  // The last file closed, or none open since a reload: the chat is what is left here, chosen or not.
+  useEffect(() => {
+    if (talking && !chosen) pane.set({ chatFront: true });
+  }, [talking, chosen]);
   const act = (run: () => Promise<unknown>) => () => run().catch((err) => setError(errorText(err)));
 
   const name = `editor-${g}`;
   const panel = `${name}-panel`;
-  const tabs: StripTab[] = files.map((t) => {
+  const fileTabs: StripTab[] = files.map((t) => {
     const label = baseName(t.path);
     const twin = files.some((x) => x !== t && baseName(x.path) === label); // two of one name: each says its folder
     return { key: t.path, label, note: twin ? (t.path.split("/").at(-2) ?? "") : undefined, title: t.path, icon: iconOf(label), panel, dirty: t.text !== t.saved, close: () => closeFile(t.path, g) };
   });
+  const both = chat ? [...fileTabs, ...chats.tabs.map((t) => ({ ...t, panel: "chat-panel" }))] : fileTabs;
+  const order = arranged(both.map((t) => t.key), chat ? laid : []);
+  const tabs = order.map((key) => both.find((t) => t.key === key)!);
+  function choose({ key }: StripTab) {
+    if (!chat || !isChat(key)) return show(g, key);
+    chats.choose(key);
+    ide.set({ focus: g });
+    pane.set({ chatFront: true });
+  }
+  /** Among the chat's tabs, the strip has an order of its own (ide.laid); the files, and the conversations, keep theirs too. */
+  function move(key: string, before: string | null) {
+    const next = movedTo(order, key, before);
+    const talk = isChat(key);
+    const after = next.slice(next.indexOf(key) + 1).find((k) => isChat(k) === talk) ?? null;
+    if (talk) chats.move(key, after);
+    else moveTab(g, key, after);
+    if (chat || g === ide.state.chatIn) ide.set({ laid: chat ? next : [] });
+  }
 
   const closing = (list: typeof files) => list.forEach((t) => closeFile(t.path, g));
   const menu: PopItem[] = tab
@@ -165,9 +212,10 @@ function EditorGroup({ g }: { g: Group }) {
 
   return (
     <section className="fs-group" data-focused={focused || undefined} aria-label={g ? "Right editor" : "Editor"} onFocus={() => focused || ide.set({ focus: g })}>
-      {files.length ? (
+      {tabs.length ? (
         <header className="ed-head">
-          <TabStrip name={name} label={g ? "Files open on the right" : "Open files"} small tabs={tabs} active={tabs.find((t) => t.key === active)} choose={(t) => show(g, t.key)} move={(path, before) => moveTab(g, path, before)} />
+          <TabStrip name={name} label={g ? "Files open on the right" : "Open files"} small tabs={tabs} active={tabs.find((t) => t.key === (talking ? chats.current : active))} choose={choose} move={move} take={take} />
+          {talking ? <div className="ed-tools">{chats.tools}</div> : null}
           {tab ? (
             <div className="ed-tools">
               {tab.text !== tab.saved ? (
@@ -214,8 +262,9 @@ function EditorGroup({ g }: { g: Group }) {
           {error}
         </p>
       ) : null}
+      {talking ? <ChatRoom /> : null}
       {tab ? (
-        <div className="editor" role="tabpanel" id={panel} aria-labelledby={tabId(name, tab.path)}>
+        <TabDrop className="editor" role="tabpanel" id={panel} aria-labelledby={tabId(name, tab.path)} take={take}>
           {tab.preview ? (
             <div className="md md-preview" tabIndex={0} aria-label={`Preview of ${baseName(tab.path)}`}>
               <WikiLinks.Provider value={(target) => void act(() => openNote(target, tab.path))()}>
@@ -225,7 +274,7 @@ function EditorGroup({ g }: { g: Group }) {
           ) : (
             <Editor path={tab.path} text={tab.text} onChange={(text) => editTab(tab.path, text)} onSave={act(() => saveTab(tab.path))} />
           )}
-        </div>
+        </TabDrop>
       ) : null}
     </section>
   );

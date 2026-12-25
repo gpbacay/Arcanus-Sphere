@@ -15,6 +15,9 @@ export const pc = new Store({ view: null as PcView | null });
 export type Found = { app: string } | { hit: PcHit };
 export const allFound = (view = pc.state.view): Found[] => (view ? [...view.apps.map((app) => ({ app })), ...view.hits.map((hit) => ({ hit }))] : []);
 
+/** A found thing as an answer lists it: its name, the folder it is in, and the path that opens it (none for an app). */
+export type FoundRow = { kind: "app" | "folder" | "file"; name: string; folder: string; path?: string; line?: number };
+
 const PROGRAMS = "*.exe, *.lnk, *.msi, *.app, *.desktop";
 let going: AbortController | null = null;
 

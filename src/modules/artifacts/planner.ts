@@ -2,13 +2,15 @@
 // Planner gets them (bridge.ts checks the artifact's name), because a job added here acts as you would in the chat: it
 // is a message Arcanus answers by itself, later. A page Arcanus or you made must not be able to leave one behind.
 // What the artifact sends is checked here, field by field: its frame is sealed, and its file is yours to edit.
+import { AGENT_TOOLS } from "@/modules/harness";
 import { MAP, showPlace, trip } from "@/modules/location";
-import { agenda, asBranches, asChange, dateOf, draftPlan, freshIdeas, ideaOf, jobSlots, judged, keepDraft, linkTo, momentOf, nextAt, parseWhen, planner, plannerChat, plans, repeats, runJob, sayRule, validRule, type JobKind } from "@/modules/planner";
+import { AGENTS_FILE, agenda, automations, asBranches, asChange, dateOf, draftPlan, forgetLesson, freshIdeas, ideaOf, jobSlots, judged, keepDraft, lessonBook, LINES, linkTo, momentOf, moveAgent, nextAt, parseWhen, planner, plannerChat, plans, readAgent, readAutomations, removeAgent, repeats, runJob, saveAgent, sayLesson, sayRule, session, setSwarmAuto, swarmAuto, team, toldTo, validRule, writing, type JobKind } from "@/modules/planner";
 import { engine, runSearch } from "@/modules/search";
 import { browser, go, SEARCH } from "@/modules/web";
-import { ide, openFile, openNote, scripts, shortPath } from "@/modules/workspace";
+import { ide, openFile, openNote, scripts, shortPath, workspace } from "@/modules/workspace";
 import { online } from "@/shared/net";
 import { CHAT, chatLine, GRAPH, openArtifact, openPane } from "@/shared/pane";
+import { power } from "@/shared/power";
 
 const text = (value: unknown, max = 200) => String(value ?? "").trim().slice(0, max);
 const optional = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? text(value, max) : undefined);
@@ -27,6 +29,40 @@ export function planTopic() {
   };
 }
 export const planStores = [planner];
+
+/** The team, for the Automations tab: the agents in AGENTS.md and their sessions. `auto`: the chat puts them on a heavy task
+ *  by itself. Apart from the plan, which is far larger, as this one is sent again and again while an agent writes. */
+export const teamTopic = () => {
+  const { agents, book } = team.state;
+  if (!book && workspace.state.agents.length) void lessonBook(); // read once, then kept up to date by each run
+  return {
+    agents,
+    on: power.state.on,
+    auto: swarmAuto(),
+    file: AGENTS_FILE,
+    /** `learned`: what each is told because of how its earlier work went (planner lessons.ts). */
+    roles: workspace.state.agents.map(({ name, description, beside, uses }) => ({
+      name,
+      description,
+      beside: beside ?? false,
+      uses: uses ?? [],
+      learned: book ? toldTo(book, name).map((l) => ({ kind: l.kind, line: LINES[l.kind], trial: l.state === "trial", why: sayLesson(l) })) : [],
+    })),
+  };
+};
+export const teamStores = [team, workspace, power];
+
+/** What the agents are on, and were on. Those of before are read when the tab first asks. */
+export const automationsTopic = () => {
+  if (!automations.state.ready) void readAutomations();
+  return automations.state;
+};
+export const automationsStores = [automations, workspace]; // tried again once there is a workspace to read them from
+/** The session open in the tab, and what is being written in it. */
+export const sessionTopic = () => session.state;
+export const sessionStores = [session];
+export const writingTopic = () => writing.state;
+export const writingStores = [writing];
 
 /** A time typed in words ("every weekday at 9", "friday 3pm", or cron), read, said back, and its next three times. */
 function when(said: unknown) {
@@ -107,6 +143,13 @@ async function quick(line: unknown, to: unknown) {
   return task.id;
 }
 
+/** An agent as the form sends it. What is wrong with it (no name, one that is taken) is said by withAgent. */
+function agent(data: unknown) {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const uses = Array.isArray(d.uses) ? d.uses : [];
+  return { name: text(d.name, 40), description: text(d.description, 300), instructions: text(d.instructions, 6000), beside: d.beside === true, uses: AGENT_TOOLS.filter((tool) => uses.includes(tool)) };
+}
+
 type Call = (...args: never[]) => unknown;
 
 /**
@@ -158,6 +201,33 @@ export const plannerCalls = (onGesture: <A extends unknown[], R>(fn: (...args: A
   "planner.job.set": onGesture((id: string, change: unknown) => plans.setJob(text(id), job(change)).then(() => undefined)),
   "planner.job.remove": onGesture((id: string) => plans.removeJob(text(id)).then(() => undefined)),
   "planner.job.run": onGesture((id: string) => runJob(text(id))),
+
+  "planner.team.run": onGesture((task: string, chosen?: unknown) => {
+    const said = text(task, 1900);
+    if (!said) throw new Error("Write what the agents should do first.");
+    const names = (Array.isArray(chosen) ? chosen : []).filter((name) => workspace.state.agents.some((a) => a.name === name));
+    return plannerChat.runTeam(said, names.length ? names : undefined);
+  }),
+  "planner.team.stop": onGesture((id: string) => plannerChat.stopTeam(text(id))),
+  "planner.team.remove": onGesture((id: string) => plannerChat.removeAutomation(text(id))),
+  "planner.session.start": onGesture((role: string) => {
+    const known = workspace.state.agents.find((a) => a.name === role);
+    if (!known) throw new Error("That agent isn't on the team any more.");
+    return plannerChat.startAgent(known.name);
+  }),
+  // Not a press of yours: the one that was open is shown again when the tab comes back.
+  "planner.session.show": (id: string, to?: string) => plannerChat.watch(text(id), text(to)),
+  "planner.session.send": onGesture((id: string, said: string) => plannerChat.sendTo(text(id), text(said, 2000))),
+  "planner.session.unsend": onGesture((id: string) => plannerChat.unsend(text(id))),
+  "planner.session.stop": onGesture((id: string) => plannerChat.stopIn(text(id))),
+  "planner.session.remove": onGesture((id: string) => plannerChat.removeSession(text(id))),
+  "planner.team.auto": onGesture((on: boolean) => setSwarmAuto(on === true)),
+  "planner.agent.read": (name: string) => readAgent(text(name)),
+  // What an agent is told is what the model will do for you later, by itself too: only ever by your own hand.
+  "planner.agent.save": onGesture((was: string | null, data: unknown) => saveAgent(was ? text(was) : null, agent(data))),
+  "planner.agent.remove": onGesture((name: string) => removeAgent(text(name))),
+  "planner.agent.forget": onGesture((name: string, kind: string) => forgetLesson(text(name), text(kind, 40)).then(() => undefined)),
+  "planner.agent.move": onGesture((name: string, by: number) => moveAgent(text(name), Number(by) < 0 ? -1 : 1)),
 
   "planner.draft": onGesture((goal: string) => draftPlan(text(goal, 300)).then(({ reply }) => (planner.state.draft ? null : reply))),
   "planner.draft.keep": onGesture((steps: unknown, board?: string) => keepDraft((Array.isArray(steps) ? steps : []).slice(0, 20).map((s) => text(s)).filter(Boolean), optional(board)).then((b) => b.id)),

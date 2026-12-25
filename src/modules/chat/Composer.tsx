@@ -1,17 +1,18 @@
 "use client";
 
 import { Paperclip, Search } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canListen, listen } from "@/modules/listen";
 import { chosenModel, cloudModel, cloudSaved, llm, llmEngine, MODELS, runsQwen, setModelSize, type ModelSize } from "@/modules/llm";
 import { voice } from "@/modules/voice";
+import { SEARCH } from "@/modules/web";
 import { fileCatalog, fileNames, ide, shortPath, workspace } from "@/modules/workspace";
-import { bars, COMPOSER_ID, showInBar, type Bar } from "@/shared/bar";
+import { bars, below, COMPOSER_ID, showInBar, type Bar } from "@/shared/bar";
 import { barFor, pane, pin, runningArtifact } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { Store, useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
-import { markRead } from "./Answer";
+import { askAnew, followOn, markRead } from "./Answer";
 import { asks, rowsFor, type Row } from "./asks";
 import { BAR_LIST, BarList, HINT, rowId, SHORT_HINT, useHits } from "./Bar";
 import { COMMANDS, attach, detach, held, queued, send, stop, talk, unqueue, useBusyHere } from "./conversation";
@@ -21,7 +22,10 @@ import { MAX, awaitsAnswer, chatStore, setReplyTo } from "./store";
 
 /** What is typed and not sent. Kept here, so it is still there when the chat moves between its panel and the Graph Engine. */
 const drafting = new Store({ text: "" });
-const setDraft = (text: string) => drafting.set({ text });
+/** The same for the box under an answer (`follow`), which is on screen with the other one. */
+const following = new Store({ text: "" });
+const FOLLOW_ID = "arcanus-follow-up";
+const LIST_H = 244; // its list of commands or files at its tallest, with the gap (.follow-up > .commands)
 
 const yes = () => true;
 const never = () => () => undefined;
@@ -44,7 +48,7 @@ function ModelPick() {
   // Both change what stands in: Qwen3 taking over (state), and its own load moving or failing (next).
   useStore(llm.state, () => llm.standIn());
   const standIn = useStore(llm.next, () => llm.standIn());
-  const note = !standIn ? "" : llm.next.state.status === "error" ? " · failed" : llm.next.state.downloading ? " · downloading" : " · loading";
+  const note = !standIn ? "" : llm.next.state.status === "error" ? "failed" : llm.next.state.downloading ? "downloading" : "loading";
   const cloud = useStore(cloudSaved, cloudModel);
   const sizes = (Object.keys(MODELS) as ModelSize[]).filter((size) => size !== "qwen" || runsQwen());
   return (
@@ -54,7 +58,10 @@ function ModelPick() {
       className="model-pick"
       trigger={
         <>
-          <span className="truncate">{cloud || MODELS[chosen].label + note}</span>
+          <span className="model-words">
+            <span className={cloud ? "truncate" : undefined}>{cloud || MODELS[chosen].label}</span>
+            {note && !cloud ? <span>{note}</span> : null}
+          </span>
           <Icon name="chevron" size={12} />
         </>
       }
@@ -69,8 +76,10 @@ function ModelPick() {
 
 /** `children`: a row over the message box, as wide as it is (the way back from a delete). `bar`: it is an artifact's search
  *  field, too (Bar.tsx): one line, with what the words find under it, and `children` there (the answer). `short`: that line is a short one.
- *  `docked`: in the code editor's column, laid out as Cursor's: the model at the left, the rest at the right. `hint`: what the empty field says. */
-export function Composer({ children, bar = null, short = false, docked = false, hint = "Message Arcanus, @ a file, or / for commands" }: { children?: ReactNode; bar?: Bar | null; short?: boolean; docked?: boolean; hint?: string }) {
+ *  `docked`: in the code editor's column, laid out as Cursor's: the model at the left, the rest at the right. `hint`: what the empty field says.
+ *  `follow`: the one under an answer on the search engine's page (Overview.tsx), for what goes on from it. It is drawn inside the bar's
+ *  own form, and a form can't hold another: so it is none, and its button sends. */
+export function Composer({ children, bar = null, short = false, docked = false, follow = false, hint = "Message Arcanus, @ a file, or / for commands" }: { children?: ReactNode; bar?: Bar | null; short?: boolean; docked?: boolean; follow?: boolean; hint?: string }) {
   const replyTo = useStore(chatStore, (s) => s.replyTo);
   const voiceOn = !useStore(voice.state, (s) => s.off);
   const talking = useStore(listen.state, (s) => s.on);
@@ -89,7 +98,10 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   const running = useStore(pane, runningArtifact);
   const files = useStore(held, (s) => s.files);
   const quiet = useStore(held, (s) => s.quiet);
-  const draft = useStore(drafting, (s) => s.text);
+  const drafts = follow ? following : drafting;
+  const draft = useStore(drafts, (s) => s.text);
+  const setDraft = (text: string) => drafts.set({ text });
+  const id = follow ? FOLLOW_ID : COMPOSER_ID;
   const [cursor, setCursor] = useState(draft.length);
   const [active, setActive] = useState(0);
   const [mentionClosed, setMentionClosed] = useState(false);
@@ -107,6 +119,7 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   // As a search field. At rest it shows what the artifact does (the place, the words searched for), which is there to change
   // once you are in it. `touched`: you typed since you came to it, or took a row, so the list is about your words.
   const finder = bar?.finder;
+  const answered = useStore(below, (s) => s.px > 0) && !!bar && barFor(pane.state) === SEARCH; // one of the results there, which × clears
   const [focused, setFocused] = useState(false);
   const [touched, setTouched] = useState(false);
   const [answers, setAnswers] = useState(false); // typed right after Arcanus asked something
@@ -129,8 +142,18 @@ export function Composer({ children, bar = null, short = false, docked = false, 
     document.querySelector('.commands [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [pick, filePick, rowPick]);
 
+  // Under a short answer there is no room over the box for its list, which then opens under it, as the bar's does.
+  const choosing = choosingFile || matches.length > 0;
+  useLayoutEffect(() => {
+    const box = follow && choosing ? document.getElementById(FOLLOW_ID)?.closest(".follow-up") : null;
+    if (!box) return;
+    const [at, view] = [box.getBoundingClientRect(), box.closest(".bar-page")?.getBoundingClientRect()]; // cut off at the page's edges
+    const over = at.top - (view?.top ?? 0);
+    box.toggleAttribute("data-down", over < LIST_H && (view?.bottom ?? window.innerHeight) - at.bottom > over);
+  }, [follow, choosing]);
+
   function field() {
-    const el = document.getElementById(COMPOSER_ID);
+    const el = document.getElementById(id);
     return el instanceof HTMLTextAreaElement ? el : null;
   }
 
@@ -145,7 +168,9 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   }
 
   function submit(text = draft) {
-    if (send(text)) empty();
+    if (follow) followOn();
+    else askAnew();
+    if (send(text, follow)) empty();
   }
 
   /** Do what a row of the bar says: say the words to Arcanus, or go to what they find. The field then shows that. */
@@ -228,7 +253,7 @@ export function Composer({ children, bar = null, short = false, docked = false, 
       <Reading key={`\0front${front}`} label={shortPath(front)} title={front} onClose={() => detach(front, ...(running && front.endsWith(`/${running}`) ? [running] : []))} />
     ) : null,
     // Not in its own search field: the bar is that page's, which says as much.
-    running && !bar && !front.endsWith(`/${running}`) && !quiet.includes(running) && !covers(running) && !files.some((path) => path.endsWith(`/${running}`)) ? (
+    running && !bar && !follow && !front.endsWith(`/${running}`) && !quiet.includes(running) && !covers(running) && !files.some((path) => path.endsWith(`/${running}`)) ? (
       <Reading key={`\0running${running}`} label={running} title={running} onClose={() => detach(running)} />
     ) : null,
   ].filter(Boolean);
@@ -238,16 +263,26 @@ export function Composer({ children, bar = null, short = false, docked = false, 
     </button>
   );
 
+  const Root = follow ? "div" : "form";
+  /** The box under the answer has no form of its own: its press is not the bar's to send. */
+  const press = follow
+    ? (e: React.MouseEvent) => {
+        e.preventDefault();
+        go();
+      }
+    : undefined;
+
   return (
-    <form
-      className="composer"
+    <Root
+      className={follow ? "composer follow-up" : "composer"}
       onSubmit={(e) => {
         e.preventDefault();
         go();
       }}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && leave()}
+      // Into the box under the answer is out of the bar, too.
+      onBlur={(e) => (!e.currentTarget.contains(e.relatedTarget) || (!follow && e.relatedTarget?.closest(".follow-up"))) && leave()}
     >
-      {children}
+      {bar ? null : children}
       {/* Sent while Arcanus was still answering: each goes in turn, or is taken back. */}
       {waiting
         .filter((w) => w.chatId === chatId)
@@ -330,13 +365,13 @@ export function Composer({ children, bar = null, short = false, docked = false, 
         {reading.length ? <div className="file-pills">{reading}</div> : null}
         {bar ? <Search className="bar-glass" size={16} aria-hidden /> : null}
         <textarea
-          id={COMPOSER_ID}
+          id={id}
           value={shows}
           maxLength={MAX}
           rows={1}
           spellCheck={bar ? false : undefined} // names of places and files
           placeholder={heard || (bar ? (short ? SHORT_HINT : HINT) : !on ? "Arcanus is off · type /run to start it" : hint)}
-          aria-label={bar ? `${HINT}, attach a file with @, or type a command` : "Message Arcanus, attach a file with @, or type a command"}
+          aria-label={`${bar ? HINT : follow ? hint : "Message Arcanus"}, attach a file with @, or type a command`}
           {...(bar ? { role: "combobox", "aria-autocomplete": "list", "aria-expanded": listing, "aria-controls": BAR_LIST, "aria-activedescendant": listing ? rowId(rowPick) : undefined } : {})}
           onFocus={(e) => enter(e.currentTarget)}
           onChange={(e) => {
@@ -399,7 +434,7 @@ export function Composer({ children, bar = null, short = false, docked = false, 
           // Pressing a button in the bar leaves the cursor in the field: out of it the rows close and the buttons shift, under the press.
           onMouseDown={(e) => bar && !(e.target as Element).closest(".model-pick") && e.preventDefault()}
         >
-          {bar && (shows || bar.filled) ? (
+          {bar && (shows || bar.filled || answered) ? (
             <button
               type="button"
               className="icon-btn"
@@ -407,6 +442,7 @@ export function Composer({ children, bar = null, short = false, docked = false, 
               title="Clear"
               onClick={() => {
                 empty();
+                if (answered) markRead();
                 showInBar(barFor(pane.state), { text: "", filled: false });
                 bar.finder.clear();
                 field()?.focus();
@@ -440,11 +476,11 @@ export function Composer({ children, bar = null, short = false, docked = false, 
           {/* One button, three jobs: stop a reply, send what is typed, or (nothing typed) start or end live voice chat. */}
           {draft.trim() ? (
             rows.length && rows[rowPick].kind !== "ask" ? (
-              <button type="submit" className="send" aria-label="Search" title="Search (Enter)">
+              <button type="submit" className="send" aria-label="Search" title="Search (Enter)" onClick={press}>
                 <Search size={16} aria-hidden />
               </button>
             ) : (
-              <button type="submit" className="send" aria-label="Send" title="Send (Enter)">
+              <button type="submit" className="send" aria-label="Send" title="Send (Enter)" onClick={press}>
                 <Icon name="send" />
               </button>
             )
@@ -461,13 +497,18 @@ export function Composer({ children, bar = null, short = false, docked = false, 
               aria-label={talking ? "End the voice conversation" : "Talk to Arcanus"}
               title={talking ? "End the voice conversation" : "Talk to Arcanus, hands-free"}
               disabled={!on || !micOk}
-              onClick={talk}
+              onClick={() => {
+                if (follow) followOn(); // what is said goes on from the answer, too
+                talk();
+              }}
             >
               <Icon name="live" />
             </button>
           )}
         </div>
       </div>
-    </form>
+      {/* After the field it stands under, so Tab and a screen reader go down the page. */}
+      {bar ? children : null}
+    </Root>
   );
 }

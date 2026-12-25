@@ -100,6 +100,13 @@ is("open the planner", "open | board");
 is("open my kanban board", "open | board");
 is("open my calendar", "open | calendar");
 is("open my mind maps", "open | map");
+is("open the schedule", "open | schedule");
+is("open automations", "open | automations");
+is("show my agents", "open | automations");
+is("open the automations tab", "open | automations");
+is("go to the agents section of the planner engine", "open | automations");
+is("open the calendar tab", "open | calendar");
+is("open a new tab", null);
 
 // Notes, maps and plans.
 is("take a note: the wifi password is on the fridge", "note | The wifi password is on the fridge");
@@ -221,4 +228,26 @@ for (const said of ["I've added the meeting to your calendar, Sir.", "I'll remin
 for (const said of ["You have a meeting at 10:00 PM.", "I can remind you, if you give me a time.", "You added a task yesterday.", "A calendar shows the days of a month.", "Shall I remind you?"]) assert.equal(claimsPlanWork(said), false, said);
 
 assert.equal(wrong.length, 0, `${wrong.length} read wrong:\n  ${wrong.join("\n  ")}`);
+// Who is on the team.
+for (const [said, act, name, about] of [
+  ["add an agent called tester that writes unit tests", "add", "tester", "writes unit tests"],
+  ["Create a new AI agent named fact checker to verify every claim.", "add", "fact checker", "verify every claim"],
+  ["add a translator agent that translates my text to Tagalog", "add", "translator", "translates my text to Tagalog"],
+  ["hire a translator agent", "add", "translator", ""],
+  ["make an agent that translates to Tagalog", "add", "", "translates to Tagalog"],
+  ["remove the reviewer agent", "remove", "reviewer", ""],
+  ["delete the agent called tester", "remove", "tester", ""],
+  ["fire the coder agent from your team", "remove", "coder", ""],
+  ["rename the coder agent to developer", "rename", "coder", "developer"],
+  ["change the reviewer agent to check grammar only", "change", "reviewer", "check grammar only"],
+  ["tell the writer agent to always use short sentences", "tell", "writer", "always use short sentences"],
+  ["list your agents", "list", "", ""],
+  ["who's on your team?", "list", "", ""],
+  ["what agents do you have", "list", "", ""],
+] as const) assert.deepEqual(plannerCommand(said, now), { kind: "agent", act, name, about }, said);
+// Code, work for an agent, and people.
+for (const said of ["build an AI agent in python", "create an AI agent in python that scrapes sites", "ask the reviewer agent to check this", "add an event listener", "make a travel agency website", "how do AI agents work", "remove the user agent header", "call my insurance agent", "use your agents to build a page", "tell the coder agent to build a page"]) assert.equal(plannerCommand(said, now)?.kind === "agent", false, said);
+assert.equal(plannerCommand("every monday at 9 research AI news and write a report", now)?.kind, "job");
+assert.equal(plannerCommand("every friday at 4 use your agents to write the weekly report", now)?.kind, "job");
+
 console.log("planner command ok");

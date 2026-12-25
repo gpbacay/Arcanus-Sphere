@@ -10,13 +10,14 @@ import { ArrowLeft, ArrowRight, CalendarCheck, AppWindow, CodeXml, EllipsisVerti
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { artifacts, artifactTitle, BUILT_IN_ARTIFACTS, ide, openFile, restoreArtifact, workspace, type Artifact } from "@/modules/workspace";
 import { MAP } from "@/modules/location";
-import { AR_ENGINE, CHAT, chatBuiltIn, chatDocks, chatEdge, closePane, closeSettings, cover, DOCKED, EDITOR, GRAPH, openPane, pane, showAr, showThoughts, pickArtifact, pressChatTab, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
+import { chatInHand, chatStrip } from "@/shared/chat-strip";
+import { AR_ENGINE, CHAT, chatBuiltIn, chatDocks, chatEdge, chatInTabs, closePane, closeSettings, cover, DOCKED, EDITOR, GRAPH, moveChat, pane, showAr, showThoughts, pickArtifact, pressChatTab, restoreArtifactTab, SETTINGS, THOUGHTS, usePlace, type Section } from "@/shared/pane";
 import { hideStage, showStage } from "@/shared/stage";
 import { useStore } from "@/shared/store";
 import { arranged, movedTo, nudged } from "@/shared/tab-order";
 import { PaneControls } from "@/shared/ui/pane-controls";
 import { PopMenu, type PopItem } from "@/shared/ui/pop-menu";
-import { tabId, TabStrip, type StripTab } from "@/shared/ui/tab-strip";
+import { tabId, TabStrip, type HeldTab, type StripTab } from "@/shared/ui/tab-strip";
 import { connect } from "./bridge";
 import { Dock } from "./Dock";
 import { seal } from "./seal";
@@ -113,10 +114,12 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
   const thoughtsMin = useStore(pane, (s) => s.thoughts && s.thoughtsMin); // only its bar shows: the − in it (graph-of-thought.html)
   const list = shown === GRAPH ? files?.find((f) => f.name === THOUGHTS) : undefined;
   // The chat is a column of the code editor at its right, as wide as you dragged it (globals.css, data-dock), or under the
-  // code where the pane is narrow (data-tight). A phone has it as a page of its own.
+  // code where the pane is narrow (data-tight). Moved in among the files it is over the room they have (data-among), while its
+  // tab is the one shown. A phone has it as a page of its own.
   const narrow = useStore(pane, (s) => s.narrow);
   const docks = !narrow && chatDocks(shown);
-  const chatOpen = useStore(pane, (s) => s.chat);
+  const beside = useStore(pane, (s) => s.chat && !s.chatTab);
+  const among = useStore(pane, (s) => chatInTabs(s) && s.chatFront);
   const whole = useRef<HTMLElement>(null);
   const [tight, setTight] = useState(false);
   useEffect(() => {
@@ -172,6 +175,16 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
 
   const choose = (tab: Tab) => (tab.key === CHAT ? pressChatTab() : pickArtifact(tab.key));
   const rearrange = (next: string[]) => next !== order && keepTabOrder(next);
+  /** A conversation dragged here from the code editor opens in the chat's own tab, which goes where it was dropped. */
+  const take = (tab: HeldTab) => {
+    const id = chatInHand(tab);
+    if (!id) return undefined;
+    return (before: string | null) => {
+      chatStrip.state.choose(id);
+      rearrange(movedTo(order, CHAT, before));
+      pickArtifact(CHAT);
+    };
+  };
   const nudge = (key: string, step: -1 | 1) => rearrange(nudged(order, key, step));
   const place = active ? order.indexOf(active.key) : -1;
 
@@ -200,9 +213,9 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
     : [];
 
   return (
-    <section ref={whole} className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-dock={(docks && chatOpen) || undefined} data-tight={(docks && tight) || undefined} data-map={file?.name === MAP || undefined} data-chat={shown === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
+    <section ref={whole} className="side-pane artifacts-pane" aria-label="Artifacts" data-kind={file ? "file" : undefined} data-float={floats || undefined} data-dock={(docks && beside) || undefined} data-among={(docks && among) || undefined} data-tight={(docks && tight) || undefined} data-map={file?.name === MAP || undefined} data-chat={shown === CHAT || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} hidden={!at}>
       <header className="art-head">
-        <TabStrip name="artifact" label="Artifacts" tabs={tabs} active={active} front={front} choose={choose} move={(key, before) => rearrange(movedTo(order, key, before))} />
+        <TabStrip name="artifact" label="Artifacts" tabs={tabs} active={active} front={front} choose={choose} move={(key, before) => rearrange(movedTo(order, key, before))} take={take} />
         <div className="art-controls">
           {list ? (
             <button type="button" className="icon-btn" aria-label="Thoughts" aria-pressed={thoughtsOpen && !thoughtsMin} title={thoughtsOpen && !thoughtsMin ? "Hide the thoughts" : "Show the thoughts"} onClick={() => (thoughtsOpen && !thoughtsMin ? pane.set({ thoughts: false }) : showThoughts())}>
@@ -210,7 +223,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
             </button>
           ) : null}
           {docks ? (
-            <button type="button" className="icon-btn" aria-label="Chat beside the code" aria-pressed={chatOpen} title={chatOpen ? "Hide the chat" : "Show the chat"} onClick={() => (chatOpen ? closePane(CHAT) : openPane(CHAT))}>
+            <button type="button" className="icon-btn" aria-label="Chat beside the code" aria-pressed={beside} title={beside ? "Hide the chat" : among ? "Move the chat to the right" : "Show the chat at the right"} onClick={() => (beside ? closePane(CHAT) : moveChat(false))}>
               <PanelRight size={15} />
             </button>
           ) : null}

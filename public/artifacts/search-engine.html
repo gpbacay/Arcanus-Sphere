@@ -30,8 +30,11 @@
     arcanus.call("live.resize", width, height, dpr), arcanus.call("live.read")
     arcanus.call("video.play", id), arcanus.call("search.more", "media" | "images"), arcanus.call("search.picture", url)
     arcanus.on("bar", (b) => …)       b.on: the chat's own bar is drawn over the box here, and does its work and the chat's;
-                                      b.below: the px under it that its answer takes
+                                      b.below: the px its answer takes, at the head of the results (of a live page: over it)
     arcanus.call("bar.place", { x, y, width, height, text, filled } | null)   where the box is, and what it shows
+                                      column: { x, width, y, height }, the results' own, which the answer is laid on
+    arcanus.call("bar.scroll", top | null, max), arcanus.on("slide", (s) => …)   s: { top }: the answer and the results
+                                      scroll as one, whichever of them you scroll
     arcanus.call("bar.focus")         the cursor in that bar, where the box would have had it
     arcanus.call("video.stage", { x, y, width, height, top, bottom } | null)   where the player goes: a sealed page can
     hold no other site's player, so Arcanus draws it over that place (src/modules/web/Player.tsx)
@@ -287,9 +290,8 @@
     justify-content: center;
     gap: 8px;
     min-height: var(--toolbar-h, 60px);
-    padding: 7px 12px;
-    border-bottom: 1px solid var(--outline-variant);
-    background: var(--surface);
+    padding: 7px calc(var(--edge) + var(--sb)) 7px var(--edge);
+    background: var(--surface); /* no line under it: the answer and the results are one page, and what else follows has its own */
   }
   .row {
     display: flex;
@@ -317,14 +319,18 @@
   .box:hover {
     background: var(--surface-container-highest);
   }
-  /* The chat's bar stands over it: the box keeps the place, and the row the room under it for an answer. */
+  /* The chat's bar stands over it, and the box keeps the place. Its answer is the first of the results, which keep the room for
+     it at their head; a live page has no results, so there the row has it. */
   body.barred .box {
     visibility: hidden;
   }
-  body.barred .row {
+  body.barred main::before {
+    height: calc(12px + var(--below, 0px));
+  }
+  body.barred:has(#live:not([hidden])) .row {
     margin-bottom: var(--below, 0px);
   }
-  body.barred form {
+  body.barred:has(#live:not([hidden])) form {
     min-height: calc(var(--toolbar-h, 60px) + var(--below, 0px)); /* the row, in its middle, doesn't move */
   }
   /* You are in it: a tone step and the caret, no line round it. */
@@ -425,23 +431,54 @@
   }
 
   /* —— Results: the files, then the web —— */
+  /* One column for the toolbar, the answer and the results: centred in the page, its content aligned to its left edge.
+     --edge is the side room, the same on the toolbar and on the results; --sb is the results' scrollbar, which the toolbar
+     keeps clear of so the two columns end at the same edges. */
+  html {
+    --gutter: clamp(12px, 3vw, 40px);
+    --col: 1180px;
+    --edge: max(var(--gutter), calc((100% - var(--col)) / 2));
+    --sb: 0px;
+  }
   main {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 12px clamp(12px, 3vw, 40px) 40px;
+    padding: 0 var(--edge) 40px;
+    scroll-padding-top: 44px; /* what the keyboard goes to isn't left under a head that stays */
     font: var(--body-medium);
+  }
+  /* What it has at its head. Not padding: a head that stays (.heading) would stop short of the top by that much. */
+  main::before {
+    content: "";
+    display: block;
+    height: 12px;
   }
   main > * {
     max-width: 1180px;
   }
+  /* The head of a part of the results, which folds it. It stays at the top while its part goes by under it, until the next one's
+     takes its place. It reaches into the gutters, so its words are on the column's edge and what goes by is covered. */
   h3.heading {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    margin: 8px -8px 4px;
+    background: var(--surface);
+    font: var(--title-small);
+    color: var(--on-surface);
+  }
+  .head {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 8px 0 4px;
-    font: var(--title-small);
-    color: var(--on-surface);
+    width: 100%;
+    min-height: 36px;
+    padding: 0 8px;
+    border-radius: var(--shape-sm);
+  }
+  .head[aria-expanded]:hover {
+    background: var(--fill-1);
   }
   .count {
     font: var(--label-medium);
@@ -517,10 +554,10 @@
     color: var(--on-surface-variant);
     transition: transform var(--t-short) var(--ease);
   }
-  .file[aria-expanded="true"] .chevron {
+  [aria-expanded="true"] > .chevron {
     transform: rotate(90deg);
   }
-  .file:not([aria-expanded]) .chevron {
+  :is(.file, .head):not([aria-expanded]) > .chevron {
     visibility: hidden;
   }
   .name {
@@ -1267,7 +1304,7 @@
   };
 
   let s = { query: "", options: {}, files: null, browser: {}, reading: null }; // the last state Arcanus sent
-  const closed = {}; // file groups you folded
+  const closed = {}; // what you folded: a part of the results (":mine", ":pc"), or a file's lines, by its path
 
   // —— Asking: files are searched as you type (they are on this device); the web waits for Enter ——
   let timer = 0;
@@ -1306,16 +1343,58 @@
   for (const el of document.querySelectorAll("[data-glob]")) el.addEventListener("input", () => setOptions({ [el.dataset.glob]: el.value }));
   // —— The chat's bar, in the place of the box ——
   const box = $("query").parentElement;
+  const column = document.querySelector("main");
   let barred = false;
   let told = "";
+  // The results' column: where its content starts and how wide it is, so the answer under the bar lines up with them.
+  function resultsColumn() {
+    // The scrollbar is kept clear by the toolbar (--sb), so the results' content box is the column.
+    document.documentElement.style.setProperty("--sb", `${column.offsetWidth - column.clientWidth}px`);
+    const r = column.getBoundingClientRect();
+    const pad = getComputedStyle(column);
+    const x = r.left + parseFloat(pad.paddingLeft);
+    const width = column.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+    return width > 0 ? { x, width, y: r.top, height: column.clientHeight } : null;
+  }
   function tellBar() {
     const { x, y, width, height } = box.getBoundingClientRect();
-    const field = width ? { x, y, width, height, text: s.query, filled: !!s.query.trim() } : null;
+    const field = width ? { x, y, width, height, text: s.query, filled: !!s.query.trim(), column: resultsColumn() } : null;
     if (JSON.stringify(field) === told) return;
     told = JSON.stringify(field);
     arcanus.call("bar.place", field).catch(() => {});
   }
   new ResizeObserver(tellBar).observe(box);
+  new ResizeObserver(tellBar).observe(column);
+  // The answer is drawn over the head of the results and goes where they go. Whichever of the two you scroll says how far down
+  // it is, and the other follows without saying so back: a word of where it was a moment ago would hold the one you scroll.
+  let led = null; // how far down the answer took the results, until they are scrolled here
+  let slid = "";
+  function tellScroll() {
+    if (!barred) return;
+    const max = column.scrollHeight - column.clientHeight;
+    const top = led === null ? column.scrollTop : null;
+    if (`${top} ${max}` === slid) return;
+    slid = `${top} ${max}`;
+    arcanus.call("bar.scroll", top, max).catch(() => {});
+  }
+  let put = 0; // where it was last put from here
+  const lead = () => {
+    column.scrollTop = led;
+    put = column.scrollTop;
+  };
+  column.addEventListener(
+    "scroll",
+    () => {
+      if (led !== null && Math.abs(column.scrollTop - put) >= 1) led = null;
+      tellScroll();
+    },
+    { passive: true },
+  );
+  arcanus.on("slide", ({ top }) => {
+    if (top === null || !barred) return;
+    led = top;
+    lead();
+  });
   /** The cursor where you type: the box, or the bar over it. */
   const typeHere = () => (barred ? arcanus.call("bar.focus").catch(() => {}) : $("query").focus());
   let opened = false;
@@ -1326,6 +1405,9 @@
       document.body.classList.toggle("barred", on);
       typing = false; // what is typed is in the bar now, and comes back as the state
     }
+    if (led !== null) lead(); // the room it asked to be shown may be there only now
+    tellScroll();
+    stage();
     if (on && !opened) typeHere();
     opened = true;
   });
@@ -1345,6 +1427,13 @@
   const pcCount = () => (onPc() ? P.apps.length + P.total : 0);
   const size = (n) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
   const dated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  /** A part of the results under its own head, which folds it, as a file's folds its lines. One with nothing in it has nothing to fold. */
+  function part(id, glyph, label, count, inner) {
+    const open = !closed[id];
+    const words = `${icon("chevron-right", 13, "chevron")}${icon(glyph, 13)} ${label} <span class="count">${count}</span>`;
+    const head = inner ? `<button type="button" class="head" data-fold="${id}" aria-expanded="${open}">${words}</button>` : `<span class="head">${words}</span>`;
+    return `<section aria-label="${label}"><h3 class="heading">${head}</h3>${open ? inner : ""}</section>`;
+  }
   function pcView() {
     const p = onPc();
     if (!p) return "";
@@ -1365,7 +1454,8 @@
     const more = p.total > SHOWN ? `<p class="note">The closest ${SHOWN} of ${p.total}. More words, or a folder in the file filters, narrow it.</p>` : "";
     // Typing looks at names only: the words inside files are read on Enter.
     const said = p.error || pcSaid || (p.end && !n && p.ask.by === "name" && !/^\S+\.\S+$/.test(p.ask.query) ? "No name here fits. Press Enter to look for the words inside text files." : "");
-    return `<section aria-label="This computer"><h3 class="heading">${icon("monitor", 13)} This computer <span class="count">${count}</span></h3>${said ? `<p class="note" role="status">${esc(said)}</p>` : ""}<ul class="files">${apps.join("")}${rows.join("")}</ul>${more}</section>`;
+    const list = apps.length + rows.length ? `<ul class="files">${apps.join("")}${rows.join("")}</ul>${more}` : "";
+    return part(":pc", "monitor", "This computer", count, `${said ? `<p class="note" role="status">${esc(said)}</p>` : ""}${list}`);
   }
 
   // —— The results, drawn again whenever Arcanus sends the state ——
@@ -1395,7 +1485,7 @@
       const act = f.lines.length ? `data-fold="${esc(f.path)}" aria-expanded="${!!open}"` : `data-open="${esc(f.path)}"`;
       return `<li><button type="button" class="file" ${act} title="${esc(f.path)}">${icon("chevron-right", 13, "chevron")}<span class="name"${f.named ? " data-named" : ""}>${esc(name)}</span><span class="dir truncate">${esc(dir)}</span><span class="badge">${f.lines.length || "name"}</span></button>${lines}</li>`;
     });
-    return `<section aria-label="Files"><h3 class="heading">${icon("file-text", 13)} My files <span class="count">${count}</span></h3><ul class="files">${groups.join("")}</ul></section>`;
+    return part(":mine", "file-text", "My files", count, n ? `<ul class="files">${groups.join("")}</ul>` : "");
   }
 
   // A page's text is markdown (the relay's reader, or a page fetched as markdown): shown as a page, not as its marks.
@@ -1755,6 +1845,7 @@
     }
     $("body").setAttribute("aria-busy", String(!!(s.searching || loading)));
     tellBar();
+    tellScroll();
 
     $("actions").hidden = !page;
     if (page) {
@@ -1783,8 +1874,14 @@
     else if (at.dataset.pcFolder) sayPc(arcanus.call("pc.folder", at.dataset.pcFolder));
     else if (at.dataset.pcApp) sayPc(arcanus.call("pc.app", at.dataset.pcApp));
     else if (at.dataset.fold) {
-      closed[at.dataset.fold] = !closed[at.dataset.fold];
+      const id = at.dataset.fold;
+      closed[id] = !closed[id];
       draw();
+      const again = $("body").querySelector(`[data-fold="${CSS.escape(id)}"]`); // it was drawn again
+      again?.focus({ preventScroll: true });
+      // Folded from the middle of its part: the page goes to where its head is, not to whatever has that part's place now.
+      const past = column.getBoundingClientRect().top - (again?.closest("section, li").getBoundingClientRect().top ?? 0);
+      if (again && closed[id] && past > 0) column.scrollTop -= past;
     }
   });
   // A middle click on a link opens it in a new tab.

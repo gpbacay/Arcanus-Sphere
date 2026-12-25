@@ -142,101 +142,6 @@ html[data-signed-in] .landing {
   margin-left: auto;
 }
 
-/* —— The sky: fixed, so the page moves over it. Each patch of the wash is a layer of its own that only ever moves and
-   grows, which the graphics chip does without drawing anything again; no two take the same time, so the sky never repeats
-   itself. The grain over them stays put, and keeps so wide a dark gradient from showing its steps.
-   Words lie straight on this, so its brightest moment has a limit: --on-surface keeps 4.5:1 on it wherever the patches
-   meet. Brighten a --wash and measure again; quieter text belongs on a card. —— */
-.lp-sky {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  background: linear-gradient(102deg, var(--surface-container-lowest) 0 24%, color-mix(in srgb, var(--on-primary) 70%, var(--surface-container-lowest)) 100%);
-
-  > i {
-    position: absolute;
-    translate: -50% -50%;
-    background: radial-gradient(closest-side, var(--wash), transparent);
-    animation: lp-drift-1 26s ease-in-out infinite alternate;
-    will-change: transform;
-  }
-  > i:nth-child(1) {
-    --wash: color-mix(in srgb, var(--primary-container) 80%, transparent);
-    left: 50%;
-    top: 42%;
-    width: 62vmax;
-    height: 150vmax;
-  }
-  > i:nth-child(2) {
-    --wash: color-mix(in srgb, var(--primary-container) 96%, transparent);
-    left: 86%;
-    top: 74%;
-    width: 118vmax;
-    height: 94vmax;
-    animation-name: lp-drift-2;
-    animation-duration: 34s;
-  }
-  > i:nth-child(3) {
-    --wash: color-mix(in srgb, var(--primary) 20%, transparent);
-    left: 102%;
-    top: -4%;
-    width: 90vmax;
-    height: 66vmax;
-    animation-name: lp-drift-3;
-    animation-duration: 29s;
-  }
-  > i:nth-child(4) {
-    --wash: color-mix(in srgb, var(--primary) 13%, transparent);
-    left: -4%;
-    top: 104%;
-    width: 86vmax;
-    height: 70vmax;
-    animation-name: lp-drift-4;
-    animation-duration: 23s;
-  }
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    opacity: 0.08;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 2.6 0 0 0 -.95'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-}
-@keyframes lp-drift-1 {
-  from {
-    transform: translate(-17vw, 4vh) rotate(-9deg);
-  }
-  to {
-    transform: translate(15vw, -8vh) rotate(12deg) scale(1.12);
-  }
-}
-@keyframes lp-drift-2 {
-  from {
-    transform: translate(9vw, 6vh) scale(0.94);
-  }
-  to {
-    transform: translate(-24vw, -20vh) scale(1.14);
-  }
-}
-@keyframes lp-drift-3 {
-  from {
-    transform: translate(4vw, -4vh) scale(0.92);
-  }
-  to {
-    transform: translate(-15vw, 13vh) scale(1.18);
-  }
-}
-@keyframes lp-drift-4 {
-  from {
-    transform: translate(-3vw, 6vh);
-  }
-  to {
-    transform: translate(20vw, -14vh) scale(1.25);
-  }
-}
-
 /* —— First view —— */
 .lp-hero {
   position: relative;
@@ -844,8 +749,5 @@ html[data-signed-in] .landing {
   }
   .landing * {
     transition: none !important;
-  }
-  .lp-sky > i {
-    animation: none;
   }
 }

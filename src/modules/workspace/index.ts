@@ -5,7 +5,7 @@ export { EDITOR_PAGE } from "./Center";
 export { FILE_COMMANDS, fileCommand, sourceAction } from "./terminal";
 export { fileCatalog, fileNames, searchFiles, shortPath, type FileResults } from "./search";
 export type { FileHit, FindOptions, LineHit, PcHit } from "./find";
-export { ide, openFile, showFile } from "./ide";
+export { chatTo, ide, openFile, showFile } from "./ide";
 export { graphNames, hideGraphNames, linkedNotes, openNote, whereItSits } from "./notes";
 export { plainLinks } from "./links";
 export { claimsFileWork, lastMade, lastShown, madeMovedOn, madeSentTooSoon, makeCommand, sourceCommand } from "./command";
@@ -51,5 +51,6 @@ export {
   writeBytes,
   type Artifact,
   type Script,
+  type Agent,
   type Skill,
 } from "./fs";

@@ -92,7 +92,7 @@ export function cardWords(card: PlanCard, now = new Date()): { title: string; no
   return { title: card.title, note: [when, card.note].filter(Boolean).join(" · ") };
 }
 
-export const OPENS: Record<View, string> = { board: "Open board", calendar: "Open calendar", schedule: "Open schedule", notes: "Open note", map: "Open mind map" };
+export const OPENS: Record<View, string> = { board: "Open board", calendar: "Open calendar", schedule: "Open schedule", automations: "Open automations", notes: "Open note", map: "Open mind map" };
 
 // ------------------------------------------------------------------ read back
 

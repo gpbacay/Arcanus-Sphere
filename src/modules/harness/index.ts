@@ -529,16 +529,112 @@ export function parseScript(text: string): ScriptInfo {
   return { description: lines.find((l) => l && !/^ask:/i.test(l)) ?? "", asks };
 }
 
+/**
+ * A reply without the end of it that only goes round: the same words three times over, one after the other (in code, where
+ * rows of the same are common, twelve). A small model that falls into this stays in it until its tokens are spent. The same
+ * text when it doesn't.
+ */
+export function unlooped(text: string): string {
+  const code = (text.match(/^\s*```/gm)?.length ?? 0) % 2 === 1;
+  const times = code ? 12 : 3;
+  for (let size = 12; size <= 240 && size * times <= text.length; size++) {
+    const unit = text.slice(-size);
+    if ((unit.match(/\p{L}/gu)?.length ?? 0) < 6) continue;
+    let n = 1;
+    while (n < times && text.slice(-size * (n + 1), -size * n) === unit) n++;
+    if (n < times) continue;
+    let end = text.length;
+    while (text.slice(end - size * 2, end - size) === unit) end -= size;
+    // The first round of it, up to the end of a sentence or line: where it was stopped is anywhere in the second.
+    const kept = text.slice(0, end);
+    const at = Math.max(...[". ", "! ", "? ", ".\n", "\n"].map((mark) => kept.lastIndexOf(mark)));
+    return (at > kept.length - size - 1 && at > 0 ? kept.slice(0, at + 1) : kept).trimEnd();
+  }
+  return text;
+}
+
+/** What an agent can work with beside the language model: the search engine (it looks its part up before it writes), the
+ *  File System (the code it writes is saved) and the Planner (its numbered steps become a board). */
+export const AGENT_TOOLS = ["web", "files", "planner"] as const;
+export type AgentTool = (typeof AGENT_TOOLS)[number];
+/** A role in AGENTS.md. `beside`: it works at the same time as the one before it, instead of after. */
+export type AgentFile = SkillFile & { beside?: true; uses?: AgentTool[] };
+
+// Two lines of a role are for Arcanus, not for the model: "Uses: web, files" and "Works beside the one before it."
+const BESIDE = /^works (?:beside|alongside|at the same time as) the (?:one|agent|role) before(?: it)?\.?[ \t]*$\n?/im;
+const USES = /^uses:[ \t]*(.+?)\.?[ \t]*$\n?/im;
+const TOOL_NAMES: [AgentTool, RegExp][] = [["web", /^(?:the )?(?:web|internet|search(?: engine)?)$/i], ["files", /^(?:the )?(?:files?|file system|code editor)$/i], ["planner", /^(?:the |a )?(?:planner(?: engine)?|board)$/i]];
+
 /** AGENTS.md: a role per "## name" section, its first line what it does, all of it the role's instructions. In order. */
-export function parseAgents(text: string): SkillFile[] {
+export function parseAgents(text: string): AgentFile[] {
   return stripComments(text)
     .split(/^##[ \t]+/m)
     .slice(1)
     .map((part) => {
-      const [head, ...body] = part.split("\n");
-      return parseSkill(body.join("\n"), head.trim());
+      const [head, ...lines] = part.split("\n");
+      let body = lines.join("\n");
+      const beside = BESIDE.test(body);
+      if (beside) body = body.replace(BESIDE, "");
+      // "Uses: short words" is an instruction: only a line that names nothing but tools is read as one.
+      const said = body.match(USES);
+      const uses = said ? said[1].split(/,|\band\b/).map((s) => TOOL_NAMES.find(([, named]) => named.test(s.trim()))?.[0]) : [];
+      const tools = uses.length > 0 && uses.every(Boolean) ? AGENT_TOOLS.filter((tool) => uses.includes(tool)) : [];
+      if (tools.length) body = body.replace(USES, "");
+      return { ...parseSkill(body, head.trim()), ...(beside ? { beside: true as const } : {}), ...(tools.length ? { uses: tools } : {}) };
     })
     .filter((role) => role.body);
+}
+
+/** A role as you fill it in: what it does in a line, then how. */
+export type AgentDraft = { name: string; description: string; instructions: string; beside?: boolean; uses?: AgentTool[] };
+
+/** AGENTS.md cut at its headings: what stands before the first, then a piece a role. A "## " inside a comment is no heading. */
+function agentPieces(text: string) {
+  const bare = text.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " ")); // the same length, so places hold
+  const starts = [...bare.matchAll(/^##[ \t]+/gm)].map((m) => m.index);
+  const pieces = starts.map((at, i) => text.slice(at, starts[i + 1]));
+  return { head: text.slice(0, starts[0] ?? text.length), pieces, names: pieces.map((p) => slug(p.match(/^##[ \t]+(.*)/)![1])) };
+}
+const joined = (head: string, pieces: string[]) => `${[head, ...pieces].map((p) => p.trim()).filter(Boolean).join("\n\n")}\n`;
+const pieceOf = (names: string[], name: string) => {
+  const at = names.indexOf(slug(name));
+  if (at < 0) throw new Error(`There's no ${name} on the team.`);
+  return at;
+};
+
+/** AGENTS.md with a role written into it: in place of `was`, or at the end. Its comments, and every other role, stay. */
+export function withAgent(text: string, was: string | null, { name, description, instructions, beside, uses = [] }: AgentDraft): string {
+  const { head, pieces, names } = agentPieces(text.replace(/\r\n/g, "\n"));
+  const called = slug(name);
+  if (!called) throw new Error("An agent needs a name.");
+  if (/^(?:none|off|arcanus)$/.test(called)) throw new Error(`${called} can't be an agent's name. Pick another.`);
+  const at = was === null ? -1 : pieceOf(names, was);
+  if (names.some((n, i) => n === called && i !== at)) throw new Error(`There's already a ${called} on the team.`);
+  // A "## " line would start another role, and an open comment would hide the ones after it.
+  const plain = (said: string) => said.replace(/\r\n/g, "\n").replace(/<!-{2,}|-{2,}>/g, "").replace(/^##(?=[ \t])/gm, "###").trim();
+  const does = plain(description).replace(/\s+/g, " ");
+  if (!does) throw new Error("Say what the agent does.");
+  const notes = at < 0 ? [] : (pieces[at].match(/<!--[\s\S]*?-->/g) ?? []);
+  const tools = AGENT_TOOLS.filter((tool) => uses.includes(tool));
+  const piece = [`## ${called}`, does, plain(instructions), tools.length ? `Uses: ${tools.join(", ")}` : "", beside ? "Works beside the one before it." : "", ...notes].filter(Boolean).join("\n");
+  return joined(head, at < 0 ? [...pieces, piece] : pieces.map((p, i) => (i === at ? piece : p)));
+}
+
+/** AGENTS.md without a role. */
+export function withoutAgent(text: string, name: string): string {
+  const { head, pieces, names } = agentPieces(text.replace(/\r\n/g, "\n"));
+  const at = pieceOf(names, name);
+  return joined(head, pieces.filter((_, i) => i !== at));
+}
+
+/** AGENTS.md with a role moved: `by` -1 puts it before the one that hands work to it. */
+export function movedAgent(text: string, name: string, by: number): string {
+  const { head, pieces, names } = agentPieces(text.replace(/\r\n/g, "\n"));
+  const at = pieceOf(names, name);
+  const to = Math.max(0, Math.min(pieces.length - 1, at + Math.sign(by)));
+  const [piece] = pieces.splice(at, 1);
+  pieces.splice(to, 0, piece);
+  return joined(head, pieces);
 }
 
 // ------------------------------------------------------------------ typed chat

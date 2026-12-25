@@ -8,7 +8,7 @@ const storage = (): Storage => {
 };
 Object.assign(globalThis, { localStorage: storage(), sessionStorage: storage() });
 
-const { readSession, scopedHome, scopedKey, setScope, signIn, signUp, updateAccount, writeSession } = await import("./local.ts");
+const { readSession, remember, rememberedAccounts, scopedHome, scopedKey, setScope, signIn, signUp, updateAccount, writeSession } = await import("./local.ts");
 
 // The account made ahead of time signs in with its password, and nothing else does.
 const owner = await signIn(" GPBacay ", "Admin1234!");
@@ -51,5 +51,29 @@ setScope(sam);
 assert.deepEqual([scopedKey("chats_v1"), scopedHome()], [`arcanus_${sam.id}_chats_v1`, ["accounts", sam.id]]);
 setScope(owner as { id: string; username: string; name: string; gender: "male" });
 assert.deepEqual([scopedKey("chats_v1"), scopedHome()], ["arcanus_chats_v1", []]);
+
+// Who the sign-in page may name: whoever asked to be remembered here, the last in first, and nobody else. The seeded
+// account is on every device, so it is named only where its owner signed in and asked.
+assert.deepEqual(rememberedAccounts(), []);
+remember(" Sam ", true);
+remember("gpbacay", true);
+const named = () => rememberedAccounts().map((u) => u.username);
+assert.deepEqual(named(), ["gpbacay", "sam"]);
+assert.ok(!JSON.stringify(rememberedAccounts()).includes("argon2"), "never with the password's hash");
+remember("sam", true);
+assert.deepEqual(named(), ["sam", "gpbacay"]);
+remember("gpbacay", false);
+assert.deepEqual(named(), ["sam"]);
+remember("nobody-here", true);
+assert.deepEqual(named(), ["sam"], "an account that isn't here any more isn't named");
+// Remembered before there could be several: still is, until the first change moves it over.
+localStorage.removeItem("arcanus_remembered_v2");
+localStorage.setItem("arcanus_remembered_username", "gpbacay");
+assert.deepEqual(named(), ["gpbacay"]);
+remember("sam", true);
+assert.deepEqual(named(), ["sam", "gpbacay"]);
+assert.equal(localStorage.getItem("arcanus_remembered_username"), null);
+localStorage.setItem("arcanus_remembered_v2", "{broken");
+assert.deepEqual(named(), []);
 
 console.log("local.check: ok");

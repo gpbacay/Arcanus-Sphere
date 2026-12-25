@@ -4,12 +4,14 @@
 import { llm, writerLabel } from "@/modules/llm";
 import { trip } from "@/modules/location";
 import { browser } from "@/modules/web";
-import { ide, scripts } from "@/modules/workspace";
+import type { AgentTool } from "@/modules/harness";
+import { ide, scripts, workspace } from "@/modules/workspace";
 import { boardCard, daysCard, jobCard, jobsCard, taskCard, tasksCard, type PlanCard } from "./card";
 import { chat } from "./clock";
 import { awaitAnswer, awaitDraft, plannerAsked, plannerMovedOn, type PlannerCommand, type PlannerEvent } from "./command";
 import { agenda, asBranches, everyTask, findTasks, jobSlots, late, saySlots, steps, taskIn, type Board, type Branch, type Found, type Task } from "./plan";
 import { addBoard, addJob, addMap, addTask, boardPath, CALENDAR, DIR, finishTask, load, mapPath, moveTask, planner, removeJob, removeTask, saveMap, saveNote, setHeartbeat, setJob, setTask, showPlanner, timing } from "./store";
+import { readAgent, removeAgent, saveAgent, AGENTS_FILE } from "./team";
 import { atHour, dateOf, dayOf, momentOf, nextAt, repeats, sayDay, sayRule, sayTime, type When } from "./when";
 
 export type Done = { label: string; reply: string; results?: string[]; /** Who did it, when it wasn't the planner alone. */ by?: string; /** What it was about, under the reply, and the way to it in the Planner. */ card?: PlanCard };
@@ -21,6 +23,45 @@ const sayDue = (task: Pick<Task, "due" | "every">) => (task.every ? `${sayRule(t
 /** "for tomorrow at 3:00 PM", "every weekday at 9:00 AM": a rule after what it is for. */
 const sayFor = (rule: string) => (repeats(rule) ? sayRule(rule) : /^(?:today|tomorrow|yesterday)/.test(sayRule(rule)) ? sayRule(rule) : `on ${sayRule(rule)}`);
 
+/** What an agent told only what it does will need: the search engine to look things up, the File System to keep code. */
+const toolsFor = (about: string): AgentTool[] => [
+  ...(/\b(?:search|research|look(?:s|ing)? up|web|internet|online|news|latest|sources?)\b/i.test(about) ? (["web"] as const) : []),
+  ...(/\b(?:codes?|coding|scripts?|programs?|functions?|components?|unit tests?)\b/i.test(about) ? (["files"] as const) : []),
+];
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/[.!\s]+$/, "")}.`;
+
+const shownTeam = (card: PlanCard) => {
+  showPlanner("automations");
+  return card;
+};
+
+/** "add an agent called tester that writes unit tests": who is on the team, changed as the Automations tab changes it. */
+async function manageAgents({ act, name, about }: Extract<PlannerCommand, { kind: "agent" }>): Promise<Done> {
+  const { agents } = workspace.state;
+  const card = (title: string, note: string): PlanCard => ({ view: "automations", title, note });
+  const everyone = agents.map((a) => a.name).join(", ");
+  if (act === "list")
+    return agents.length
+      ? { label: "Looked at my team", reply: `I have ${plural(agents.length, "agent")}:\n\n${agents.map((a) => `- **${a.name}**: ${a.description}`).join("\n")}\n\nThey work together when a task is heavy, or when you ask for them.`, results: [AGENTS_FILE], card: card("My agents", everyone) }
+      : { label: "Looked at my team", reply: "There is no one on my team yet. Say “add an agent called tester that writes unit tests”." };
+  if (act === "add") {
+    if (!name) return { label: "Asked its name", reply: `What should I call it? Say “add an agent called … that ${about}”.` };
+    if (!about) return { label: "Asked what it does", reply: `What should the ${name} do? Say “add an agent called ${name} that …”.` };
+    const added = await saveAgent(null, { name, description: sentence(about), instructions: "", uses: toolsFor(about) });
+    return { label: "Put an agent on my team", reply: `Added the ${added} to my team: ${sentence(about)} You can change its instructions in Automations.`, results: [AGENTS_FILE], card: shownTeam(card(added, sentence(about))) };
+  }
+  const was = await readAgent(name);
+  if (!was) return { label: "Not on my team", reply: `There's no ${name} on my team.${everyone ? ` I have ${everyone}.` : ""}` };
+  if (act === "remove") {
+    await removeAgent(was.name);
+    return { label: "Took an agent off my team", reply: `Took the ${was.name} off my team. The Planner can still undo it.`, results: [AGENTS_FILE], card: shownTeam(card("My agents", agents.filter((a) => a.name !== was.name).map((a) => a.name).join(", "))) };
+  }
+  // "tell it to always …" is one more instruction; "change it to …" is a new job.
+  const next = act === "rename" ? { ...was, name: about } : act === "tell" ? { ...was, instructions: [was.instructions, sentence(about)].filter(Boolean).join("\n") } : { ...was, description: sentence(about), instructions: "", uses: toolsFor(about) };
+  const now = await saveAgent(was.name, next);
+  const reply = act === "rename" ? `The ${was.name} is called ${now} now.` : act === "tell" ? `Told the ${now}: ${sentence(about)}` : `The ${now} does this now: ${sentence(about)}`;
+  return { label: "Changed an agent on my team", reply: `${reply} The Planner can still undo it.`, results: [AGENTS_FILE], card: shownTeam(card(now, next.description)) };
+}
 /** What "this page", "this place", "this file" or "this chat" in a task points at, as a link or place kept with it. */
 function pointedAt(text: string): Partial<Task> {
   const said = (thing: string) => new RegExp(`\\b(?:this|the open|the current) (?:${thing})\\b`, "i").test(text);
@@ -375,9 +416,11 @@ export async function plannerAction(c: PlannerCommand, guard: () => void, relate
       ];
       return { label: "Read my schedule", card, reply: said.filter(Boolean).join(" "), results: [`${DIR}/schedule.json`] };
     }
+    case "agent":
+      return manageAgents(c);
     case "open":
       showPlanner(c.view, {}, true);
-      return { label: "Opened the Planner", reply: { board: "Opened your boards.", calendar: "Opened your calendar.", schedule: "Opened my schedule.", notes: "Opened your notes.", map: "Opened your mind maps." }[c.view] };
+      return { label: "Opened the Planner", reply: { board: "Opened your boards.", calendar: "Opened your calendar.", schedule: "Opened my schedule.", automations: "Opened automations: my agents, and what they are working on.", notes: "Opened your notes.", map: "Opened your mind maps." }[c.view] };
     case "board": {
       const board = await addBoard(c.title);
       return { label: "Made a board", card: shown(boardCard(board)), reply: `Made the ${board.title} board, with ${board.columns.map((x) => x.name).join(", ")}. Say “add a task to … to the ${board.title} board”.`, results: [boardPath(board.id)] };

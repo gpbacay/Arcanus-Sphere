@@ -41,7 +41,7 @@ export function ConversationsMenu() {
         <Icon name="history" />
       </button>
       {menuOpen ? (
-        <OpenMenu id={menuId} aria-label="Conversations" anchor={(list) => list.closest<HTMLElement>(".panel-head")} onClose={() => setMenuOpen(false)} onKeyDown={(e) => e.key === "Escape" && !renaming && setMenuOpen(false)}>
+        <OpenMenu id={menuId} aria-label="Conversations" anchor={(list) => list.closest<HTMLElement>(".panel-head, .ed-head")} onClose={() => setMenuOpen(false)} onKeyDown={(e) => e.key === "Escape" && !renaming && setMenuOpen(false)}>
           <input className="field" value={query} placeholder="Search conversations" aria-label="Search conversations" onChange={(e) => setQuery(e.target.value)} />
           <div className="menu-list">
             {shown.map((chat) => (

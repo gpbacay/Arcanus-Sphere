@@ -1,7 +1,7 @@
 // Run: node src/modules/chat/asks.check.ts
 import assert from "node:assert/strict";
 import type { BarHit } from "@/shared/bar";
-import { asks, lettered, rowsFor, unread } from "./asks.ts";
+import { asks, lettered, rowsFor, followed, unread } from "./asks.ts";
 
 // Said to Arcanus: questions, requests, greetings, commands, and the short answers it waits for.
 for (const text of [
@@ -48,5 +48,13 @@ assert.equal(ids("a1", talk.slice(0, 4)), "q2"); // still being written
 assert.equal(ids("q2"), ""); // put away before the answer was done: it doesn't come back with it
 assert.equal(ids("q2", [...talk, line("n", "assistant", "notice")]), "n"); // a reminder does
 assert.equal(ids("a2", [...talk, line("n", "assistant", "notice")]), "n");
+
+// On the search engine's page it is all of it from the question it began with, for as long as that is in the conversation.
+const on = (first: string, seen = "a2", all = talk) => followed(all, seen, first).map((m) => m.id).join(" ");
+assert.equal(on("q1"), "q1 a1 q2 a2");
+assert.equal(on("q2"), "q2 a2");
+assert.equal(on("hi"), "q1 a1 q2 a2"); // never its introduction
+assert.equal(on("", "a1"), "q2 a2"); // nothing gone on from: as under any bar
+assert.equal(on("gone", "a2"), ""); // another conversation
 
 console.log("asks ok");

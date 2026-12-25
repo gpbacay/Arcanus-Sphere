@@ -3,7 +3,7 @@
 // Arcanus's own file system. Like .claude/ or .cursor/ in a project, Arcanus keeps its files in a .arcanus/ folder:
 //   .arcanus/ARCANUS.md          standing instructions, read before every reply
 //   .arcanus/SKILL.md            Arcanus's own skill: the brief every agent it leads reads first
-//   .arcanus/AGENTS.md           the roles its agents take (each conversation is an agent), run by /agents and /role
+//   .arcanus/AGENTS.md           the roles its agents take, put to work by /agents and in the Planner's Automations tab
 //   .arcanus/skills/<name>/SKILL.md  skills you or Arcanus wrote, run with /<name>
 //   .arcanus/memory/*.md         notes Arcanus remembers, recalled when a message is about them
 //   .arcanus/knowledge/*.md|txt  books and documents you add; Arcanus answers from their passages (brain/shelf.ts)
@@ -22,7 +22,7 @@
 // computer's own drives (C:, D: …), every folder on them, from the same server.
 // ponytail: OPFS writes use createWritable(), which older Safari lacks; Safari then shows the error in the File System.
 import { scopedHome, scopedKey } from "@/modules/account";
-import { BUILT_IN_GUARDRAILS, parseAgents, parseScript, parseSkill, slug, stripComments, type ScriptInfo, type SkillFile } from "@/modules/harness";
+import { BUILT_IN_GUARDRAILS, parseAgents, parseScript, parseSkill, slug, stripComments, type AgentFile, type ScriptInfo, type SkillFile } from "@/modules/harness";
 import { kept } from "@/shared/idb";
 import { Store, errorText } from "@/shared/store";
 import { plainLinks } from "./links";
@@ -40,6 +40,8 @@ type Permissioned = Dir & {
 /** `free` and `total`, in bytes, on a drive of This PC. */
 export type Entry = { name: string; kind: "file" | "directory"; free?: number; total?: number };
 export type Skill = SkillFile & { path: string };
+/** A role in AGENTS.md: a skill a conversation keeps. */
+export type Agent = AgentFile & { path: string };
 
 export const HOME = ".arcanus";
 /** Where Arcanus's own source code is mounted. */
@@ -66,7 +68,7 @@ export const workspace = new Store({
   artifacts: 0,
   skills: [] as Skill[],
   /** The roles in AGENTS.md, in order. */
-  agents: [] as Skill[],
+  agents: [] as Agent[],
   /** SKILL.md's instructions: what every agent reads before its role. */
   brief: "",
 });
@@ -328,6 +330,45 @@ You are one agent on a team Arcanus leads. Do only your own part of the task, bu
 const AGENTS_MD = `# Agents
 
 <!-- AGENTS.md: the agents I can put to work. Each "## name" below is a role: its first line says what it does, all
+     of it is the agent's instructions. /role <name> opens a session with one in the Planner's Automations tab, and
+     /agents <task> puts the ones a task needs to work, in the order written here, each handing its work to the next.
+     One that needs another's help calls on it. I do the same by myself when a task you give me in the chat is heavy.
+
+     Two lines are for me, not for the agent. "Uses: web, files, planner" is what it works with: the search engine (it
+     looks its part up first), the File System (the code it writes is saved) and the Planner (its steps become a
+     board). "Works beside the one before it." has it work at the same time as that one, instead of after.
+
+     Add, remove or reorder roles freely, here or in the Planner Engine's Automations tab. The brief they all share is
+     in [[SKILL]]. Comments are never sent. -->
+
+## planner
+Breaks the task into steps.
+Write a numbered plan of at most five short steps for the task. Do not carry them out.
+Uses: planner
+
+## researcher
+Looks things up.
+Say what you found that the task needs, in short points. Name the site each one is from. If you found nothing, say so.
+Uses: web
+Works beside the one before it.
+
+## coder
+Writes the code.
+Write the code that carries out the plan, in one code block, then one sentence saying what it does.
+Uses: files
+
+## writer
+Writes the text.
+Write what the task asks for from what you were handed, ready to use, with a heading for each part.
+
+## reviewer
+Checks the work.
+Read what you were handed. List up to three mistakes or risks and how to fix each. If it is right, say so.
+`;
+/** The team before it had a researcher and a writer. A file still exactly this was never yours, so it gets the new one. */
+const AGENTS_BEFORE = `# Agents
+
+<!-- AGENTS.md: the agents I can put to work. Each "## name" below is a role: its first line says what it does, all
      of it is the agent's instructions. Every conversation is an agent. /role <name> gives the open one a role, and
      /agents <task> makes one conversation per role, in the order written here, each handing its work to the next.
      Add, remove or reorder roles freely. The brief they all share is in [[SKILL]]. Comments are never sent. -->
@@ -470,7 +511,8 @@ return \`My latest notes:\\n\${notes.map((n) => "- " + n.text.split("\\n")[0]).j
 async function setUp() {
   if ((await read(`${HOME}/ARCANUS.md`)) === null) await write(`${HOME}/ARCANUS.md`, ARCANUS_MD);
   if ((await read(`${HOME}/SKILL.md`)) === null) await write(`${HOME}/SKILL.md`, SKILL_MD);
-  if ((await read(`${HOME}/AGENTS.md`)) === null) await write(`${HOME}/AGENTS.md`, AGENTS_MD);
+  const team = await read(`${HOME}/AGENTS.md`);
+  if (team === null || team.replace(/\r\n/g, "\n") === AGENTS_BEFORE) await write(`${HOME}/AGENTS.md`, AGENTS_MD);
   const self = await read(`${HOME}/self.md`);
   // The first seed omitted that Gianne is a man, and a small model then said she. Replace only that seed.
   if (self === null || self.startsWith("I am Arcanus, a local assistant Gianne Bacay made in 2025. I live in this browser")) await write(`${HOME}/self.md`, SELF_MD);
@@ -660,7 +702,7 @@ export async function restoreArtifact(name: string) {
 const SHIPPED_BEFORE: Record<string, string[]> = {
   "graph-of-thought.html": ["625118225", "675861358", "579243203", "773556980", "2502046649", "1904794333", "3444311613", "1018712656", "408502640", "1801433684", "3431414516", "4065334652", "1396989948"],
   "search-engine.html": ["2903988870", "567525691", "355730594", "2329954312", "2467542207", "651632212", "700041328", "639920848", "3579143851", "1953341478", "1561230481", "506680092", "2934478586", "3944608090", "4048920593", "2901938289"],
-  "planner-engine.html": ["2285902271", "3953136479", "222710762", "733907399", "2889146785", "2985101313", "4081764913"],
+  "planner-engine.html": ["2285902271", "3953136479", "222710762", "733907399", "2889146785", "2985101313", "4081764913", "3151192912", "1968636381"],
   "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185", "3359245771", "2054520817", "352308883", "3570933363", "137645867", "1662713830", "3119855217", "2190187857", "1555335648", "565203469", "2492649152", "232669728", "535368120", "1732639800"],
   "sphere.html": ["3465289790", "3757367486"],
 };

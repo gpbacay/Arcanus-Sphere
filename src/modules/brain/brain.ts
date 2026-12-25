@@ -11,7 +11,7 @@ import { HOME, madeMovedOn, readFile, scripts, workspace, writeFile } from "@/mo
 import { listTools, toolPhrasings } from "@/modules/harness";
 import { movedOn } from "@/modules/device";
 import { plannerMovedOn, type PlanCard } from "@/modules/planner";
-import { soughtMovedOn } from "@/modules/search";
+import { soughtMovedOn, type FoundRow } from "@/modules/search";
 import type { MapCard } from "@/modules/location";
 import type { Result } from "@/shared/html";
 import type { Hippocampus, Example } from "gpbacay-arcane/hippocampus";
@@ -54,6 +54,8 @@ export interface Plan {
   map?: MapCard;
   /** What it was about in the Planner, shown under it. */
   planner?: PlanCard;
+  /** What was found on this computer, listed under it as rows to open. */
+  listed?: FoundRow[];
   /** The page it opened, read or found, shown as a card; and the sites behind what it says. */
   link?: Result;
   sources?: Result[];
@@ -246,7 +248,7 @@ export async function think(text: string, opts?: { local?: boolean; stale?: () =
   if (opts?.conversation) talkingIn = opts.conversation;
   if (outcome) {
     trace.push(outcome.step);
-    return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source, map: outcome.map, planner: outcome.planner, link: outcome.link, sources: outcome.sources, open: outcome.open };
+    return { route: skill.route, trace, reply: outcome.reply, facts: outcome.facts, source: outcome.source, map: outcome.map, planner: outcome.planner, listed: outcome.listed, link: outcome.link, sources: outcome.sources, open: outcome.open };
   }
   // Answered as chat. A question about Arcanus that missed the "about" route is still grounded in its own notes, so
   // the model answers from them instead of inventing a self.

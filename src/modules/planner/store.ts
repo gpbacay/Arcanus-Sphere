@@ -195,7 +195,7 @@ export function follow() {
 // ------------------------------------------------------------------ undo
 
 let putBack: (() => Promise<unknown>) | null = null;
-function undoable(label: string, back: () => Promise<unknown>) {
+export function undoable(label: string, back: () => Promise<unknown>) {
   putBack = back;
   planner.set({ undo: { label, at: Date.now() } });
 }

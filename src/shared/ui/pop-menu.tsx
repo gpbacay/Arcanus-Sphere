@@ -8,14 +8,25 @@ export type PopItem = { label: string; title?: string; icon?: LucideIcon; kbd?: 
 
 const GAP = 4; // between a button and its list
 const EDGE = 8; // between a list and the window's edge
+const BESIDE = 280; // the least width worth opening beside something
 
 /** Put an open popover by its button, all of it inside the window: under the button, or above it where there is more
  *  room, with that side of both in line until an edge is in the way. A list taller than the room scrolls. It is placed
- *  again as the window is resized; it would stay behind when what holds the button scrolls, so that closes it. */
-export function placeBy(list: HTMLElement, button: HTMLElement, side: "left" | "right" = "right") {
+ *  again as the window is resized; it would stay behind when what holds the button scrolls, so that closes it.
+ *  "beside": level with the button instead, on the side with more room (a card about a row), where there is enough of it. */
+export function placeBy(list: HTMLElement, button: HTMLElement, side: "left" | "right" | "beside" = "right") {
   const put = () => {
     const at = button.getBoundingClientRect();
-    list.style.maxHeight = list.style.overflowY = "";
+    list.style.maxHeight = list.style.maxWidth = list.style.overflowY = "";
+    const [before, after] = [at.left - GAP - EDGE, window.innerWidth - at.right - GAP - EDGE];
+    if (side === "beside" && Math.max(before, after) >= BESIDE) {
+      list.style.maxWidth = `${Math.max(before, after)}px`;
+      list.style.maxHeight = `${window.innerHeight - 2 * EDGE}px`;
+      list.style.overflowY = "auto";
+      list.style.left = `${before > after ? at.left - GAP - list.offsetWidth : at.right + GAP}px`;
+      list.style.top = `${Math.max(EDGE, Math.min(at.top, window.innerHeight - list.offsetHeight - EDGE))}px`;
+      return;
+    }
     const [under, over] = [window.innerHeight - at.bottom - GAP - EDGE, at.top - GAP - EDGE];
     const below = list.offsetHeight <= under || under >= over;
     const room = below ? under : over;
@@ -23,7 +34,7 @@ export function placeBy(list: HTMLElement, button: HTMLElement, side: "left" | "
       list.style.maxHeight = `${room}px`;
       list.style.overflowY = "auto";
     }
-    const left = side === "left" ? at.left : at.right - list.offsetWidth;
+    const left = side === "right" ? at.right - list.offsetWidth : at.left;
     list.style.top = `${below ? at.bottom + GAP : at.top - GAP - list.offsetHeight}px`;
     list.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - list.offsetWidth - EDGE))}px`;
   };

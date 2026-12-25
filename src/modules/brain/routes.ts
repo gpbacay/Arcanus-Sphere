@@ -42,7 +42,7 @@ const PLANNING: Record<PlannerCommand["kind"], string> = {
   move: "a task moved on", reschedule: "asked to reschedule something", remove: "asked to take something off the planner", agenda: "asked what is planned", when: "asked when something is",
   tasks: "asked about the tasks", jobs: "asked what is scheduled", open: "asked for the planner", board: "asked for a board", note: "a note to keep", map: "asked for a mind map",
   branch: "added to a mind map", draft: "asked for a plan", answer: "answered what I asked", snooze: "snoozed a reminder",
-  nudge: "asked for a reminder before something", offer: "told me of something coming up", unclear: "about the planner, but not clear",
+  nudge: "asked for a reminder before something", offer: "told me of something coming up", unclear: "about the planner, but not clear", agent: "asked about my agents",
 };
 
 export type Route = {

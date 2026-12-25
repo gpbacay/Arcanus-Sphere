@@ -6,6 +6,7 @@ import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
 import { scopedKey } from "@/modules/account";
 import { savedCard, type MapCard } from "@/modules/location";
 import { savedPlanCard, type PlanCard } from "@/modules/planner";
+import type { FoundRow } from "@/modules/search";
 import { asLinks, type Result } from "@/shared/html";
 import { kept } from "@/shared/idb";
 import { Store } from "@/shared/store";
@@ -21,12 +22,17 @@ export interface Msg {
   ms?: number;
   /** "boot": Arcanus's introduction, its trace the boot log. "command": a terminal command or its output, kept out of the model's context. "notice": a reminder or what a scheduled job came to (modules/planner), kept out of it too. */
   kind?: "boot" | "command" | "notice";
+  /** Written by me to an agent of mine: a part of a task, with what others wrote and what the web says in it. You never said
+   *  it, so nothing about you is read from it. */
+  brief?: true;
   /** Full paths of files attached with @. The names in `text` open these. */
   files?: string[];
   /** The world map as this reply used it: a small map under it that opens the real one. */
   map?: MapCard;
   /** What this reply added, moved or looked up in the Planner: a card under it that opens the Planner there. */
   planner?: PlanCard;
+  /** What was found on this computer, as rows under the reply, each opened by its press. */
+  listed?: FoundRow[];
   /** The page this reply opened, read or found: a card under it. */
   link?: Result;
   /** The sites it rests on, best first: a chip at its end that lists them. */
@@ -37,16 +43,31 @@ export interface Chat {
   id: string;
   title: string;
   messages: Msg[];
-  /** The agent this conversation is: a role from .arcanus/AGENTS.md. None: Arcanus itself. */
+  /** The agent this conversation is with: a role from .arcanus/AGENTS.md. None: Arcanus itself. */
   role?: string;
+  /** The automation it is part of (planner automations.ts). One with a role or this is a session: it is shown in the
+   *  Planner's Automations tab, and never among the conversations here. */
+  auto?: string;
   /** Kept at the top of the list. */
   pinned?: boolean;
 }
 
 export type Removal = { kind: "message"; id: string } | { kind: "chat"; id: string } | { kind: "all" };
-type Undo = { label: string; chats: Chat[]; currentId: string };
+/** `also`: what else to bring back. */
+type Undo = { label: string; chats: Chat[]; currentId: string; also?: () => void };
 /** What the last save kept: everything, or nothing (storage full or blocked). */
 type Saved = "all" | "none";
+
+/** A found list as it was saved: only the rows that are well formed, and no more than a reply shows. */
+function savedListed(value: unknown): FoundRow[] | undefined {
+  const rows = (Array.isArray(value) ? value : []).flatMap((v): FoundRow[] => {
+    const row = v as Partial<FoundRow> | null;
+    if (!row || typeof row !== "object" || typeof row.name !== "string" || typeof row.folder !== "string") return [];
+    const kind = row.kind === "app" || row.kind === "folder" || row.kind === "file" ? row.kind : "file";
+    return [{ kind, name: row.name.slice(0, 200), folder: row.folder.slice(0, 400), path: typeof row.path === "string" ? row.path.slice(0, 1000) : undefined, line: typeof row.line === "number" ? row.line : undefined }];
+  });
+  return rows.length ? rows.slice(0, 8) : undefined;
+}
 
 export const MAX = 2000;
 // Each account has its own conversations (account/local.ts): the keys are read when used, once someone is signed in.
@@ -77,11 +98,18 @@ export function awaitsAnswer() {
 
 const UNTITLED = "Untitled";
 const blankChat = (): Chat => ({ id: crypto.randomUUID(), title: UNTITLED, messages: [] });
+/** An agent's conversation, or an automation's. */
+export const isSession = (c: Chat) => c.role !== undefined || c.auto !== undefined;
+/** The conversations of the chat. */
+export const talks = (chats: Chat[]) => chats.filter((c) => !isSession(c));
 /** A new conversation: nothing said in it yet, and not named. */
-const isBlank = (c: Chat) => !c.messages.length && !c.role && c.title === UNTITLED;
+const isBlank = (c: Chat) => !c.messages.length && !isSession(c) && c.title === UNTITLED;
 export const chatName = (c: Chat) => (isBlank(c) ? "New conversation" : c.title);
 /** The conversations as they are listed: the pinned ones first, and a new one not until something is said in it. */
-export const listed = (chats: Chat[]) => [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned && !isBlank(c))];
+export const listed = (all: Chat[]) => {
+  const chats = talks(all);
+  return [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned && !isBlank(c))];
+};
 
 // ------------------------------------------------------------------ saving
 
@@ -106,6 +134,11 @@ function asTrace(value: unknown): ThoughtStep[] | undefined {
   return steps.length ? steps : undefined;
 }
 
+/** With a conversation to be in: agents' sessions alone leave the chat with none. */
+const withTalk = (chats: Chat[]) => (chats.some((c) => !isSession(c)) ? chats : [blankChat(), ...chats]);
+/** The conversation to show: `id`, or the first one when that is gone or is a session. */
+const currentIn = (chats: Chat[], id: string | null) => (talks(chats).find((c) => c.id === id) ?? talks(chats)[0]).id;
+
 /** The saved conversations, checked field by field: what is in storage may be from an older version, or edited. */
 function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
   try {
@@ -116,6 +149,7 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
         id: item.id,
         title: typeof item.title === "string" && item.title.trim() ? item.title.slice(0, 40) : UNTITLED,
         role: typeof item.role === "string" ? item.role : undefined,
+        auto: typeof item.auto === "string" ? item.auto : undefined,
         pinned: item.pinned === true || undefined,
         messages: item.messages.flatMap((m: Partial<Msg>): Msg[] => {
           if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.text !== "string" || typeof m.id !== "string") return [];
@@ -129,9 +163,11 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
               replyToId: typeof m.replyToId === "string" ? m.replyToId : undefined,
               trace: asTrace(m.trace),
               kind: m.kind === "boot" || m.kind === "command" || m.kind === "notice" ? m.kind : undefined,
+              brief: m.brief === true ? true : undefined,
               files: files.length ? files : undefined,
               map: savedCard(m.map),
               planner: savedPlanCard(m.planner),
+              listed: savedListed(m.listed),
               link: asLinks([m.link])?.[0],
               sources: asLinks(m.sources),
             },
@@ -141,7 +177,8 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
     }
     if (chats.length) {
       const saved = localStorage.getItem(currentKey());
-      return { chats, currentId: chats.some((c) => c.id === saved) ? saved! : chats[0].id };
+      const own = withTalk(chats);
+      return { chats: own, currentId: currentIn(own, saved) };
     }
   } catch {
     /* a bad save starts a fresh chat */
@@ -198,9 +235,17 @@ export function hydrate() {
 
 // ------------------------------------------------------------------ changes
 
-// Undo restores the chats as they were before the delete, so any later change to them retires the offer.
+// Undo restores the chats as they were before the delete, so any later change to them retires the offer. Not one to a
+// session: agents write all the time, so it is made in what undo would bring back too.
+const inSession = (edit: (chats: Chat[]) => Chat[]) => {
+  const { chats, undo } = chatStore.state;
+  commit({ chats: edit(chats), undo: undo && { ...undo, chats: edit(undo.chats) } });
+};
 export function write(id: string, fn: (chat: Chat) => Chat) {
-  commit({ chats: chatStore.state.chats.map((chat) => (chat.id === id ? fn(chat) : chat)), undo: null });
+  const edit = (chats: Chat[]) => chats.map((chat) => (chat.id === id ? fn(chat) : chat));
+  const chat = chatStore.state.chats.find((c) => c.id === id);
+  if (chat && isSession(chat)) inSession(edit);
+  else commit({ chats: edit(chatStore.state.chats), undo: null });
 }
 
 export function push(chatId: string, message: Msg) {
@@ -211,10 +256,24 @@ export function select(id: string) {
   commit({ currentId: id, replyTo: null, editingId: null });
 }
 
-/** Start a conversation and open it: the blank one there is, if any. With a role it is that agent (conversation.ts, /agents). Returns its id. */
-export function newChat(title = UNTITLED, role?: string) {
+/** Start a session: a conversation with an agent, or an automation's own. Nothing on screen changes. Returns its id. */
+export function newSession(title: string, of: Pick<Chat, "role" | "auto">) {
+  const chat: Chat = { ...blankChat(), title: title.slice(0, 40), ...of };
+  inSession((chats) => [chat, ...chats]);
+  return chat.id;
+}
+/** Take sessions out. Returns them, for bringSessions. */
+export function dropSessions(ids: string[]): Chat[] {
+  const gone = chatStore.state.chats.filter((c) => isSession(c) && ids.includes(c.id));
+  if (gone.length) inSession((chats) => chats.filter((c) => !gone.some((g) => g.id === c.id)));
+  return gone;
+}
+export const bringSessions = (gone: Chat[]) => inSession((chats) => [...gone, ...chats]);
+
+/** Start a conversation and open it: the blank one there is, if any. Returns its id. */
+export function newChat(title = UNTITLED) {
   const { chats } = chatStore.state;
-  const chat: Chat = (title === UNTITLED && !role && chats.find(isBlank)) || { ...blankChat(), title, role };
+  const chat: Chat = (title === UNTITLED && chats.find(isBlank)) || { ...blankChat(), title };
   commit({ chats: [chat, ...chats.filter((c) => c !== chat)], currentId: chat.id, replyTo: null, editingId: null, undo: null });
   return chat.id;
 }
@@ -231,8 +290,9 @@ export const setEditing = (editingId: string | null) => chatStore.set({ editingI
 const REMOVED = { message: "Message deleted", chat: "Conversation deleted", all: "Every conversation deleted" };
 let undoTimer = 0;
 
-/** Delete at once, with a few seconds to undo, instead of asking first. A message takes everything after it. */
-export function remove(what: Removal) {
+/** Delete at once, with a few seconds to undo, instead of asking first. A message takes everything after it. All of them
+ *  takes the agents' sessions too. */
+export function remove(what: Removal, also?: () => void) {
   const { chats, currentId } = chatStore.state;
   let next =
     what.kind === "all"
@@ -243,9 +303,8 @@ export function remove(what: Removal) {
             const index = c.messages.findIndex((m) => m.id === what.id);
             return index < 0 ? c : { ...c, messages: c.messages.slice(0, index) };
           });
-  if (!next.length) next = [blankChat()];
-  const nextId = next.some((c) => c.id === currentId) ? currentId : next[0].id;
-  commit({ chats: next, currentId: nextId, replyTo: null, editingId: null, undo: { label: REMOVED[what.kind], chats, currentId } });
+  next = withTalk(next);
+  commit({ chats: next, currentId: currentIn(next, currentId), replyTo: null, editingId: null, undo: { label: REMOVED[what.kind], chats, currentId, also } });
   window.clearTimeout(undoTimer);
   undoTimer = window.setTimeout(() => chatStore.set({ undo: null }), UNDO_MS);
 }
@@ -255,4 +314,5 @@ export function undo() {
   if (!undo) return;
   window.clearTimeout(undoTimer);
   commit({ chats: undo.chats, currentId: undo.currentId, undo: null });
+  undo.also?.();
 }

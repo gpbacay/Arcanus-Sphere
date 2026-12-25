@@ -1,17 +1,17 @@
 // Answering a message: brain decides, the language model writes, the voice speaks it once it is written and checked.
 // The user's message and a "thinking" reply appear the moment they send (optimistic); tokens stream into a store of
 // their own, so only the reply being written re-renders. When a model is missing, Arcanus answers what it still can.
-import { almanac, pastAsked, recallAbout, recallOlder, recallPast, type Recalled, asksForFact, coreOf, asksName, nameIn, toThem, factsIn, followUp, fresh, keepTurns, meantOf, newTopic, enter, unknownOfYours, asksForExact, halfAsked, grounding, nextNote, lookupQuery, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
+import { almanac, pastAsked, recallAbout, recallOlder, recallPast, type Recalled, asksForFact, coreOf, asksName, nameIn, toThem, factsIn, followUp, fresh, keepTurns, meantOf, newTopic, enter, unknownOfYours, asksForExact, halfAsked, grounding, nextNote, lookupQuery, lookUpEach, recallNotes, recallPassages, research, routeNames, unbacked, worldly, teach, think, type Known, type Plan, type Researched } from "@/modules/brain";
 import { account } from "@/modules/account";
-import { aboutOpen, addressed, answersCall, asSelf, asYou, notByMyName, presence, toYours, unnarrated, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
+import { aboutOpen, addressed, answersCall, asSelf, asYou, notByMyName, presence, toYours, unlooped, unnarrated, assemble, deskSections, earlier, EARLIER, keepPronouns, missedName, keepYears, CALL_TURNS, chatTurns, factsBlock, greeting, liveTurns, needsReasoning, NOT_ORDERS, ONLY_ASKED, slug, courteous, titleFor, type DeskArtifact, type DeskFile } from "@/modules/harness";
 import { deviceCommand, movedOn, permitted, plainText, sentTooSoon, writeNote } from "@/modules/device";
 import { listen } from "@/modules/listen";
 import { cloudOn, llm, MODELS, writerLabel, type Turn } from "@/modules/llm";
 import { interrupted, revise, settle, thought, type Operation } from "@/modules/mind";
 import { MAP, mapContext } from "@/modules/location";
-import { claimsPlanWork, draftSentTooSoon, planNote, plannerChat, plannerCommand } from "@/modules/planner";
+import { AGENTS_FILE, automations, claimsPlanWork, closed, draftSentTooSoon, dropAutomations, CODED, goesWith, learnFrom, lessonBook, LINES, planNote, PLANNER, plannerChat, plannerCommand, plans, putAutomation, putBack, session, showPlanner, swarmAuto, team as teamAtWork, toldTo, writing as writingIn, type Automation, type PlanCard, type SessionMsg, type TeamPart } from "@/modules/planner";
 import { go, SEARCH } from "@/modules/web";
-import { asLinks } from "@/shared/html";
+import { asLinks, type Result } from "@/shared/html";
 import { online } from "@/shared/net";
 import { isEcho, isStop, spokenLine, takeSentences, voice, wholeSentences } from "@/modules/voice";
 import { claimsFileWork, lastMade, madeSentTooSoon, makeCommand, runAsked, saveCode, FILE_COMMANDS, HOME, writeFile, createSkill, fileCommand, guardrails, ide, instructions, linkedNotes, memories, plainLinks, readFile, remember, saveArtifact, shortPath, whereItSits, workspace, type Made, type Skill } from "@/modules/workspace";
@@ -21,7 +21,9 @@ import { stageShown, whenShown } from "@/shared/stage";
 import { Store, bootInTurn, engineSettled, errorText, loadingText, useStore, type Engine } from "@/shared/store";
 import { timed } from "@/shared/thought";
 import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
-import { MAX, chatStore, currentChat, newChat, push, remove, select, write, type Chat, type Msg, type Removal } from "./store";
+import { approved, bind, conflicts, contractOf, coverPlan, dutyOf, jobOf, met, broken, missingFrom, numbered, pointed, pointsFrom, readout, review, sayGap, sayNeeds, trace as traced, unsaid, type Job, type Need } from "./contract";
+import { addTurns, andList, asksToLook, buildsOn, callsIn, handed, joinTurns, linesOn, lookFor, lookForOne, mayCall, needsFacts, ownWork, pointsBack, readSplit, reportOf, splitTurns, stagesOf, stepsOf, swarmAsked, teamFor, type Asked, type Part } from "./swarm";
+import { MAX, bringSessions, chatStore, currentChat, dropSessions, isSession, newChat, newSession, push, remove, select, talks, write, type Chat, type Msg, type Removal } from "./store";
 
 export type Live = { chatId: string; /** Aborted when this reply is stopped or replaced. */ run: AbortController; /** The message being answered: its reply goes right under it. */ to: string; trace: ThoughtStep[]; text: string; /** When the reply began: "Thought 17s" is counted from here. */ begun?: number; /** When each step first showed, by its place in `trace`: a step's time runs to the next one's. */ times?: number[] };
 
@@ -46,7 +48,7 @@ export function useBusyHere() {
   const id = useStore(chatStore, (s) => s.currentId);
   return useStore(live, (s) => id in s.replies || teams.has(id));
 }
-/** Conversations held by a team at work (/agents): between two agents nothing is being written, but their line still waits. */
+/** Conversations held by a team at work (swarm): between two agents nothing is being written, but their line still waits. */
 const teams = new Map<string, AbortController>();
 function release(run: AbortController) {
   for (const [id, held] of teams) if (held === run) teams.delete(id);
@@ -173,7 +175,8 @@ const recalledSection = (label: string, cut: Recalled, priority: number) => ({ l
  */
 function recalledSections(text: string, user: Msg, talk: Turn[]) {
   const here = chatStore.state.chats.find((c) => c.messages.some((m) => m.id === user.id))?.id;
-  const chats = chatStore.state.chats.map((c) => ({ id: c.id, title: c.title, turns: conversed(c.messages.filter((m) => m.id !== user.id)).map((m) => ({ role: m.role, content: m.text, at: m.at })) }));
+  // Not my agents' work on a task: what came of it is in the conversation that asked.
+  const chats = chatStore.state.chats.filter((c) => !c.messages.some((m) => m.brief)).map((c) => ({ id: c.id, title: c.title, turns: conversed(c.messages.filter((m) => m.id !== user.id)).map((m) => ({ role: m.role, content: m.text, at: m.at })) }));
   const byTime = pastAsked(text) !== null;
   return [
     recalledSection(RECALLED, recallOlder(text, talk.slice(0, -HISTORY)), 2),
@@ -371,7 +374,7 @@ async function buildTurns(prior: Msg[], user: Msg, plan: Plan, skill: Skill | un
     open.length ? linkedNotes(open).catch(() => []) : [],
     sitting ? whereItSits(sitting).catch(() => "") : "",
   ]);
-  const planned = planNote(text);
+  const planned = skill && reading.alone ? "" : planNote(text); // not for an agent, whose brief speaks of planners and steps
   const sources = [
     planned ? thought("retrieve", "Looked at your planner", { parents: [from], detail: planned.split("\n")[0] }) : null,
     passages.length ? thought("retrieve", `Found ${passages.length} passages in your books`, { parents: [from], results: [...new Set(passages.map((p) => p.book))] }) : null,
@@ -661,9 +664,9 @@ export function greet(list = engines) {
 /** The most recent other chat the user actually wrote in: its title, and when it last moved. */
 function lastTopic(exceptId: string) {
   let best: { title: string; at: number } | undefined;
-  for (const c of chatStore.state.chats) {
+  for (const c of talks(chatStore.state.chats)) {
     const at = c.messages.at(-1)?.at ?? 0;
-    if (c.id !== exceptId && c.title !== "Untitled" && c.messages.some((m) => m.role === "user" && !m.kind) && at > (best?.at ?? 0)) best = { title: c.title, at };
+    if (c.id !== exceptId && c.title !== "Untitled" && c.messages.some((m) => m.role === "user" && !m.kind && !m.brief) && at > (best?.at ?? 0)) best = { title: c.title, at };
   }
   return best;
 }
@@ -691,12 +694,13 @@ async function saidAboutYou(prior: Msg[]) {
   const [notes, rules] = await Promise.all([memories().catch(() => []), instructions().catch(() => "")]);
   const stated = [prior, ...chatStore.state.chats.map((c) => c.messages)]
     .flat()
-    .filter((m) => m.role === "user" && !m.kind && !/\?\s*$/.test(m.text) && !asksForFact(m.text));
+    .filter((m) => m.role === "user" && !m.kind && !m.brief && !/\?\s*$/.test(m.text) && !asksForFact(m.text));
   return [...notes.map((n) => `${n.id} ${n.text}`), rules, ...stated.map((m) => m.text)];
 }
 
 const CODE_ASK = "Put the whole code in one fenced code block.";
 const NOTE_ASK = "Reply with only the text itself, as it should read on the page: no greeting, no explanation, no Markdown.";
+const BROKE = "That didn't run. Try it once more.";
 const NOT_DONE = 'I haven\'t done that: nothing was made or changed. Ask me plainly, like "create a folder named Notes", or use /mkdir and /write.';
 const NOT_PLANNED = "I haven't put anything on your planner for that. Say it with a time, like “I have a meeting at 10pm, mark my calendar and remind me”.";
 
@@ -709,9 +713,22 @@ type Answering = {
   run?: AbortController;
   /** Read, never spoken: an agent's work. */
   quiet?: boolean;
+  /** The thought this reply's own grow from: an agent's part of a swarm. */
+  at?: string;
+  /** Nothing said before in the conversation is read for it. It stays there. */
+  afresh?: boolean;
+  /** Tokens it may take on this device, when it needs more than a reply: whole code. A cloud model has room enough. */
+  most?: number;
+  /** Sent by you to a session: its agent looks things up for it, and may put other agents on it. */
+  yours?: boolean;
+  /** The automation this message starts, when the Automations tab made it, and the agents you chose for it. */
+  auto?: { id: string; picked?: string[] };
 };
 
-async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf(chatId), reading = readingNow(user.files), mayMove = false, run = new AbortController(), quiet = false }: Answering = {}) {
+async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf(chatId), reading = readingNow(user.files), mayMove = false, run = new AbortController(), quiet = false, at, afresh = false, most, yours = false, auto }: Answering = {}) {
+  // "/agents <task>" is for the team, also in a conversation that is one of its agents.
+  const teamTask = user.text.match(/^\/agents\s+(\S[^]*)$/i)?.[1];
+  if (teamTask) skill = undefined;
   // One reply at a time in a conversation: this one replaces what was still being written in it, and only in it.
   replyIn(chatId)?.run.abort();
   enter(chatId);
@@ -744,9 +761,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
   };
   const warm = (line: string) => aloud() && voice.warm(line);
   const voicing = (parent: string | null, text?: string) => (aloud() ? voiced(parent, text) : () => undefined);
-  const finish = (text: string, trace: ThoughtStep[], { map, planner, link, sources }: Pick<Msg, "map" | "planner" | "link" | "sources"> = {}) => {
+  const finish = (text: string, trace: ThoughtStep[], { map, planner, listed, link, sources }: Pick<Msg, "map" | "planner" | "listed" | "link" | "sources"> = {}) => {
     if (stale()) return;
-    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, planner, link: asLinks([link])?.[0], sources: asLinks(sources) });
+    place(chatId, user.id, { id: crypto.randomUUID(), role: "assistant", text: polite(text), at: Date.now(), trace: timed(trace, times, Date.now()), ms: Date.now() - begun, map, planner, listed: listed?.length ? listed : undefined, link: asLinks([link])?.[0], sources: asLinks(sources) });
     setReply(chatId, null);
   };
   write(chatId, (chat) => ({
@@ -759,11 +776,11 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     { label: "Hippocampus", description: "Deciding what this needs", status: "active" },
   ]);
   // The Graph of Thought: the message is the root; every thought of this reply grows from it.
-  const root = heard ?? thought("perceive", user.text, { detail: "read from the chat" });
-  heard = null;
+  const root = at ?? heard ?? thought("perceive", user.text, { detail: "read from the chat" });
+  if (!at) heard = null;
   if (!skill) void learnFacts(user.text, root);
   const decision = skill
-    ? thought("execute", `Running /${skill.name}`, { parents: [root], detail: skill.path })
+    ? thought("execute", at ? `Reads the ${skill.name}'s instructions` : `Running /${skill.name}`, { parents: [root], detail: skill.path })
     : thought("keep_best", "Hippocampus is deciding what this needs", { parents: [root], active: true });
 
   let trace: ThoughtStep[] = [];
@@ -822,6 +839,18 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
         return;
       }
     }
+    // More than one reply's worth, or asked of my agents: they work on it together, and what comes of it is this reply.
+    const team = teamTask ? { task: teamTask, why: auto?.picked ? "You chose the agents" : "You asked for the team" } : (skill && !yours) || forNotepad ? null : forTeam(asked);
+    if (team) {
+      settle(decision, { content: "Swarm mode: a task for my agents", detail: team.why });
+      const { text, trace: steps, spoken: line, at: joined, ...cards } = await swarm(chatId, team, { from: decision, to: user.id, said: saidBefore(prior, team.task), reading, run, show, ...auto });
+      if (stale()) return;
+      const wrote = thought("generate", "Wrote the reply", { parents: [joined ?? decision], detail: "from my agents' work" });
+      say(line);
+      voicing(wrote)();
+      finish(text, steps, cards);
+      return;
+    }
     const ref = deskRef(reading);
     // A question about a file or artifact already open is not a web search, even when the vote says web.
     // An attached file is what "this" means, so the question is not sent to the web or answered from a book instead.
@@ -838,6 +867,19 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       for (const step of rest) thought(operationOf(step.label), step.label, { parents: [decision], detail: step.description, results: step.results?.slice(0, 4) });
     }
     if (stale()) return;
+    // An agent that looks things up does so for what you ask it in its session, as it does for its part of a task.
+    let links: Result[] | undefined;
+    if (yours && skill && online() && asksToLook(asked) && worldly(asked) && workspace.state.agents.find((a) => a.name === skill.name)?.uses?.includes("web")) {
+      const looking = (now: string) => show([...trace, { label: "Searching the web", description: now, status: "active", kind: "search" }]);
+      looking("Before it answers");
+      const found = await research(lookFor(asked), decision, looking, stale, true).catch(() => null);
+      if (stale()) return;
+      if (found?.evidence.length) {
+        plan = { ...plan, facts: found.evidence, source: "What the web says" };
+        trace = [...trace, { ...found.step, kind: "search" }];
+        links = found.links;
+      }
+    }
     // What is handed over (a file, a pinned page) is what the message is about.
     const handedOver = reading.files.length > 0 || Boolean(reading.pinned);
     // A new topic gets a conversation of its own, so nothing about the old one is read into its reply. Only for talk:
@@ -921,7 +963,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
         // It searches, reads and searches again until the sites agree (brain research): each step shows here as it runs.
         const searching = (doing: string) => show([...trace, { label: "Not in my books", description: doing, status: "active" }]);
         searching("Searching the web, then checking it");
-        const found = await research(query, decision, searching, stale);
+        const found = await research(query, decision, searching, stale, quiet);
         if (stale()) return;
         if (found?.evidence.length && (cloudOn() || llm.state.state.status === "ready")) {
           web = found;
@@ -968,7 +1010,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     // An open question in live voice is the only time SmolLM2 is called, and only for a sentence or two, from a
     // context built so it reads almost nothing new (buildLive).
     const liveCall = spoken && !skill && !kept;
-    const built = forNotepad ? await buildNote(prior, meant.text, plan.facts ?? [], decision) : liveCall ? await buildLive(prior, meant, plan, reading, decision) : await buildTurns(prior, meant, plan, skill, reading, decision);
+    const built = forNotepad ? await buildNote(prior, meant.text, plan.facts ?? [], decision) : liveCall ? await buildLive(prior, meant, plan, reading, decision) : await buildTurns(afresh ? [] : prior, meant, plan, skill, reading, decision);
     if (stale()) return;
     if (built.step) trace = [...trace, built.step];
     const writer = writerLabel();
@@ -998,6 +1040,9 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
     let strayed = false;
     const strays = (line: string) => strict && said.length > 0 && (strayed || grounding(line, built.evidence).unsupported.length > 0);
     let titled = !title;
+    // Going round in the same words, it would until its tokens are spent: it is stopped, and the first round is the reply.
+    let looped = false;
+    let looked = 0;
     // `raw` is what the model wrote; `shown` is it without any reasoning (harness unnarrated), and only that is
     // displayed and spoken.
     let raw = "";
@@ -1018,6 +1063,14 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
           if (stale() || strayed) return;
           // Until the first words are spoken, a clause ending in a comma is enough to start: the voice begins sooner.
           raw += piece;
+          if (!cloud && !looped && raw.length - looked > 60) {
+            looked = raw.length;
+            if (unlooped(raw) !== raw) {
+              looped = true;
+              job.abort();
+            }
+          }
+          if (looped) return;
           const clean = unnarrated(raw, asked, false);
           const added = clean.slice(shown.length);
           shown = clean;
@@ -1039,7 +1092,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
           }
           show([...trace, writing(where)], strayed ? said.join(" ") : own(shown));
         },
-        { maxNewTokens: spoken && !kept ? VOICE_TOKENS : undefined, reason: reasons, signal: job.signal }
+        { maxNewTokens: spoken && !kept ? VOICE_TOKENS : cloud ? undefined : most, reason: reasons, signal: job.signal }
       );
     } catch (err) {
       settle(generating, { failed: true, detail: errorText(err) });
@@ -1077,7 +1130,7 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       said.push(lost);
       warm(lost);
     }
-    const plain = lost || unnarrated(result.text, asked) || shown.trim() || "…";
+    const plain = lost || unnarrated(looped ? unlooped(raw) : result.text, asked) || shown.trim() || "…";
     const written = kept ? plain : own(plain); // code and a page's text are kept as written
     // Cut off at the cap, or where it strayed from its notes: keep exactly what was spoken (a clause may have been
     // said past the last full stop).
@@ -1170,15 +1223,16 @@ async function answer(chatId: string, prior: Msg[], user: Msg, { skill = agentOf
       ...(named ? [{ label: "Corrected: it missed the name you asked for", description: "Said from my notes instead", kind: "think" as const }] : []),
       ...(web ? [weak.length ? { label: "Not backed by the sites, so not said", description: `${weak.slice(0, 3).join(", ")} on fewer than two sites`, kind: "think" as const } : { label: "Backed by the sites", description: "Every name and number it wrote is on two or more of them", kind: "think" as const }] : []),
       ...(known && text === known.line ? [fromAlmanac(known)] : []),
+      ...(looped ? [{ label: "Stopped where it went round", description: "It was saying the same words again and again", kind: "think" as const }] : []),
       ...(strayed ? [{ label: "Stopped where it strayed", description: "The next sentence wasn't in my notes, so it wasn't said", kind: "think" as const }] : []),
       ...(voice.state.state.off || !aloud() ? [] : [{ label: "Paradee-8M spoke it", description: "Once it was written and checked" }]),
-    ], web && text !== known?.line ? { sources: web.links } : {});
+    ], links ? { sources: links } : web && text !== known?.line ? { sources: web.links } : {});
   } catch (err) {
     if (stale()) return;
     // Whatever broke, the reply ends here, so Arcanus is never left stuck thinking.
     if (Object.keys(live.state.replies).every((id) => id === chatId)) interrupted();
     thought("execute", "Something failed", { parents: [root], detail: errorText(err) });
-    finish("That didn't run. Try it once more.", [...trace, { label: "Something failed", description: errorText(err) }]);
+    finish(BROKE, [...trace, { label: "Something failed", description: errorText(err) }]);
   }
 }
 
@@ -1219,75 +1273,554 @@ async function answerCall(chatId: string, user: Msg, decision: string, signal: A
 }
 
 // ------------------------------------------------------------------ agents
-// Every conversation is an agent. One with a role (AGENTS.md) answers as that role, with SKILL.md's brief before it;
-// one without is Arcanus itself. /agents <task> makes a conversation per role and runs them in order, each handed the
-// work of the one before, then reports back in the conversation that asked.
+// A conversation with a role (AGENTS.md) is a session with that agent: it answers as the role, with SKILL.md's brief before
+// it. One without is Arcanus itself. A task for the agents is an automation (swarm): each part of it is worked on in a
+// session, and what comes of it is the reply where it was asked. Sessions are in the Planner's Automations tab, never here.
 
-/** The agent a conversation is, as a skill: its role's instructions after the brief every agent reads. */
+/** The agent a session is with, as a skill: its role's instructions after the brief every agent reads. */
 function agentOf(chatId: string): Skill | undefined {
   const name = chatStore.state.chats.find((c) => c.id === chatId)?.role;
   const role = name ? workspace.state.agents.find((a) => a.name === name) : undefined;
   return role && { ...role, body: [workspace.state.brief, role.body].filter(Boolean).join("\n\n") };
 }
 
-/** How much of an agent's work the next one is handed: a message stays well inside the model's context budget. */
-const HANDOFF = 1200;
-const roleTitle = (role: string, task: string) => `${role[0].toUpperCase()}${role.slice(1)} · ${task}`.replace(/\s+/g, " ").slice(0, 40);
+/** A name for a task, a board's or a conversation's: its first words. */
+function titleOf(task: string, most = 48): string {
+  const said = task.replace(/\s+/g, " ").trim();
+  return (said.length > most ? said.slice(0, most + 1).replace(/\s\S*$/, "").slice(0, most) : said).replace(/[\s,;:–—-]+$/, "");
+}
+/** A conversation's name is 40 letters at most (store.ts), the agent's own name among them. */
+const roleTitle = (role: string, task: string) => `${role[0].toUpperCase()}${role.slice(1)} · ${titleOf(task, Math.max(12, 37 - role.length))}`;
+/** What an agent wrote, for a line or two on its card: the words, without the marks Markdown puts around them. */
+const inWords = (text: string) => text.replace(/^\s*```.*$/gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s+/gm, "").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
 
 function roster() {
   const { agents } = workspace.state;
-  const working = chatStore.state.chats.filter((c) => c.role);
+  const sessions = chatStore.state.chats.filter((c) => c.role);
   return [
     agents.length
-      ? `Roles in ${HOME}/AGENTS.md. /agents <task> puts them to work in this order, /role <name> makes this conversation one:\n${agents.map((a) => `${a.name.padEnd(10)} ${a.description}`).join("\n")}`
+      ? `Roles in ${HOME}/AGENTS.md. /agents <task> puts them to work in this order, /role <name> opens a session with one:\n${agents.map((a) => `${a.name.padEnd(10)} ${a.description}`).join("\n")}`
       : `There are no roles in ${HOME}/AGENTS.md. Add a "## name" section for each.`,
-    working.length ? `Agents:\n${working.map((c) => `${c.title} (${c.role}${agents.some((a) => a.name === c.role) ? "" : ", not in AGENTS.md"})`).join("\n")}` : "No conversation has a role yet.",
+    sessions.length ? `Their last sessions, all in the Planner's Automations tab:\n${sessions.slice(0, 8).map((c) => `${c.title} (${c.role}${agents.some((a) => a.name === c.role) ? "" : ", not in AGENTS.md"})`).join("\n")}` : "No agent has a session yet.",
   ].join("\n\n");
 }
 
+/** Start a conversation behind the one you are in: you stay in it, in the middle of what you were writing. */
+function newBehind(title: string) {
+  const { currentId, replyTo, editingId } = chatStore.state;
+  const id = newChat(title);
+  select(currentId);
+  chatStore.set({ replyTo, editingId });
+  return id;
+}
+
+/** What was said just before a task that points back at it ("use your agents to build it"): the agents start with nothing else. */
+function saidBefore(prior: Msg[], task: string) {
+  if (!pointsBack(task)) return "";
+  const each = cloudOn() ? 1500 : 200;
+  return conversed(prior).slice(-4).map((m) => `${m.role === "user" ? "I" : "You"} said: ${m.text.replace(/\s+/g, " ").slice(0, each)}`).join("\n");
+}
+
+/** Whether a message is the team's: asked for as such, or heavy by itself. Not one that a tool of mine carries out, and
+ *  not by itself on SmolLM2-135M, whose agents would only repeat each other. */
+function forTeam(asked: string): Asked | null {
+  const found = swarmAsked(asked);
+  if (!found || found.asked) return found;
+  if (!swarmAuto() || workspace.state.agents.length < 2 || !(cloudOn() || llm.size() === "qwen")) return null;
+  const [planned, made] = [plannerCommand(asked), makeCommand(asked)];
+  // "Plan a course, write its first lesson and review it" starts as a plan does, and is more than one.
+  if ((planned && !(planned.kind === "draft" && found.kinds.length > 2)) || deviceCommand(asked) || (made && made.kind !== "code")) return null;
+  return found;
+}
+
+/** An agent at work: its part, and what came of it. `caller`: who called on it, `subs`: those it called on. `at`: its thought, which its reply's own grow from. `used`: what it did with
+ *  my artifacts. `left`: what it left in them, said under the reply. Then what its work is checked by (contract.ts): what it is
+ *  held to, what it was `given`, what it `found` and who `said` it, what is handed on, and what was wrong with it at first. */
+type Worker = TeamPart & { caller?: Worker; deep: number; subs: Worker[]; text: string; at: string; used: ThoughtStep[]; left: string; sources: Result[]; job: Job; duty: Need[]; given: string; found: string; said: Map<string, string>; handedOn: string; wrong: string[]; checks: ThoughtStep[]; again?: string; /** It checks, and only said over what it was handed: that is no check. */ mute?: boolean };
+/** `at`: the thought their work came together in. */
+type Swarmed = { text: string; trace: ThoughtStep[]; spoken: string; at?: string; planner?: PlanCard; sources?: Result[] };
+
 /**
- * Put every role in AGENTS.md to work on `task`: a new conversation each, opened while it works, each handed the task
- * and the work of the agent before it. Returns the report for the conversation that asked. Stop (or /stop) ends the
- * run there; a message sent while they work waits for them to finish.
- * ponytail: one language model on this device, so the agents take turns. A model per worker would let them run at once.
+ * Swarm mode: share `task` out among the agents in AGENTS.md (`picked`: those of them you chose) and put them to work, each
+ * part in a session of its own and with my artifacts as its tools: the search engine to look its part up, the File System
+ * for the code it writes, the Planner for its steps. Those of one stage work at the same time, and each stage is handed the
+ * work of the ones before. What comes of it is the reply to message `to` in `fromId`. The one run is an automation, and what
+ * you see everywhere: the reply's Chain of Thought (`show`), the Graph of Thought, which forks for the agents and joins
+ * again, and the Planner's Automations tab, where several of them stand side by side. Nothing else on your screen moves for
+ * it. Stop in any of its sessions ends it all; a message sent meanwhile waits.
+ *
+ * An agent calls on others when its part needs it, each a sub-agent with a session of its own: one that looks things up, for
+ * each thing its first search said nothing of; one that writes from facts no one on the task can look up, for those; and,
+ * with a cloud model, any agent for whatever it says it needs first (swarm.ts mayCall). Sub-agents can call on others once
+ * more, and all of them together only so often.
+ *
+ * The harness around them is after MASH (arXiv 2611.38998), at its three levels. Node: each agent's work is checked, and
+ * written again once when something is missing, with what is missing in hand. Edge: a figure is handed on with the site that
+ * says it, or not at all, and what the task names is never what is cut. Graph: all work to what the task asks for, a split
+ * that leaves some of it out is put right, and what no one found is looked up by itself, or said to be unknown. What went
+ * wrong is traced to where it began, and the team learns from it (planner lessons.ts). Every check is code, so a run in
+ * which nothing is wrong takes no longer than without them; a model is asked again only to put something right.
+ * ponytail: one language model on this device, so there the agents of a stage take turns writing. A cloud model writes for
+ * all of them at once.
  */
-async function orchestrate(fromId: string, task: string) {
-  const team = workspace.state.agents;
-  if (!team.length) return roster();
-  const run = new AbortController(); // one for the whole team: Stop in any of its conversations ends it
-  teams.set(fromId, run);
-  const done: { role: string; title: string; text: string }[] = [];
-  let watching = fromId; // the conversation the team last opened: once you've gone elsewhere, you are left there
-  try {
-    for (const role of team) {
-      const title = roleTitle(role.name, task);
-      const viewing = chatStore.state.currentId;
-      const id = newChat(title, role.name);
-      if (viewing === watching) watching = id;
-      else select(viewing);
-      teams.set(id, run);
-      const handed = done.at(-1);
-      const text = `Task: ${task}${handed ? `\n\nFrom the ${handed.role}:\n${handed.text.slice(0, HANDOFF)}` : ""}`.slice(0, MAX);
-      // Their work is read, not heard: saying a plan and its code aloud takes longer than writing it.
-      await answer(id, [], { id: crypto.randomUUID(), role: "user", text, at: Date.now() }, { run, quiet: true });
-      if (run.signal.aborted) break;
-      const reply = chatStore.state.chats.find((c) => c.id === id)?.messages.findLast((m) => m.role === "assistant");
-      done.push({ role: role.name, title, text: reply?.text ?? "" });
+async function swarm(fromId: string, { task, why }: Pick<Asked, "task" | "why">, { from, to, said, reading, run, show, id = crypto.randomUUID(), picked }: { from: string; to: string; said: string; reading: Reading; run: AbortController; show: (trace: ThoughtStep[], text?: string) => void; id?: string; picked?: string[] }): Promise<Swarmed> {
+  const everyone = workspace.state.agents;
+  const agents = picked ? everyone.filter((a) => picked.includes(a.name)) : everyone;
+  if (!agents.length) return { text: roster(), trace: [{ label: "Read the message", description: task }, { label: "No one on the team", description: AGENTS_FILE }], spoken: "There is no one on my team yet." };
+  const cloud = cloudOn();
+  const stale = () => run.signal.aborted;
+  // Yours to watch, unless a job of the clock's asked or you have gone elsewhere: then nothing on your screen moves.
+  const watched = () => !reading.alone && chatStore.state.currentId === fromId;
+  let doing: Automation["doing"] = "splitting";
+  let parts: Worker[] = [];
+  let shared = cloud ? `${writerLabel()} is sharing it out` : "";
+  let text = "";
+  const who = (role: string) => everyone.find((a) => a.name === role);
+  const roleOf = (p: TeamPart) => who(p.role);
+  const named = (role: string) => `${role[0].toUpperCase()}${role.slice(1).replace(/-/g, " ")}`;
+  const about = (p: TeamPart) => (p.what === task ? (roleOf(p)?.description ?? "") : p.what);
+  const done = () => parts.filter((p) => p.state === "done");
+  /** Every part, each with those its agent called on after it. */
+  const everyPart = (some = parts): Worker[] => some.flatMap((p) => [p, ...everyPart(p.subs)]);
+  // The harness: what the task asks for outright, what each agent learned from earlier runs, and what is known of this one.
+  const needs = contractOf(task);
+  const jobs = (role: string) => jobOf(who(role) ?? { name: role, description: "" });
+  const whats = (some: Need[]) => andList(some.map((n) => n.what));
+  const isNamed = (n: Need) => n.kind === "cover" || n.kind === "period";
+  const book = lessonBook(); // read while the work is shared out
+  let notes: string[] = [];
+  let clash: string[] = [];
+  // Work is written again only when a check of it fails, and this often at most. The smallest model would only repeat itself.
+  // What is open on your screen, and other conversations, are not what the agents work on, unless the task is about them:
+  // read by each, that took longer than their own work, and turned up in it.
+  const desk = deskRef(reading);
+  // Read again for each, as what one of them saves opens too.
+  const onDesk = aboutOpen(task, desk.paths, desk.artifact);
+  const theirs = (): Reading => ({ ...reading, quiet: onDesk ? reading.quiet : [...reading.quiet, ...ide.state.tabs.map((t) => t.path), runningArtifact(pane.state)].filter(Boolean), alone: true });
+  const started = Date.now();
+  const writer = writerLabel();
+  let repairs = cloud ? 3 : llm.size() === "qwen" ? 2 : 0;
+  let calls = cloud ? 6 : 3; // sub-agents that write, all together
+  const DEEP = 2; // an agent calls on one, which calls on one
+  const make = (p: Part, id: string, caller?: Worker): Worker => ({ ...p, id, by: caller?.id, caller, deep: caller ? caller.deep + 1 : 0, subs: [], state: "waiting", text: "", at: "", used: [], left: "", sources: [], job: jobs(p.role), duty: [], given: "", found: "", said: new Map(), handedOn: "", wrong: [], checks: [] });
+  const under = (p: Worker, role: string, what: string) => {
+    const sub = make({ role, what, stage: p.stage }, `${p.id}.${p.subs.length + 1}`, p);
+    p.subs.push(sub);
+    return sub;
+  };
+
+  // ---- the reply's Chain of Thought, from the run as it stands
+  const stepOf = (p: Worker): ThoughtStep => {
+    const writing = p.chat ? replyIn(p.chat) : undefined;
+    const kept = p.chat && !writing ? chatStore.state.chats.find((c) => c.id === p.chat)?.messages.findLast((m) => m.role === "assistant")?.trace : undefined;
+    const own = (writing?.trace ?? kept ?? []).filter((s) => !/^(?:Read the message|Skill · )/.test(s.label));
+    return {
+      label: p.caller ? `Called on ${p.caller.role === p.role ? "another" : "the"} ${p.role.replace(/-/g, " ")}` : named(p.role),
+      description: p.state === "working" ? `${p.now ?? "Starting"} · ${about(p)}` : p.state === "failed" ? (p.note ?? "It couldn't do its part") : [about(p), p.note].filter(Boolean).join(" · "),
+      status: p.state === "working" ? "active" : p.state === "waiting" ? "pending" : p.state === "failed" ? "failed" : undefined,
+      kind: "write",
+      ms: p.ms,
+      // Written up by the cloud model below, so what the agent itself wrote is read here.
+      ...(cloud && p.state === "done" ? { output: p.text.slice(0, 1500) } : {}),
+      steps: [...p.used, ...p.subs.map(stepOf), ...own, ...p.checks],
+    };
+  };
+  const trace = (): ThoughtStep[] => [
+    { label: "Read the message", description: task },
+    { label: "Swarm mode", description: why, kind: "think" },
+    ...(needs.length ? [{ label: "What it must have", description: "Read from the task, and checked as the work is done", kind: "think" as const, results: needs.map((n) => n.what) }] : []),
+    parts.length
+      ? { label: `Shared the work among ${parts.length} agents`, description: shared, kind: "think", results: parts.map((p) => `${p.stage}. ${p.role}${p.what === task ? "" : `: ${p.what.slice(0, 80)}`}`) }
+      : { label: "Sharing the work out", description: shared, kind: "think", status: "active" },
+    ...stagesOf(parts).map((stage): ThoughtStep => {
+      if (stage.length === 1) return stepOf(stage[0]);
+      const working = stage.some((p) => p.state === "working");
+      return {
+        label: `${stage.length} agents at the same time`,
+        description: `${andList(stage.map((p) => p.role))}${cloud ? "" : " · one model on this device, so they take turns writing"}`,
+        status: working ? "active" : stage.every((p) => p.state === "waiting") ? "pending" : undefined,
+        kind: "tool",
+        ms: working ? undefined : Math.max(0, ...stage.map((p) => p.ms ?? 0)) || undefined,
+        steps: stage.map(stepOf),
+      };
+    }),
+    ...(doing === "joining" ? [{ label: "Putting their work together", description: `${writerLabel()} is writing the reply from it`, kind: "write" as const, status: "active" as const }] : []),
+  ];
+
+  // ---- the same run, wherever it is shown. Looked at a few times a second rather than at every word of every agent.
+  const own = chatStore.state.chats.some((c) => c.id === fromId && isSession(c)) || undefined;
+  const asIs = (): Automation => ({ id, task, from: fromId, to, own, picked, at: started, state: "working", doing, parts: everyPart().map(({ id, role, what, stage, by, chat, state, now, note, ms }) => ({ id, role, what, stage, by, chat, state, now, note, ms })) });
+  let drawn = "";
+  const tell = () => {
+    if (stale()) return;
+    for (const p of everyPart()) {
+      const writing = p.state === "working" && p.chat ? replyIn(p.chat) : undefined;
+      if (p.again) p.now = `Putting it right: ${p.again}`;
+      else if (writing) p.now = writing.text ? "Writing" : /turn/.test(writing.trace.at(-1)?.description ?? "") ? "Waiting its turn to write" : "Reading what it was handed";
     }
+    putAutomation(asIs());
+    const steps = trace();
+    const next = JSON.stringify([steps, text]);
+    if (next === drawn) return;
+    drawn = next;
+    show(steps, text);
+  };
+
+  /** An agent calls on others: they work at the same time, and what each found is the caller's too, with its sites. */
+  const callOn = async (p: Worker, asks: { role: string; what: string }[], before: Worker[]): Promise<Worker[]> => {
+    const subs = asks.slice(0, calls).map((a) => under(p, a.role, a.what));
+    calls -= subs.length;
+    p.now = `Waiting for the ${andList([...new Set(subs.map((s) => s.role))])} it called on`;
+    tell();
+    await Promise.all(subs.map((s) => work(s, before, [p.at])));
+    const helped = subs.filter((s) => s.state === "done");
+    for (const s of helped) {
+      for (const [site, text] of s.said) p.said.set(site, `${p.said.get(site) ?? ""}\n${text}`);
+      p.sources.push(...s.sources);
+    }
+    return helped;
+  };
+
+  /** One agent does its part, handed what is `done` before it. */
+  const work = async (p: Worker, before: Worker[], parents: string[]): Promise<void> => {
+    const begun = Date.now();
+    const uses = roleOf(p)?.uses ?? [];
+    p.state = "working";
+    p.at = thought("execute", `${named(p.role)}: ${about(p)}`, { parents, active: true, detail: "an agent of the swarm" });
+    const learned = toldTo(await book, p.role, writer);
+    const does = (kind: string) => learned.some((l) => l.kind === kind); // a lesson of the swarm's own code (CODED)
+    if (stale()) return;
+    p.duty = dutyOf(p, parts, needs, who);
+    const names = p.duty.filter((n) => n.kind === "cover");
+    if (uses.includes("web") && online()) {
+      p.now = "Searching the web";
+      tell();
+      const lines: string[] = [];
+      const take = (got: { said: Map<string, string>; evidence: string[]; links: Result[] }) => {
+        for (const [site, text] of got.said) p.said.set(site, `${p.said.get(site) ?? ""}\n${text}`);
+        lines.push(...got.evidence);
+        p.sources.push(...(got.links ?? []));
+      };
+      /** One more agent like it for each thing the first search said nothing of, all at once. Each hands back what the sites
+       *  say in their own words, so no model is asked and it costs the time of one search. */
+      const each = async (items: Need[], why: string) => {
+        if (!items.length) return;
+        p.now = `Called on ${items.length > 1 ? `${items.length} more` : "another"} for ${whats(items)}`;
+        await Promise.all(items.map(async (n) => {
+          const query = lookForOne(n.what, p.what, names.map((x) => x.what));
+          const s = under(p, p.role, `Look up ${query}`);
+          const begun = Date.now();
+          s.state = "working";
+          s.now = "Searching the web";
+          s.at = thought("execute", `${named(s.role)}, called on for ${n.what}`, { parents: [p.at], active: true, detail: why });
+          s.chat = newSession(roleTitle(s.role, n.what), { role: s.role, auto: id });
+          push(s.chat, { id: crypto.randomUUID(), role: "user", text: `${s.what}. ${why}, and another ${p.role.replace(/-/g, " ")} needs it for: ${p.what}`, at: begun, brief: true });
+          tell();
+          const [got] = await lookUpEach([{ what: n.what, query }], s.at, true);
+          if (stale()) return;
+          take(got);
+          Object.assign(s, { said: got.said, sources: got.links, found: got.evidence.join("\n"), ms: Date.now() - begun, now: undefined });
+          s.text = s.handedOn = pointsFrom(got.said, [n], query) || got.evidence.map((e) => `- ${e}`).join("\n");
+          s.state = s.text ? "done" : "failed";
+          if (!s.text) s.note = "Found nothing about it";
+          push(s.chat, { id: crypto.randomUUID(), role: "assistant", text: s.text || `I found nothing about ${n.what}.`, at: Date.now(), ms: s.ms, sources: asLinks(got.links), trace: [{ label: `Looked up ${n.what} by itself`, description: query, results: [...got.said.keys()].slice(0, 3), kind: "search", output: s.found }] });
+          settle(s.at, { failed: !s.text, detail: s.text ? `${got.said.size} sites` : "nothing was found" });
+          tell();
+        }));
+      };
+      // It learned that a wide search misses some of them: each is looked up from the start, beside it, in the same time.
+      const atOnce = names.length > 1 && does("not-found");
+      const [looked] = await Promise.all([research(lookFor(p.what), p.at, (now) => (p.now = now), stale, true).catch(() => null), atOnce ? each(names.slice(0, 4), "A wide search often misses it") : undefined]);
+      if (stale()) return;
+      if (looked) {
+        take(looked);
+        p.used.unshift({ ...looked.step, kind: "search" });
+        const missed = atOnce ? [] : missingFrom(names, [...p.said.values()]);
+        if (missed.length) p.wrong.push("not-found");
+        await each(missed.slice(0, 3), "The first search said nothing of it");
+        if (stale()) return;
+        // What a site says of it, past where its line was cut.
+        for (const n of missingFrom(names, lines)) for (const [site, text] of p.said) lines.push(...linesOn((l) => met(n, l), [text], 1).map((l) => `${site}: ${l}`));
+      }
+      p.found = lines.map((e) => `- ${e}`).join("\n");
+    }
+    // It writes from facts, and no one on the task can look them up: it calls on someone who can, before it starts.
+    const looker = p.job === "make" && p.deep < DEEP && calls > 0 && online() && needsFacts(task) && !parts.some((x) => roleOf(x)?.uses?.includes("web")) ? everyone.find((a) => a.uses?.includes("web")) : undefined;
+    if (looker && (names.length ? missingFrom(names, before.flatMap((w) => [w.handedOn, ...w.said.values()])).length : !before.some((w) => w.said.size))) {
+      before = [...before, ...(await callOn(p, [{ role: looker.name, what: `Research ${lookFor(p.what)}` }], cloud ? before : []))];
+      if (stale()) return;
+    }
+    const keep = learned.filter((l) => !CODED.has(l.kind)).map((l) => LINES[l.kind]).join(" ");
+    if (learned.length) p.used.push({ label: "Used what it learned", description: learned.map((l) => LINES[l.kind]).join(" "), kind: "think" });
+    const chat = newSession(roleTitle(p.role, p.what), { role: p.role, auto: id });
+    p.chat = chat;
+    p.now = "Reading what it was handed";
+    teams.set(chat, run);
+    tell();
+    const codes = uses.includes("files") || p.duty.some((n) => n.kind === "code");
+    const all = cloud ? before : buildsOn({ job: p.job, codes }, before, task);
+    const newest = Math.max(...all.map((w) => w.stage));
+    const base = does("echo") ? all.filter((w) => w.stage === newest) : all;
+    const brief = (put: string[] = []) => handed({
+      role: p.role,
+      job: p.job,
+      codes,
+      does: roleOf(p)?.description,
+      task,
+      said,
+      what: p.what,
+      before: base.map((w) => ({ ...w, text: w.handedOn })),
+      found: p.found,
+      // Who makes it: its own part of them. Who plans or looks up: only what it is about. Told of the code too, the planner wrote it.
+      needs: p.job === "make" ? p.duty : p.job === "check" ? needs : needs.filter(isNamed),
+      notes: [...notes, keep ? `Keep in mind: ${keep}` : "", cloud && calls > 0 && p.deep < DEEP && everyone.length > 1 ? mayCall(p.role, everyone) : "", ...put].filter(Boolean),
+      room: cloud ? 12_000 : MAX,
+    });
+    p.given = brief();
+    // Whole code is longer than a reply. It is room, not a target: what is shorter takes no longer.
+    // A plan is a few lines: with more room, the smaller model starts on the work itself.
+    const most = p.job === "plan" ? 220 : p.job === "make" && llm.size() === "qwen" ? (does("cut") ? 1800 : 1024) : undefined;
+    const messages = () => chatStore.state.chats.find((c) => c.id === chat)?.messages ?? [];
+    const turn = async (text: string, at: string) => {
+      const message: Msg = { id: crypto.randomUUID(), role: "user", text, at: Date.now(), brief: true, ...(reading.files.length ? { files: reading.files } : {}) };
+      // Their work is read, not heard: saying a plan and its code aloud takes longer than writing it.
+      await answer(chat, messages(), message, { run, quiet: true, reading: theirs(), at, most, afresh: !cloud });
+      const wrote = messages().findLast((m) => m.role === "assistant")?.text ?? "";
+      const own = ownWork(wrote, p.given) || wrote;
+      // A plan is its steps: code in one is the coder's work done early, and read again by everyone after it.
+      return wrote === NO_MODEL || wrote === BROKE ? "" : p.job === "plan" ? numbered(own.replace(/```[\s\S]*?(?:```|$)/g, "").replace(/\n{2,}/g, "\n").trim()) || own : own;
+    };
+    // On this device what was found goes on in the sites' own words, as a search I answer with does: the small model says it
+    // over and loses what it says, and it takes the longest of all of them, as it has the most to read.
+    const points = p.job === "look" && !cloud ? pointsFrom(p.said, names, p.what) : "";
+    if (points) {
+      push(chat, { id: crypto.randomUUID(), role: "user", text: p.given, at: Date.now(), brief: true });
+      push(chat, { id: crypto.randomUUID(), role: "assistant", text: points, at: Date.now(), trace: [{ label: "In the sites' own words", description: "Picked by what the task names, not rewritten by the language model", kind: "read" }] });
+    }
+    p.text = points || (await turn(p.given, p.at));
+    if (stale()) return;
+    // What it needs first, it said: those agents do it, it is handed their work, and then it does its own.
+    const asks = cloud && calls > 0 && p.deep < DEEP ? callsIn(p.text, everyone) : [];
+    if (asks.length) {
+      const helped = await callOn(p, asks, before);
+      if (stale()) return;
+      before = [...before, ...helped];
+      const back = [...(helped.length ? helped.map((w) => `From the ${w.role} (${w.what.slice(0, 200)}):\n${w.handedOn}`) : ["They couldn't help."]), "Now do your part, the whole of it, and call on no one else."].join("\n\n");
+      p.given = `${p.given}\n\n${back}`;
+      p.text = await turn(back, helped.length ? thought("aggregate", `${named(p.role)} reads what it asked for`, { parents: helped.map((w) => w.at) }) : p.at);
+      if (stale()) return;
+    }
+    if (!p.text) {
+      p.ms = Date.now() - begun;
+      p.now = undefined;
+      p.state = "failed";
+      return settle(p.at, { failed: true, detail: "it couldn't do its part" });
+    }
+    p.now = "Checking its work";
+    // ---- node: is it what this part needs? Sites it doesn't name are put under the reply, without asking for it again.
+    const flawsIn = (text: string) => review(p.job, text, { needs: p.duty, given: p.given, steps: uses.includes("planner") }).filter((f) => (f.kind === "uncovered" ? p.job !== "look" : f.kind === "no-sources" ? !parts.some((x) => x.sources.length) : true));
+    const flaws = flawsIn(p.text);
+    // A review is of use when it points at something in the work.
+    if (p.job === "check" && !cloud && !approved(p.text) && !flaws.length) {
+      const about = pointed(p.text, base.map((w) => w.handedOn).join("\n"), task);
+      if (about) p.text = about;
+      else flaws.push({ kind: "echo", missing: "anything of the work in it", ask: "" });
+    }
+    p.mute = p.job === "check" && flaws.length > 0;
+    const missing = flaws.map((f) => f.missing).join(", ");
+    p.wrong.push(...flaws.map((f) => f.kind));
+    if (p.mute) {
+      p.note = "Found nothing to point at";
+      p.checks.push({ label: "Not used", description: "Its notes repeat the work, or point at nothing in it", kind: "think" });
+    } else if (flaws.length) {
+      const scored = thought("score", `Checked the ${p.role}'s work: missing ${missing}`, { parents: [p.at], detail: flaws.map((f) => f.ask).join(" ") });
+      let right = false;
+      if (repairs > 0) {
+        repairs--;
+        p.again = missing;
+        tell();
+        const fix = thought("refine", `${named(p.role)} puts it right`, { parents: [scored], active: true, detail: `missing ${missing}` });
+        // What is missing goes with it, when anyone has it: told only to try again, a model leaves it out again.
+        const known = p.duty.filter((n) => isNamed(n) && !met(n, p.text)).flatMap((n) => linesOn((l) => met(n, l), [p.found, ...before.flatMap((w) => [w.handedOn, w.found])]));
+        const put = flaws.map((f) => f.ask).join(" "), facts = known.length ? `What is known of it:\n${known.join("\n")}` : "";
+        // A cloud model goes on from its first version. The one on this device starts over from the brief, with what was
+        // wrong at its end: asked to put it right after its own words, it said the asking over. The start of the brief is
+        // the same, and what the model has read once it doesn't read again.
+        const second = await turn(cloud ? [`Put this right: ${put}`, facts, "Write the whole of it again, with that put right."].filter(Boolean).join("\n\n") : brief([facts, `Your first try was wrong. ${put}`]), fix);
+        if (stale()) return;
+        // Only for the better: the first one stands unless this one has less wrong with it.
+        right = Boolean(second) && flawsIn(second).length < flaws.length;
+        if (right) p.text = second;
+        settle(fix, { content: right ? "Put right" : "No better, so the first one stands", failed: !right });
+        p.again = undefined;
+      }
+      p.note = `${right ? "Put right" : "Missing"}: ${missing}`;
+      p.checks.push({ label: right ? "Checked its work, and had it put right" : "Checked its work", description: `Missing at first: ${missing}`, kind: "think", results: flaws.map((f) => f.ask) });
+    } else if (p.duty.length && p.job === "make") p.checks.push({ label: "Checked its work", description: `It has ${whats(p.duty)}`, kind: "think" });
+    // ---- edge: what is handed on is what a site says, with the site, and all that was found of what the task names.
+    p.handedOn = p.text;
+    if (p.job === "look" && p.said.size) {
+      const { text: bound, dropped } = bind(p.text, new Map([...before.flatMap((w) => [...w.said]), ...p.said]));
+      const own = bound.length > 12 ? bound : p.found;
+      const left = p.duty.filter((n) => !met(n, own)).flatMap((n) => linesOn((l) => met(n, l), [p.found], 2));
+      p.handedOn = [own, left.length ? `Also found:\n${left.join("\n")}` : ""].filter(Boolean).join("\n\n");
+      if (dropped.length) p.wrong.push("unbacked");
+      if (left.length) p.wrong.push("dropped");
+      if (dropped.length || left.length)
+        p.checks.push({ label: "Checked what it hands on", description: [dropped.length ? `${dropped.length === 1 ? "One line has a figure" : `${dropped.length} lines have figures`} no site gives, so ${dropped.length === 1 ? "it isn't" : "they aren't"} handed on` : "", left.length ? "What it found and left out goes along" : ""].filter(Boolean).join(" · "), results: [...dropped, ...left].map((l) => l.slice(0, 90)).slice(0, 4), kind: "think" });
+      else p.checks.push({ label: "Checked what it hands on", description: "Every figure in it is on a site it found", kind: "think" });
+    }
+    p.ms = Date.now() - begun;
+    p.now = "Handing it on";
+    const guard = () => {
+      if (stale()) throw new Error("Stopped before it ran");
+    };
+    const leave = async (doing: () => Promise<{ label: string; reply: string; results?: string[] } | null>) => {
+      const did = await doing().catch((err: unknown) => ({ label: "Not kept", reply: errorText(err), results: undefined }));
+      if (!did || stale()) return;
+      p.used.push({ label: did.label, description: did.reply, results: did.results, kind: "tool" });
+      p.left = [p.left, did.reply].filter(Boolean).join(" ");
+      thought("execute", did.label, { parents: [p.at], detail: did.reply });
+    };
+    if (uses.includes("files")) await leave(() => saveCode({ name: "", place: "" }, p.what, p.text, guard, true));
+    const steps = uses.includes("planner") ? stepsOf(p.text) : [];
+    if (steps.length)
+      await leave(async () => {
+        guard();
+        const board = await plans.addBoard(titleOf(task), steps);
+        return { label: "Put its steps on a board", reply: `The ${steps.length} steps are on the “${board.title}” board in the Planner.`, results: [plans.boardPath(board.id)] };
+      });
+    if (stale()) return;
+    p.now = undefined;
+    p.state = "done";
+    settle(p.at, { detail: `${p.text.length.toLocaleString()} characters handed on`, results: [p.text.replace(/\s+/g, " ").slice(0, 90)] });
+  };
+
+  /** Their work as the reply, without a model: what the task asked for, then what the reviewer would change in it. */
+  const asWritten = () => {
+    const { made, checked } = readout(done().map((p) => ({ ...p, text: p.job === "look" ? p.handedOn : p.text })));
+    const changes = checked.filter((p) => !p.mute && !approved(p.text));
+    return [made.length === 1 ? made[0].text.trim() : reportOf(made), changes.length ? reportOf(changes) : ""].filter(Boolean).join("\n\n");
+  };
+
+  teams.set(fromId, run); // what is sent here meanwhile waits
+  const watch = window.setInterval(tell, 300);
+  let open = true;
+  const over = (state: Exclude<Automation["state"], "working">) => {
+    window.clearInterval(watch);
+    if (open) putAutomation(closed(asIs(), state, Date.now()));
+    open = false;
+  };
+  let ended: "done" | "failed" = "failed";
+  run.signal.addEventListener("abort", () => over("stopped")); // at once, though a model still loading holds an agent up
+  try {
+    if (watched()) showPlanner("automations");
+    tell();
+    const lead = thought("keep_best", "Sharing the work out among my agents", { parents: [from], active: true, detail: why });
+    let split: Part[] | null = null;
+    if (cloud && agents.length > 1) {
+      split = readSplit((await llm.generate(splitTurns([task, said ? `Said before it:\n${said}` : "", sayNeeds(needs)].filter(Boolean).join("\n\n"), agents, !!picked), () => undefined, { signal: run.signal, cloudOnly: true }).catch(() => null))?.text ?? "", agents);
+      if (stale()) return { text, trace: trace(), spoken: "" };
+      if (picked && !agents.every((a) => split?.some((p) => p.role === a.name))) split = null; // you chose them all
+    }
+    // Something the task names that is in no one's part would be in no one's work: it is put in, without asking again.
+    const { parts: planned, added } = coverPlan(split ?? teamFor(task, agents, !!picked), needs, jobs);
+    shared = [split ? `By ${writerLabel()}` : `${picked ? "Those you chose, in" : "In"} the order AGENTS.md has them`, added.length ? `I added ${andList(added)}, which it left out` : ""].filter(Boolean).join(" · ");
+    parts = planned.map((p, i) => make(p, String(i + 1)));
+    settle(lead, { content: `Shared the work among ${parts.length} agents`, results: parts.map((p) => `${p.stage}. ${p.role}`) });
+    doing = "working";
+    let parents = [lead];
+    for (const stage of stagesOf(parts)) {
+      const before = done();
+      await Promise.all(stage.map((p) => work(p, before, parents)));
+      if (stale()) return { text, trace: trace(), spoken: "" };
+      const able = stage.filter((p) => p.state === "done");
+      if (!able.length) break; // nothing for the next one to go on from
+      parents = able.map((p) => p.at);
+      // ---- graph: what no one found, and what two of them say differently, is told to all who come after.
+      const looked = done().filter((p) => p.said.size);
+      const none = looked.length && !parts.some((p) => p.state === "waiting" && p.job === "look") ? missingFrom(needs, looked.flatMap((p) => [...p.said.values(), p.handedOn])) : [];
+      clash = conflicts(done().filter((p) => p.job !== "check").map((p) => ({ role: p.role, text: p.handedOn })));
+      notes = [none.length ? `Nobody found anything about ${whats(none)}. Say so; don't make it up.` : "", clash.length ? `These don't agree: ${clash.join("; ")}. Say which is right, and by which site.` : ""].filter(Boolean);
+      if (!cloud) text = asWritten();
+      tell();
+    }
+    const finished = done();
+    if (!finished.length) return { text: NO_MODEL, trace: trace(), spoken: NO_MODEL };
+    let joined: string;
+    let doneBy: "agents" | "model" = "agents";
+    let wrote: ThoughtStep = { label: "Put their work together", description: "What was asked for first, as the agents wrote it", kind: "write" };
+    // One of them made it, it has all the task asks for and no one would change it: written again, it could only get worse.
+    const { made, checked } = readout(finished);
+    const ready = made.length === 1 && made[0].job === "make" && !clash.length && checked.every((p) => p.mute || approved(p.text)) && needs.every((n) => met(n, made[0].text));
+    if (cloud && finished.length > 1 && !ready) {
+      doing = "joining";
+      joined = thought("aggregate", "Writing the reply from all of their work", { parents, active: true, detail: writerLabel() });
+      tell();
+      const result = await llm.generate(joinTurns(said ? `${task}\n\nSaid before it:\n${said}` : task, finished.map((p) => ({ ...p, text: p.handedOn })), { needs, notes }), (piece) => void (text += piece), { signal: run.signal, cloudOnly: true }).catch(() => null);
+      if (stale()) return { text, trace: trace(), spoken: "" };
+      text = result?.text.trim() || asWritten();
+      if (result?.text.trim()) doneBy = "model";
+      if (result) wrote = { label: `${result.cloud ?? writerLabel()} put their work together`, description: `about ${result.tokens} tokens · in the cloud`, kind: "write" };
+      settle(joined, { content: "Put their work together", failed: !result, detail: wrote.description });
+      // Lost in the writing: only what is missing is asked for, not all of it again.
+      const lost = needs.filter((n) => (isNamed(n) || n.kind === "table") && !met(n, text) && finished.some((p) => met(n, p.handedOn)));
+      if (result && lost.length && repairs > 0) {
+        const fix = thought("refine", `Adding ${whats(lost)}, which the reply left out`, { parents: [joined], active: true });
+        const have = finished.flatMap((p) => (lost.some((n) => n.kind === "table" && met(n, p.handedOn)) ? [p.handedOn] : lost.flatMap((n) => linesOn((l) => met(n, l), [p.handedOn], 6))));
+        const more = await llm.generate(addTurns(text, lost.map((n) => n.what), have), () => undefined, { signal: run.signal, cloudOnly: true }).catch(() => null);
+        if (stale()) return { text, trace: trace(), spoken: "" };
+        if (more?.text.trim()) text = `${text}\n\n${more.text.trim()}`;
+        settle(fix, { content: `Added ${whats(lost)}`, failed: !more });
+        joined = fix;
+      }
+      doing = "working";
+    } else {
+      text = asWritten();
+      joined = thought("aggregate", "Put their work together", { parents, detail: `${finished.length} agents' work, as they wrote it` });
+    }
+    const left = everyPart().map((p) => p.left).filter(Boolean);
+    const lost = parts.filter((p) => p.state !== "done");
+    const sources = [...new Map(parts.flatMap((p) => p.sources).map((s) => [s.url, s])).values()].slice(0, 6);
+    const names = andList([...new Set(finished.map((p) => p.role))]);
+    // Held to what was made: a reviewer who says what is missing hasn't put it in.
+    const body = doneBy === "model" ? text : made.map((p) => (p.job === "look" ? p.handedOn : p.text)).join("\n\n");
+    const cite = needs.find((n) => n.kind === "sources" && !met(n, body));
+    if (cite && sources.length) text = `${text}\n\nSources: ${sources.map((s) => s.url).join(" · ")}`;
+
+    // ---- is it what was asked for? What it lacks is traced to where it first went missing, said, and learned from.
+    const without = needs.filter((n) => !met(n, body) && !(n === cite && sources.length));
+    const gaps = without.map((n) => traced(n, finished));
+    const loose = finished.some((p) => p.said.size) ? unsaid(body, [task, said, ...finished.flatMap((p) => [p.found, ...p.said.values(), p.job === "look" ? "" : p.given])]) : [];
+    const verdict: ThoughtStep[] = [
+      ...(needs.length ? [{ label: without.length ? `Checked it against the task: missing ${whats(without)}` : "Checked it against the task: all there", description: gaps.length ? gaps.map((g) => `${g.missing}: ${sayGap(g)}`).join(" · ") : whats(needs), kind: "think" as const }] : []),
+      ...(loose.length ? [{ label: `${loose.length === 1 ? "One figure isn't" : `${loose.length} figures aren't`} on the sites`, description: "Worked out by an agent, or made up: check before you rely on them", kind: "think" as const, results: loose.slice(0, 6) }] : []),
+    ];
+    if (verdict.length) joined = thought("score", verdict[0].label, { parents: [joined], detail: verdict[0].description, results: gaps.map((g) => `${g.level} · ${g.role || "team"} · ${g.kind}`) });
+    const maker = finished.findLast((p) => p.job === "make");
+    const wrong = [...finished.flatMap((p) => p.wrong.map((kind) => ({ role: p.role, kind }))), ...gaps.filter((g) => g.role).map(({ role, kind }) => ({ role, kind })), ...(maker && loose.length > 2 ? [{ role: maker.role, kind: "unbacked" }] : [])];
+    const score = (finished.filter((p) => !p.wrong.length).length + needs.length - without.length) / (finished.length + needs.length);
+    void learnFrom({ at: new Date().toISOString().slice(0, 19), model: writer, ms: Date.now() - started, roles: [...new Set(finished.map((p) => p.role))], gaps: wrong, score }, everyone.map((a) => a.name)).then((news) => {
+      for (const l of news) thought("learn", l.state === "trial" ? `Trying a new habit for the ${l.role}` : l.state === "kept" ? `Kept a habit that helped the ${l.role}` : `Dropped a habit that didn't help the ${l.role}`, { parents: [joined], detail: LINES[l.kind] });
+    });
+    const unknown = gaps.filter((_, i) => isNamed(without[i]));
+    const fault = broken(body); // said, not left for you to run into
+    const worked = everyPart().filter((p) => p.state === "done").length;
+    ended = "done";
+    return {
+      text: [text, fault ? `The code has a mistake I couldn't put right: ${fault}.` : "", unknown.length ? `Not in it: ${unknown.map((g) => `${g.missing} (${sayGap(g)})`).join(", ")}.` : "", lost.length ? `The ${andList(lost.map((p) => p.role))} couldn't finish.` : "", ...left].filter(Boolean).join("\n\n"),
+      trace: [...trace(), wrote, ...verdict],
+      at: joined,
+      spoken: [`Done. The ${names} worked on it.`, ...left].join(" "),
+      planner: { view: "automations", id, title: worked === 1 ? "One agent worked on this" : `${worked} agents worked on this`, note: `${names[0].toUpperCase()}${names.slice(1)}` },
+      sources: sources.length ? sources : undefined,
+    };
   } finally {
+    over(ended);
     release(run);
-    if (chatStore.state.currentId === watching && chatStore.state.chats.some((c) => c.id === fromId)) select(fromId);
-    setTimeout(next); // after the report is in the chat
+    enter(fromId);
+    setTimeout(next); // after the reply is in the chat
   }
-  const report = done.map((d) => `${d.title}\n${d.text.replace(/\s+/g, " ").slice(0, 240)}`).join("\n\n");
-  const last = done.at(-1);
-  return [
-    `${done.length} of ${team.length} agents worked on "${task}", one conversation each${done.length < team.length ? " (stopped early)" : ""}:`,
-    report,
-    last ? `The ${last.role} handed back:\n${last.text}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
 }
 
 /** Stop what is being written in one conversation (a team's: all of its). Every other one goes on. */
@@ -1311,6 +1844,9 @@ export function stopAll() {
   voice.cancel();
 }
 
+/** A stopped reply's steps, each as far as it got: what never began isn't among them, and nothing is still at work. */
+const ended = (steps: ThoughtStep[]): ThoughtStep[] => steps.filter((s) => s.status !== "pending").map((s) => ({ ...s, status: s.status === "failed" ? s.status : undefined, ...(s.steps ? { steps: ended(s.steps) } : {}) }));
+
 /** End a stopped reply where it got to. */
 function cut(reply: Live) {
   setReply(reply.chatId, null);
@@ -1321,7 +1857,7 @@ function cut(reply: Live) {
     text: partial ? `${partial} …` : "Stopped.",
     at: Date.now(),
     ms: reply.begun ? Date.now() - reply.begun : undefined,
-    trace: timed([...reply.trace.map((s) => ({ ...s, status: undefined })), { label: "Stopped", description: "You stopped Arcanus before it finished." }], reply.times ?? [], Date.now()),
+    trace: [...ended(timed(reply.trace, reply.times ?? [], Date.now())), { label: "Stopped", description: "You stopped Arcanus before it finished." }],
   });
 }
 
@@ -1339,8 +1875,8 @@ export const COMMANDS = [
   { name: "/skill", hint: "Make a skill: /skill <name> <instructions>" },
   { name: "/save", hint: "Save the last reply to .arcanus/saved" },
   { name: "/context", hint: "Show what the last reply read" },
-  { name: "/agents", hint: "Put a team of agents to work, a conversation each: /agents <task>. Alone, lists them" },
-  { name: "/role", hint: "Make this conversation an agent from AGENTS.md: /role <name>, /role none" },
+  { name: "/agents", hint: "Put my agents to work on a task together: /agents <task>. Alone, lists them" },
+  { name: "/role", hint: "Open a session with an agent from AGENTS.md: /role <name>" },
   ...FILE_COMMANDS, // after the older commands, so /re still completes to /remember and /s to /shutdown
   { name: "/help", hint: "List these commands" },
 ];
@@ -1375,6 +1911,14 @@ function command(chatId: string, input: string) {
     voice.unlock();
     const chat = chatStore.state.chats.find((c) => c.id === chatId); // a skill that waited: you may have moved on
     if (chat) void answer(chatId, chat.messages, { id: crypto.randomUUID(), role: "user", text: input, at: Date.now() }, { skill });
+    return;
+  }
+  // The team's work is a reply too: answer() reads the task from it, so it can be tried again like any other.
+  if (name === "/agents" && arg && power.state.on) {
+    voice.unlock();
+    const chat = chatStore.state.chats.find((c) => c.id === chatId);
+    if (chat) void answer(chatId, chat.messages, { id: crypto.randomUUID(), role: "user", text: input, at: Date.now(), files: held.state.files.length ? [...held.state.files] : undefined });
+    releaseHeld();
     return;
   }
   // A command in the Graph of Thought: what you typed, then Arcanus carrying it out (learning, for /teach and /remember).
@@ -1445,21 +1989,14 @@ function command(chatId: string, input: string) {
   }
   if (name === "/agents") {
     if (!arg) return out(roster());
-    if (!power.state.on) return out("Arcanus is off. /run starts it.");
-    voice.unlock();
-    return later(() => orchestrate(chatId, arg));
+    return out("Arcanus is off. /run starts it.");
   }
   if (name === "/role") {
-    const now = chatStore.state.chats.find((c) => c.id === chatId)?.role;
-    if (!arg) return out(now ? `This conversation is the ${now} agent. /role none makes it Arcanus again.` : roster());
-    if (/^(none|off|arcanus)$/i.test(arg)) {
-      write(chatId, (c) => ({ ...c, role: undefined }));
-      return out("This conversation is Arcanus itself again.");
-    }
+    if (!arg) return out(roster());
     const role = workspace.state.agents.find((a) => a.name === slug(arg));
     if (!role) return out(`There's no ${arg} in ${HOME}/AGENTS.md.\n\n${roster()}`);
-    write(chatId, (c) => ({ ...c, role: role.name }));
-    return out(`This conversation is now the ${role.name} agent: ${role.description}`);
+    showPlanner("automations", { id: plannerChat.startAgent(role.name) }, true);
+    return out(`Opened a session with the ${role.name} in the Planner's Automations tab: ${role.description}`);
   }
   if (name === "/context") {
     const where = `Workspace: ${workspace.state.name || "not ready"} · ${workspace.state.skills.length} skills in ${HOME}/skills`;
@@ -1482,7 +2019,9 @@ function command(chatId: string, input: string) {
 
 /** Send a message from the composer, at any time: while its conversation is being answered it waits in line (queued).
  *  Returns false only when there is nothing to send. */
-export function send(text: string) {
+/** Say `text` to Arcanus in the conversation on screen. `follow`: it goes on from the answer it is typed under, so it stays in
+ *  that conversation, whatever it is about. */
+export function send(text: string, follow = false) {
   const current = currentChat();
   const trimmed = text.trim().slice(0, MAX);
   if (!current || !trimmed) return false;
@@ -1514,7 +2053,7 @@ export function send(text: string) {
   viaVoice = false;
   const run = (chat: Chat) => {
     viaVoice = spoken;
-    void answer(chat.id, chat.messages, message, { reading, mayMove: true });
+    void answer(chat.id, chat.messages, message, { reading, mayMove: !follow });
   };
   if (busy(current.id)) wait(current.id, trimmed, run);
   else run(current);
@@ -1539,15 +2078,138 @@ plannerChat.tell = (text, from, card) => {
 plannerChat.here = () => answering || chatStore.state.currentId;
 
 plannerChat.open = (id) => {
-  if (!chatStore.state.chats.some((c) => c.id === id)) return false;
-  select(id);
-  openPane("chat");
+  const chat = chatStore.state.chats.find((c) => c.id === id);
+  if (!chat) return false;
+  if (isSession(chat)) showPlanner("automations", { id }, true);
+  else {
+    select(id);
+    openPane("chat");
+  }
   return true;
 };
 
 /** What you said, commands aside: something you have to do in it can be suggested in the Planner (planner/ideas.ts). */
 plannerChat.said = (since) =>
-  chatStore.state.chats.flatMap((chat) => chat.messages.filter((m) => m.role === "user" && !m.kind && m.at > since && !m.text.startsWith("/")).map((m) => ({ text: m.text, at: m.at, chat: chat.id })));
+  chatStore.state.chats.flatMap((chat) => chat.messages.filter((m) => m.role === "user" && !m.kind && !m.brief && m.at > since && !m.text.startsWith("/")).map((m) => ({ text: m.text, at: m.at, chat: chat.id })));
+
+// ------------------------------------------------------------------ the Automations tab (modules/planner)
+
+/** What a message to a session is answered with: not what is open on your screen, unless it is about that. */
+function apart(text: string): Reading {
+  const here: Reading = { ...readingNow([]), pinned: null, alone: true };
+  const desk = deskRef(here);
+  return aboutOpen(text, desk.paths, desk.artifact) ? here : { ...here, quiet: [...here.quiet, ...ide.state.tabs.map((t) => t.path), runningArtifact(pane.state)].filter(Boolean) };
+}
+const sessionOf = (id: string) => {
+  const chat = chatStore.state.chats.find((c) => c.id === id && isSession(c));
+  if (!chat) throw new Error("That session was deleted.");
+  return chat;
+};
+const OFF = "I'm switched off. Start me with /run first.";
+
+plannerChat.runTeam = (task, picked) => {
+  if (!power.state.on) throw new Error(OFF);
+  if (!workspace.state.agents.length) throw new Error("There is no one on the team yet. Add an agent first.");
+  const id = crypto.randomUUID();
+  const lead = newSession(titleOf(task, 40), { auto: id });
+  const message: Msg = { id: crypto.randomUUID(), role: "user", text: `/agents ${task}`.slice(0, MAX), at: Date.now() };
+  void answer(lead, [], message, { quiet: true, reading: apart(task), auto: { id, picked } }).then(() => {
+    const auto = automations.state.all.find((a) => a.id === id);
+    // Told in the chat when you have gone elsewhere: in the Planner you see it.
+    if (auto && auto.state !== "stopped" && runningArtifact(pane.state) !== PLANNER)
+      plannerChat.tell(auto.state === "done" ? `My agents are done with “${titleOf(task)}”.` : `My agents couldn't do “${titleOf(task)}”.`, lead, { view: "automations", id, title: titleOf(task), note: auto.state === "done" ? "Done" : "Not done" });
+  });
+  return id;
+};
+plannerChat.stopTeam = (id) => {
+  const auto = automations.state.all.find((a) => a.id === id);
+  if (auto?.state === "working") halt(auto.from);
+};
+plannerChat.stopIn = halt;
+plannerChat.startAgent = (role) => newSession("Untitled", { role }); // named by what you say first
+plannerChat.sendTo = (id, text) => {
+  const chat = sessionOf(id), said = text.trim().slice(0, MAX);
+  if (!said) return;
+  if (busy(id) && isStop(said)) return halt(id);
+  if (!power.state.on) throw new Error(OFF);
+  if (/^\/(?!agents\s)\w/i.test(said)) throw new Error("Commands are for the chat. Here, only /agents works.");
+  const message: Msg = { id: crypto.randomUUID(), role: "user", text: said, at: Date.now() };
+  const run = (to: Chat) => void answer(to.id, to.messages, message, { quiet: true, yours: true, reading: apart(said) });
+  if (busy(id)) wait(id, said, run);
+  else run(chat);
+};
+plannerChat.unsend = unqueue;
+plannerChat.removeSession = (id) => {
+  const chat = sessionOf(id);
+  if (teams.has(id)) throw new Error("Its automation is still at work. Stop that first.");
+  if (replyIn(id)) halt(id);
+  const gone = dropSessions([id]);
+  plans.undoable(`Deleted “${chat.title === "Untitled" ? "New session" : chat.title}”`, async () => bringSessions(gone));
+};
+plannerChat.removeAutomation = (id) => {
+  const auto = automations.state.all.find((a) => a.id === id);
+  if (!auto) return;
+  plannerChat.stopTeam(id);
+  const goes = goesWith(auto, automations.state.all);
+  goes.forEach((chat) => replyIn(chat) && halt(chat)); // a word of yours still being answered in one
+  const sessions = dropSessions(goes), gone = dropAutomations([id]);
+  plans.undoable(`Deleted “${titleOf(auto.task)}”`, async () => (bringSessions(sessions), putBack(gone)));
+};
+
+/** A step without its output, which the tab doesn't show. */
+const slim = ({ label, description, results, status, kind, ms, steps }: ThoughtStep): ThoughtStep => ({ label, description, results, status, kind, ms, steps: steps?.map(slim) });
+const SHOWN = 60; // messages of a session, the last ones
+let watching = { id: "", to: "" };
+let shownOf: { chat: Chat; to: string; messages: SessionMsg[] } | null = null;
+/** What a session holds, as the tab shows it. Worked out again only when it changed. */
+function messagesOf(chat: Chat, to: string): SessionMsg[] {
+  if (shownOf?.chat === chat && shownOf.to === to) return shownOf.messages;
+  const said = chat.messages.filter((m) => !m.kind);
+  const at = said.findIndex((m) => m.id === to);
+  const some = !to ? said.slice(-SHOWN) : at < 0 ? [] : said.slice(at, said[at + 1]?.role === "assistant" ? at + 2 : at + 1);
+  const messages = some.map(({ id, role, text, at, brief, ms, trace, sources }): SessionMsg => ({ id, role, text: role === "user" ? text.replace(/^\/agents\s+/i, "") : text, at, brief, ms, trace: trace?.map(slim), sources }));
+  shownOf = { chat, to, messages };
+  return messages;
+}
+/** Keep the session on screen in the Automations tab up to date. */
+function showSession() {
+  const { id, to } = watching;
+  const chat = id ? chatStore.state.chats.find((c) => c.id === id) : undefined;
+  const reply = id ? replyIn(id) : undefined;
+  const ours = reply && (!to || reply.to === to) ? reply : undefined;
+  const was = session.state.open;
+  const now = chat ? { id, title: chat.title, role: chat.role, auto: chat.auto, chat: isSession(chat) ? undefined : (true as const), messages: messagesOf(chat, to), busy: to ? !!ours : busy(id) && power.state.on, waiting: queued.state.items.filter((w) => w.chatId === id && !to).map(({ id, text }) => ({ id, text })) } : null;
+  if (session.state.id !== id || now?.messages !== was?.messages || JSON.stringify({ ...now, messages: 0 }) !== JSON.stringify({ ...was, messages: 0 })) session.set({ id, open: now });
+  if (ours || writingIn.state.now) writingIn.set({ now: ours ? { id, text: ours.text, trace: ours.trace.map(slim), begun: ours.begun } : null });
+}
+plannerChat.watch = (id, to = "") => {
+  watching = { id, to };
+  showSession();
+};
+for (const store of [chatStore, live, queued, power]) store.subscribe(showSession);
+
+/** The agents' sessions as the tab lists them, set only when one of them changed. */
+function showAgents() {
+  const agents = chatStore.state.chats.filter((c) => c.role).map((c) => {
+    const writing = replyIn(c.id);
+    const last = c.messages.at(-1);
+    const text = writing?.text || (c.messages.findLast((m) => m.role === "assistant")?.text ?? "");
+    // The end of what is being written, the start of what is done.
+    return { id: c.id, role: c.role!, auto: c.auto, title: c.title, said: writing ? inWords(text.slice(-260)).slice(-200) : inWords(text.slice(0, 400)).slice(0, 200), at: last?.at ?? 0, working: !!writing };
+  });
+  if (JSON.stringify(agents) !== JSON.stringify(teamAtWork.state.agents)) teamAtWork.set({ agents });
+}
+/** A few times a second at most: every word of every reply comes by here. */
+let looking = 0;
+const showSoon = () => {
+  looking ||= window.setTimeout(() => {
+    looking = 0;
+    showAgents();
+  }, 200);
+};
+chatStore.subscribe(showSoon);
+live.subscribe(showSoon);
+if (typeof window !== "undefined") showSoon(); // those there are, when this file is loaded again in development
 
 const QUIET = 20_000;
 /** Nothing is being written or said, and you have sent nothing for a while: a job of the clock's can take its turn. */
@@ -1562,10 +2224,7 @@ plannerChat.ask = async (title, text, into) => {
   if (!power.state.on) throw new Error("I was switched off before it ran.");
   let id = chatStore.state.chats.find((c) => c.id === into)?.id;
   if (!id) {
-    const { currentId, replyTo, editingId } = chatStore.state;
-    id = newChat(title.slice(0, 40));
-    select(currentId); // you stay where you are, in the middle of what you were writing
-    chatStore.set({ replyTo, editingId });
+    id = newBehind(title.slice(0, 40));
   }
   const message: Msg = { id: crypto.randomUUID(), role: "user", text: text.slice(0, MAX), at: Date.now() };
   // What is open on screen when it runs is not what it is about, and neither is the chat it was asked for in.
@@ -1600,11 +2259,13 @@ export function retry() {
   void answer(current.id, kept.slice(0, lastUser), kept[lastUser]);
 }
 
-/** Delete at once (undo is offered), stopping the reply first if it was being written into what goes. */
+/** Delete at once (undo is offered), stopping the reply first if it was being written into what goes. Every conversation
+ *  is the agents' too, with the automations they were part of. */
 export function discard(what: Removal) {
   if (what.kind === "all") stopAll();
   else if (what.kind === "chat" && (replyIn(what.id) || teams.has(what.id))) halt(what.id);
-  remove(what);
+  const gone = what.kind === "all" ? dropAutomations() : [];
+  remove(what, () => putBack(gone));
   if (what.kind !== "message") releaseHeld();
 }
 

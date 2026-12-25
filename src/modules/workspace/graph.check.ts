@@ -1,7 +1,7 @@
 // Run: node src/modules/workspace/graph.check.ts
 // The commit graph's lanes: a straight history, a merge, and two branches from one commit.
 import assert from "node:assert/strict";
-import { lanes } from "./graph.ts";
+import { lanes, onRemote } from "./graph.ts";
 
 // C -> B -> A: one lane, a line between each pair of dots, none above the newest or below the root.
 const line = lanes([
@@ -37,5 +37,13 @@ const tips = lanes([
 assert.deepEqual(tips.rows.map((r) => r.col), [0, 1, 0]);
 assert.deepEqual(tips.rows[1].top, [[0, 0]]); // F's lane passes M, nothing comes down to M
 assert.deepEqual(tips.rows[2].top, [[0, 0], [1, 0]]);
+
+// B is on origin, so A is too; C, on the local branch only, has no page there.
+const history = [
+  { hash: "C", parents: ["B"], refs: ["HEAD -> main", "tag: v1/beta"] },
+  { hash: "B", parents: ["A"], refs: ["origin/main"] },
+  { hash: "A", parents: [], refs: [] },
+];
+assert.deepEqual(["C", "B", "A"].map((h) => onRemote(history, h)), [false, true, true]);
 
 console.log("graph ok");

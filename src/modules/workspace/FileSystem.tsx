@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BookPlus, Bot, Check, ChevronsDownUp, CodeXml, FilePlus, FolderPlus, FolderTree, GitBranch, GitGraph, House, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookPlus, Check, ChevronsDownUp, CodeXml, FilePlus, FolderPlus, FolderTree, GitBranch, House, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { chatLine, closeDock, closePane, dockShown, editorInArtifacts, openArtifact, pin, toggleExpand, usePlace, pane, type Section } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
@@ -17,12 +17,11 @@ import { source, sourceGit } from "./source";
 import { exec } from "./run";
 import { Tree } from "./Tree";
 
-/** The File System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, use
- *  git, and manage the agents. `agents`: that view, handed in by the composition root (it is the chat's). `dock`: the
- *  bottom panel (the terminal, the Graph of Thought), drawn here only while this pane draws the editor too. */
-export function FileSystem({ agents, dock }: { agents?: ReactNode; dock?: ReactNode }) {
+/** The File System: browse the workspace and Arcanus's own source, edit files in tabs, run commands and skills, and use
+ *  git. `dock`: the bottom panel (the terminal, the Graph of Thought), drawn here only while this pane draws the editor too. */
+export function FileSystem({ dock }: { dock?: ReactNode }) {
   const { home, at, wide, front } = usePlace("files");
-  return home ? <FileSystemPane at={at} wide={wide} front={front} agents={agents} dock={dock} /> : null;
+  return home ? <FileSystemPane at={at} wide={wide} front={front} dock={dock} /> : null;
 }
 
 const baseName = (path: string) => path.split("/").pop() ?? path;
@@ -81,7 +80,7 @@ function MenuBar({ menus }: { menus: [string, Item[]][] }) {
   );
 }
 
-function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null; wide: boolean; front: boolean; agents?: ReactNode; dock?: ReactNode }) {
+function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: boolean; front: boolean; dock?: ReactNode }) {
   const kind = useStore(workspace, (s) => s.kind);
   const name = useStore(workspace, (s) => s.name);
   const lost = useStore(workspace, (s) => s.reconnect);
@@ -93,16 +92,10 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
   const tabs = useStore(ide, (s) => s.tabs);
   const active = useStore(ide, (s) => s.active);
   const graphOn = useStore(pane, (s) => s.artifact === "knowledge-graph");
-  // The views down the pane's head, as the icons of a tab strip. Git's two need the source (localhost).
+  // The views down the pane's head, as the icons of a tab strip. Git's needs the source (localhost).
   const views: [OsView, string, LucideIcon][] = [
     ["files", "Files", FolderTree],
-    ...(hasSource
-      ? ([
-          ["changes", "Source control: what changed, commit, pull and push", GitBranch],
-          ["graph", "Git graph: the history", GitGraph],
-        ] as [OsView, string, LucideIcon][])
-      : []),
-    ["agents", "Agents: the team in AGENTS.md and their conversations", Bot],
+    ...(hasSource ? ([["changes", "Source control: what changed, commit, pull and push, and the history", GitBranch]] as [OsView, string, LucideIcon][]) : []),
   ];
   const picked = useStore(ide, (s) => s.view);
   const view = views.some(([id]) => id === picked) ? picked : "files";
@@ -138,7 +131,7 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
   const swap = (run: () => Promise<unknown>) =>
     act(async () => {
       await run();
-      ide.set({ dir: "", tabs: [], active: "", activeRight: "", focus: 0 });
+      ide.set({ dir: "", tabs: [], active: "", activeRight: "", focus: 0, chatIn: 0 });
       ide.set({ back: [], forward: [] }); // the folders visited were in the root being left
     });
   /** Bring the folder list into view (narrow, the editor covers it) for the name field. */
@@ -399,7 +392,7 @@ function FileSystemPane({ at, wide, front, agents, dock }: { at: Section | null;
         <div className="fs-work">
           <div className="fs-main">
             <div className="fs-files" role="tabpanel" aria-label={views.find(([id]) => id === view)?.[1].split(":")[0]}>
-              {view === "files" ? explorer : view === "agents" ? agents : <Git changes={view === "changes"} graph={view === "graph"} />}
+              {view === "files" ? explorer : <Git />}
             </div>
             {split ? <Center /> : null}
             {split && view === "files" && !tabs.length ? (

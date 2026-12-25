@@ -46,6 +46,13 @@ export function unread<M extends Line>(messages: M[], seen: string): M[] {
   return fresh.slice(Math.max(fresh.findLastIndex((m) => m.role === "user"), 0));
 }
 
+/** The same on the search engine's page, where what you ask under an answer goes on from it: all of it from `first` (the id
+ *  of the question it began with) on, while that is in this conversation. */
+export function followed<M extends Line>(messages: M[], seen: string, first: string): M[] {
+  const from = first ? messages.findIndex((m) => m.id === first) : -1;
+  return from < 0 ? unread(messages, seen) : messages.slice(from).filter((m) => m.kind !== "boot");
+}
+
 const bare = (word: string) => word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** A name in parts, with the letters you typed told apart: "Mount Fuji" for "mou fu" is [Mou]nt [Fu]ji. */
 export function lettered(name: string, typed: string): { text: string; on: boolean }[] {

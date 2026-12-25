@@ -1,4 +1,5 @@
 import { ArrowRight, ArrowUp, ArrowUpRight, Plus, Wifi, WifiOff } from "lucide-react";
+import { Sky } from "@/shared/ui/sky";
 import { FOOT, GUIDES, PARTS, QUESTIONS, ROOMS, SECTIONS, SIGN_IN, START } from "./content";
 import { DotSphere } from "./DotSphere";
 import { Reply } from "./Reply";
@@ -22,18 +23,6 @@ function Shot({ name, alt, width, height, sizes, eager = false }: { name: string
   );
 }
 
-/** The sky the page moves over: four patches of colour, each adrift at its own pace (landing.css). */
-function Sky() {
-  return (
-    <div className="lp-sky" aria-hidden>
-      <i />
-      <i />
-      <i />
-      <i />
-    </div>
-  );
-}
-
 function Mark() {
   return (
     <span className="lp-mark">
@@ -48,7 +37,7 @@ function Mark() {
 export function LandingPage() {
   return (
     <div className="landing">
-      <Sky />
+      <Sky adrift />
       <a className="lp-skip" href="#main">
         Skip to the page
       </a>

@@ -1,12 +1,12 @@
 // The window's layout: three sections, left, center and right, each showing one page (the Artifacts or the File
 // System) or none. The Artifacts page is tabbed: `artifact` is the tab it shows, and the chat is one of its tabs, which
-// is also built into the AR Engine, floating over it, and is a column of the code editor while it is open (`chat`). Any page fits any section, and any page can be closed: with the center empty, a side's page fills it until the center has one again. A side section can be expanded over the center; the center's page then moves to the other side, and that
+// is also built into the AR Engine, floating over it, and is in the code editor while it is open (`chat`): a column at its right, or a tab among its files (`chatTab`). Any page fits any section, and any page can be closed: with the center empty, a side's page fills it until the center has one again. A side section can be expanded over the center; the center's page then moves to the other side, and that
 // side's own page waits behind it until the side is collapsed. On a phone one page is in front (`front`); the others wait.
 // Also the page or file Arcanus reads with every message.
 import { Store, useStore } from "./store";
-import { AR_ENGINE, CHAT, chatClosed, chatOpened, chatShown, chatTabbed, closed, EDITOR, editorInArtifacts, GRAPH, hasBar, hasChat, offChat, onlyChat, picked, placed, sectionOf, SETTINGS, settingsClosed, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
+import { AR_ENGINE, CHAT, chatClosed, chatMoved, chatOpened, chatShown, chatTabbed, closed, EDITOR, editorInArtifacts, GRAPH, hasBar, hasChat, offChat, onlyChat, picked, placed, sectionOf, SETTINGS, settingsClosed, shifted, shownAt, THOUGHTS, toggled, type Docked, type Page, type Section, type Side, type View } from "./sections";
 
-export { AR_ENGINE, barFor, CHAT, chatBuiltIn, chatDocks, chatShown, EDITOR, editorInArtifacts, GRAPH, runningArtifact, sectionOf, SECTIONS, SETTINGS, shownAt, THOUGHTS } from "./sections";
+export { AR_ENGINE, barFor, CHAT, chatBuiltIn, chatDocks, chatInTabs, chatShown, EDITOR, editorInArtifacts, GRAPH, runningArtifact, sectionOf, SECTIONS, SETTINGS, shownAt, THOUGHTS } from "./sections";
 export type { Docked, Page, Section, Side } from "./sections";
 
 /** A page that can be closed: every page. */
@@ -15,6 +15,7 @@ export type PaneName = Page;
 export type Pinned = { label: string; text: string; href?: string };
 
 const ARTIFACT_KEY = "arcanus.artifact";
+const CHAT_TAB_KEY = "arcanus.chat-tab";
 
 /** `artifact`: the Artifacts page's open tab, a file's name ("search-engine.html") or a built-in page ("knowledge-graph", "chat", "settings" or "editor"); "" is the AR Engine's.
  *  `artifactBack`: the last tab that isn't the editor, the chat or Settings, so closing the editor's place doesn't land on the first tab.
@@ -31,6 +32,8 @@ export const pane = new Store<State>({
   narrow: false, // read below, once there is a window
   left: null,
   chat: true,
+  chatTab: false,
+  chatFront: true,
   center: "artifacts",
   right: "files",
   expanded: null,
@@ -72,6 +75,16 @@ export const pickArtifact = (id: string) => (id === CHAT && phone() ? openPane(C
 /** The chat's tab in the strip, pressed: a chat closed beside the artifact in use comes back beside it. */
 export const pressChatTab = () => (phone() ? openPane(CHAT) : pane.set(chatTabbed(pane.state)));
 
+/** Put the chat among the code editor's tabs, or back in the column at their right. Where it is, is kept on this device. */
+export function moveChat(toTabs: boolean) {
+  pane.set(chatMoved(pane.state, toTabs));
+  try {
+    localStorage.setItem(CHAT_TAB_KEY, toTabs ? "1" : "");
+  } catch {
+    /* storage blocked: it lasts until the next visit */
+  }
+}
+
 /** Close the Settings tab: back to where it was opened from. */
 export const closeSettings = () => pane.set(settingsClosed(pane.state, phone()));
 
@@ -108,11 +121,12 @@ export const closeDock = () => pane.set({ dock: false });
 /** It is on screen: open, and the code editor is there to have it. */
 export const dockShown = (s: State) => s.dock && (!editorInArtifacts(s) || (s.artifact === EDITOR && !!shownAt(s, "artifacts") && (!s.narrow || s.front === "artifacts")));
 
-/** The tab from the last visit. Called once the page is up: sessionStorage isn't there while the server draws. */
+/** The tab from the last visit, and the chat's place in the code editor. Called once the page is up: sessionStorage isn't there while the server draws. */
 export function restoreArtifactTab() {
   try {
     const saved = sessionStorage.getItem(ARTIFACT_KEY);
     if (saved && !pane.state.artifact) pane.set({ artifact: saved === THOUGHTS ? GRAPH : saved });
+    if (localStorage.getItem(CHAT_TAB_KEY)) pane.set({ chatTab: true });
   } catch {
     /* private mode */
   }

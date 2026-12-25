@@ -8,6 +8,14 @@ export type Commit = { hash: string; parents: string[] };
 export type Segment = [from: number, to: number];
 export type Row = { col: number; top: Segment[]; bottom: Segment[] };
 
+/** Whether `hash` is on the remote: a remote branch's commit ("origin/main"), or one that leads to it. */
+export function onRemote(commits: (Commit & { refs: string[] })[], hash: string) {
+  const pushed = new Set<string>();
+  // Newest first, so a commit is marked before its parents are reached.
+  for (const c of commits) if (pushed.has(c.hash) || c.refs.some((r) => !/^(?:HEAD -> |tag: )/.test(r) && r.includes("/"))) [c.hash, ...c.parents].forEach((h) => pushed.add(h));
+  return pushed.has(hash);
+}
+
 export function lanes(commits: Commit[]): { rows: Row[]; width: number } {
   let open: (string | null)[] = []; // what each lane is waiting for: the next commit it leads to
   let width = 1;

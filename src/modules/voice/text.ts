@@ -8,6 +8,18 @@ const siteName = (url: string) => {
   return labels.length > 1 ? labels[labels.length - 2] : labels[0];
 };
 
+// A file or folder on this computer ("C:\Users\me\Desktop\Next\notes\migrations"): said by its name, never by its folders.
+// A segment may hold spaces ("Microsoft VS Code"), but not a comma, a colon, a bracket or a full stop that ends a sentence.
+const SEGMENT = String.raw`(?:[^\\/\n<>"|?*,;:()[\]{}.]|\.(?!\s|$))+`;
+const WIN_PATH = new RegExp(String.raw`(?<![\p{L}\d])[A-Za-z]:\\${SEGMENT}(?:[\\/]${SEGMENT})*`, "gu");
+const FILE_EXT = /\.(?:md|txt|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|xml|html?|css|[jt]sx?|py|png|jpe?g|gif|svg|webp|mp[34]|wav|zip|log|lnk|exe|msi)$/i;
+/** What a path is called aloud: its last name, with the extension and the underscores and dashes a person doesn't say. */
+const nameOfPath = (path: string) => {
+  const last = (path.split(/[\\/]/).pop() ?? "").replace(FILE_EXT, "");
+  return last.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim() || "that folder";
+};
+const pathsSaid = (text: string) => text.replace(WIN_PATH, (path) => nameOfPath(path));
+
 // A sum ("12 * 4 = 48") in words: the marks would be dropped or skipped. Only beside an equals sign, where "-" is surely minus.
 const SIGNS: Record<string, string> = { "*": "times", "×": "times", "/": "divided by", "÷": "divided by", "+": "plus", "-": "minus", "^": "to the power of", "=": "equals" };
 const sums = (text: string) => (/\d\)* = -?\d/.test(text) ? text.replace(/(?<=[\d)%]) ([*×/÷+^=-]) (?=[\d(-])/g, (_, sign: string) => ` ${SIGNS[sign]} `) : text);
@@ -55,12 +67,13 @@ const times = (text: string) =>
  * unsaid; one inside a sentence is called by its site's name.
  */
 export function forSpeech(text: string): string {
-  const said = sums(text)
+  const said = sums(pathsSaid(text))
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/<\/?(?:b|strong|i|em|u|s|del|strike|code|br|p|div|span|sup|sub|mark|small|font)\b[^>]*>|\[\d{1,2}\](?!\()/gi, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(new RegExp(`(^|:)\\s*(?:${LINK.source})[.!?]*\\s*$`, "i"), (_, colon: string) => (colon ? "." : ""))
     .replace(LINK, siteName)
+    .replace(/(?<=[\p{L}\d])_+(?=[\p{L}\d])/gu, " ") // "lendy_notes" is two words, not "lendynotes"
     .replace(/[*_#`>~|]/g, "");
   return times(said).replace(/\s+/g, " ").trim();
 }

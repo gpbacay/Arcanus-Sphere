@@ -15,6 +15,12 @@ assert.equal(forSpeech("Opened it in your browser: https://www.youtube.com/resul
 assert.equal(forSpeech("https://www.youtube.com/results?search_query=asmr"), "");
 assert.equal(forSpeech("Read more at https://en.wikipedia.org/wiki/Some_page."), "Read more at wikipedia.");
 assert.equal(forSpeech("Try www.github.com/gpbacay or ask me."), "Try github or ask me.");
+// A file or folder is said by its name, never by the folders it is in (the search engine's replies carry full paths).
+assert.equal(forSpeech("1. 20261113020000_lendy_notes, in C:\\Users\\Administrator\\Desktop\\Next\\Lenbook\\apps\\api\\prisma\\migrations"), "1. 20261113020000 lendy notes, in migrations");
+assert.equal(forSpeech("notebook, in C:\\Users\\Administrator\\AppData\\Local\\Programs\\Microsoft VS Code\\5333c1dd67\\resources\\app\\extensions\\markdown-math"), "notebook, in markdown math");
+assert.equal(forSpeech("Found it: C:\\Users\\me\\Documents\\Budget 2026.xlsx. Say open it and I will."), "Found it: Budget 2026. Say open it and I will.");
+assert.equal(forSpeech("See C:\\Users\\me\\notes\\todo.md, then (line 4) it."), "See todo, then (line 4) it.");
+assert.equal(forSpeech("Read https://en.wikipedia.org/wiki/Some_page and C:\\x\\y."), "Read wikipedia and y.");
 // Times are said as a person says them. "10:00" was read "ten, zero zero": the voice stops at a colon.
 for (const [text, said] of [
   ["“Meeting” is on your calendar, today from 10:00 PM to 11:00 PM, Sir.", "“Meeting” is on your calendar, today from 10 to 11 PM, Sir."],

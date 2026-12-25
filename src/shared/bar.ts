@@ -26,7 +26,9 @@ export type Finder = {
 export type Rect = { x: number; y: number; width: number; height: number };
 /** `anchor`: what the field's place is measured from; `at`: the field inside it (a sealed page's own coordinates), or null
  *  when the anchor is the field. `text`: what the field shows at rest; `filled`: there is something for × to clear. */
-export type Bar = { finder: Finder; anchor: () => HTMLElement | null; at: Rect | null; text: string; filled: boolean };
+/** `column`: where the artifact's results start and how wide they are (same frame as `at`), so the answer lines up with them.
+ *  `y` and `height`: the part of the page they scroll in, of one that has the answer scroll with them (pageScroll). */
+export type Bar = { finder: Finder; anchor: () => HTMLElement | null; at: Rect | null; text: string; filled: boolean; column?: { x: number; width: number; y?: number; height?: number } | null };
 
 /** Each artifact's bar, by its id. Kept when the artifact goes, so the bar is in place at once when it comes back. */
 export const bars = new Store<Record<string, Bar | undefined>>({});
@@ -41,6 +43,12 @@ export function showInBar(artifact: string, now: Partial<Pick<Bar, "text" | "fil
 
 /** How far under the bar the answer to what you asked reaches, in px, so the artifact puts its own things under that. */
 export const below = new Store({ px: 0 });
+
+/** A page that has the answer among its results (the search engine) scrolls as one with it, whichever of the two you scroll.
+ *  What the page says: how far down it is, null when the answer took it there, and how far down it goes. */
+export const pageScroll = new Store<{ top: number | null; max: number }>({ top: null, max: 0 });
+/** What the answer says: how far down you scrolled it, null when it is the page's to say. */
+export const answerScroll = new Store<{ top: number | null }>({ top: null });
 
 /** The chat's bar stands in for this artifact's own search field. */
 export const standsIn = (artifact: string) => barFor(pane.state) === artifact && !!bars.state[artifact];

@@ -1,8 +1,8 @@
 // Run: node src/shared/pane.check.ts
 import assert from "node:assert/strict";
-import { AR_ENGINE, barFor, CHAT, chatBuiltIn, chatClosed, chatDocks, chatOpened, chatShown, chatTabbed, closed, editorInArtifacts, GRAPH, hasBar, hasChat, onlyChat, EDITOR, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
+import { AR_ENGINE, barFor, CHAT, chatBuiltIn, chatClosed, chatDocks, chatInTabs, chatMoved, chatOpened, chatShown, chatTabbed, closed, editorInArtifacts, GRAPH, hasBar, hasChat, onlyChat, EDITOR, filesDrawEditor, picked, placed, runningArtifact, SETTINGS, settingsClosed, shifted, shownAt, toggled, type View } from "./sections.ts";
 
-const blank = (): View => ({ narrow: false, left: null, center: "artifacts", right: "files", chat: true, thoughts: true, thoughtsMin: false, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
+const blank = (): View => ({ narrow: false, left: null, center: "artifacts", right: "files", chat: true, chatTab: false, chatFront: true, thoughts: true, thoughtsMin: false, expanded: null, artifact: "", artifactBack: "", front: "chat", settings: null });
 
 // The chat is a column of the code editor while it is open, and is closed there without leaving it. Opened by its tab, the two
 // are together again; closed from its tab, it stays closed.
@@ -15,6 +15,21 @@ assert.deepEqual([chatShown(s), s.artifact], [true, CHAT]);
 s = { ...s, ...picked(s, EDITOR) };
 assert.deepEqual([chatShown(s), s.artifact], [true, EDITOR]);
 assert.equal(chatShown({ ...chatClosed(s, false), artifact: EDITOR }), false);
+
+// Moved in among the files, it is one of the editor's tabs: hidden behind the file that is shown, and in front again by its own
+// tab, the sidebar's button or being moved back to the right. Closed, it opens where it was.
+s = chatMoved({ ...blank(), ...picked(blank(), EDITOR) }, true);
+assert.deepEqual([chatInTabs(s), chatShown(s), s.front], [true, true, CHAT]);
+const behind: View = { ...s, chatFront: false };
+assert.deepEqual([chatInTabs(behind), chatShown(behind)], [true, false]);
+for (const to of [chatOpened(behind, false), chatTabbed(behind), toggled(behind, CHAT, false)]) assert.deepEqual([chatInTabs(to), chatShown(to), to.artifact], [true, true, EDITOR]);
+assert.equal(chatTabbed(s).artifact, CHAT); // in front already: its whole tab
+assert.deepEqual([chatInTabs(chatMoved(behind, false)), chatShown(chatMoved(behind, false))], [false, true]);
+assert.deepEqual([chatInTabs(chatClosed(s, false)), chatShown(chatOpened(chatClosed(s, false), false)), chatOpened(chatClosed(s, false), false).chatTab], [false, true, true]);
+// From the chat's own tab it goes beside the code; a file in front hides it from no other artifact, or on a phone.
+s = chatMoved({ ...blank(), ...picked(blank(), CHAT) }, false);
+assert.deepEqual([s.artifact, chatShown(s), chatInTabs(s)], [EDITOR, true, false]);
+assert.deepEqual([chatShown({ ...behind, artifact: AR_ENGINE }), chatInTabs({ ...behind, narrow: true })], [true, false]);
 
 // It is built into the AR Engine: there whatever was closed elsewhere, as long as the pane is. The sidebar's button, which
 // closes it elsewhere, opens its tab from there, and comes back.

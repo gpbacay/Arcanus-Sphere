@@ -8,7 +8,7 @@
 // In the artifact (seal.ts gives every page these):
 //   arcanus.on(topic, (data) => …)         topics: "mind", "search", "gps", "orb", "live" (after arcanus.call("live.watch")),
 //                                           "bar" (the chat's bar stands in for this page's search field, shared/bar.ts),
-//                                           and "plan", which only the Planner is told, and "pc", only the search engine
+//                                           and "plan", which only the Planner is told, and "pc" and "slide", only the search engine
 //   await arcanus.modules(name, [paths])    a library's ES modules, linked inside the page: "three" and its addons (MODULES)
 //   await arcanus.call(name, ...args)       calls:
 //     the CALLS below                       the search engine, the browser and its tabs, the map, the mind, a file to open
@@ -16,6 +16,7 @@
 //     "video.play" | "search.picture" | …    what was found on the web or this computer, for the search engine alone (SEARCH_CALLS)
 //     "bar.place" | "bar.focus"             where this page's search field is, and the cursor in the bar that stands there:
 //                                           for the pages the bar can find things in (./finders.ts)
+//     "bar.scroll"                          how far down its results are, for the answer drawn at the head of them
 //     "store.get" | "store.set" | …         what this artifact keeps, in its own file on this device (storeCall)
 //     every call a script can make          Arcanus's files and tools (modules/codemode: "fs.read", "memory.list",
 //                                           "tools.<name>" …; "/script" lists them), once you allow this artifact
@@ -37,14 +38,14 @@ import { openDocument, openInstalled } from "@/modules/device";
 import { engine, findTyped, openFound, pc, runSearch } from "@/modules/search";
 import { browser, closeTab, go, live, liveInput, liveNav, liveResize, newTab, picture, pickTab, player, playVideo, readLive, reload, SEARCH, searchMore, setStage, step, watchLive, type Stage } from "@/modules/web";
 import { located, openFile, readArtifactData, saveArtifact, shortPath, writeArtifactData, type FindOptions } from "@/modules/workspace";
-import { bars, below, dropBar, focusBar, offerBar, standsIn } from "@/shared/bar";
+import { answerScroll, bars, below, dropBar, focusBar, offerBar, pageScroll, standsIn } from "@/shared/bar";
 import { mapTile, online, watchNet } from "@/shared/net";
 import { cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
 import { barAsk, FINDERS } from "./finders";
 import { linkModules } from "./modules";
-import { plannerCalls, planStores, planTopic } from "./planner";
+import { automationsStores, automationsTopic, plannerCalls, planStores, planTopic, sessionStores, sessionTopic, teamStores, teamTopic, writingStores, writingTopic } from "./planner";
 
 type Subscribable = { subscribe: (fn: () => void) => () => void };
 
@@ -55,6 +56,8 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: (artifact: string) 
   // Whether the chat's bar is up in the place of the page's own search field, how far down the answer under it reaches, and
   // what it last asked the page to do.
   bar: { stores: [pane, bars, below, barAsk], read: (artifact) => ({ on: standsIn(artifact), below: standsIn(artifact) ? below.state.px : 0, ask: barAsk.state.ask?.to === artifact ? barAsk.state.ask : null }) },
+  // How far down you scrolled the answer that is among the search engine's results, for them to follow.
+  slide: { stores: [answerScroll], read: () => answerScroll.state, only: SEARCH },
   // The live browser: its newest frame (a JPEG, base64) and where it is. Frames come only while someone watches.
   live: { stores: [live], read: () => live.state, asked: true },
   // Every thought, its layout (src/modules/mind/layout.ts), the one picked here or in the 3D graph, the one pointed at
@@ -89,6 +92,11 @@ const TOPICS: Record<string, { stores: Subscribable[]; read: (artifact: string) 
   orb: { stores: [body], read: () => body.state },
   // Your boards, calendar, notes, mind maps and schedule, for the Planner (./planner.ts).
   plan: { stores: planStores, read: planTopic, only: PLANNER },
+  // The team in AGENTS.md and what it is doing, for the Planner's Automations tab.
+  team: { stores: teamStores, read: teamTopic, only: PLANNER },
+  automations: { stores: automationsStores, read: automationsTopic, only: PLANNER },
+  session: { stores: sessionStores, read: sessionTopic, only: PLANNER },
+  writing: { stores: writingStores, read: writingTopic, only: PLANNER },
   // The way drawn on the world map: from, to, the line, and the short label. Null until a distance is asked.
   trip: { stores: [trip], read: () => ({ current: trip.state.current }) },
   // This device's position (modules/location), the place it is in or near, and whether the map is on its own (offline).
@@ -264,12 +272,19 @@ function barCalls(artifact: string): typeof CALLS {
   if (!finder) return {};
   const anchor = () => document.querySelector<HTMLElement>(`.art-frame[data-artifact="${artifact}"]`); // looked up: the frame is a new one each time its tab is chosen
   return {
-    "bar.place": (field: { x: number; y: number; width: number; height: number; text?: string; filled?: boolean } | null) => {
+    "bar.place": (field: { x: number; y: number; width: number; height: number; text?: string; filled?: boolean; column?: { x: number; width: number; y?: number; height?: number } | null } | null) => {
       const [x, y, width, height] = [field?.x, field?.y, field?.width, field?.height].map(Number);
       if (![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1) return dropBar(artifact);
-      offerBar(artifact, { finder, anchor, at: { x, y, width, height }, text: String(field?.text ?? "").slice(0, 200), filled: field?.filled === true });
+      // The page's results column, where its answer lines up: both numbers, or none.
+      const [cx, cw] = [field?.column?.x, field?.column?.width].map(Number);
+      const [cy, ch] = [field?.column?.y, field?.column?.height].map(Number);
+      const column = [cx, cw].every(Number.isFinite) && cw >= 1 ? { x: cx, width: cw, ...([cy, ch].every(Number.isFinite) && ch >= 1 ? { y: cy, height: ch } : {}) } : null;
+      offerBar(artifact, { finder, anchor, at: { x, y, width, height }, text: String(field?.text ?? "").slice(0, 200), filled: field?.filled === true, column });
     },
     "bar.focus": () => standsIn(artifact) && focusBar(),
+    "bar.scroll": (top: unknown, max: unknown) => {
+      if (standsIn(artifact)) pageScroll.set({ top: typeof top === "number" && Number.isFinite(top) ? top : null, max: Math.max(0, Number(max) || 0) });
+    },
   };
 }
 

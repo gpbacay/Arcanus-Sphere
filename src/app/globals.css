@@ -19,7 +19,7 @@
  *   5. Hierarchy comes from size, weight and space, not from more colours.
  * STORY: Arcanus is on, its models are loaded, and you can talk to it; everything else is one tap away.
  * FIRST VIEWPORT: the workbench: a bar on top, the chat as the left pane, the sphere (an artifact) and the other
- *   artifacts and open files as tabs in the center, files / version control / git graph / agents on the right, a slim
+ *   artifacts and open files as tabs in the center, files / version control on the right, a slim
  *   status bar at the foot.
  * The names are Material 3's, and only Material 3's: the old instrument-glass names (--accent, --line, --glass, ...) are
  *   gone. A sealed artifact made before the change still reads them: src/modules/artifacts/seal.ts hands them in.
@@ -199,8 +199,7 @@ body {
   background: var(--surface);
   color: var(--on-surface);
 }
-.menu,
-.signin-pane {
+.menu {
   border: 1px solid var(--outline-variant);
   color: var(--on-surface);
 }
@@ -208,10 +207,6 @@ body {
   border-radius: var(--shape-md);
   background: var(--surface-container-high);
   box-shadow: var(--elevation-2);
-}
-.signin-pane {
-  border-radius: var(--shape-xl);
-  background: var(--surface-container-low);
 }
 [data-mobile="true"][data-sidebar="sidebar"] {
   border: 0;
@@ -1754,6 +1749,7 @@ img.site-icon {
   align-items: center;
   gap: 2px;
   min-width: 0;
+  container: tools / inline-size;
 }
 .composer-bar > .icon-btn,
 .composer-bar > .send {
@@ -1773,19 +1769,57 @@ img.site-icon {
   color: var(--on-surface);
 }
 
-/* The model picker: its name and a chevron, as wide as the name, a pill as high as the buttons beside it. */
+/* The model picker: its name, what it is doing while it loads, and a chevron: a pill as wide as its words, as high as the
+   buttons beside it. The words are never cut short. In a narrow chat what it is doing goes under its name, so the voice and
+   send stay in the box. */
 .composer-bar > .icon-btn.model-pick {
-  flex-shrink: 1; /* in a narrow chat its name is cut short, so the voice and send stay in the box */
+  flex-shrink: 1;
   gap: 4px;
   width: auto;
-  min-width: 0;
-  max-width: 180px;
+  min-width: min-content;
+  height: auto;
+  min-height: 32px;
   padding: 0 8px 0 10px;
   font: var(--label-medium);
   color: var(--on-surface-variant);
 }
 .composer-bar > .icon-btn.model-pick svg {
   flex: none;
+}
+/* A cloud model has the name its provider gave it, of any length: that one gives way. */
+.composer-bar > .icon-btn.model-pick:has(.truncate) {
+  min-width: 0;
+  max-width: 240px;
+}
+/* The dot between the two stands in the second one's margin, which is cut off at the start of a line: none leads a line. */
+.model-words {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-left: -11px;
+  clip-path: inset(0 0 0 11px);
+  line-height: 14px;
+  text-align: left;
+}
+.model-words > span {
+  padding-left: 11px;
+  white-space: nowrap;
+}
+.model-words > span + span {
+  position: relative;
+}
+.model-words > span + span::before {
+  content: "·";
+  position: absolute;
+  left: 4px;
+}
+@container tools (max-width: 319px) {
+  .model-words {
+    flex-flow: column;
+  }
+  .composer-bar > .icon-btn.model-pick:not(:has(.truncate)) {
+    padding-block: 3px;
+  }
 }
 .pop-menu .menu-item:disabled {
   opacity: 0.7;
@@ -2632,9 +2666,22 @@ img.site-icon {
 .fs-group + .fs-group {
   border-left: 1px solid var(--outline-variant);
 }
-.fs-group > .editor {
+.fs-group > :is(.editor, .fs-chat) {
   flex: 1;
   min-height: 0;
+}
+/* The chat's tab held over what a group shows: let go, it goes there. */
+[data-take] {
+  position: relative;
+}
+[data-take]::after {
+  content: "";
+  position: absolute;
+  z-index: 3; /* over the line numbers and the minimap */
+  inset: 0;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  box-shadow: inset 0 0 0 2px var(--primary);
+  pointer-events: none;
 }
 /* The row at the head of a group, and of the chat beside it: its tabs, then what to do with the open one. */
 .ed-head,
@@ -2973,14 +3020,14 @@ img.site-icon {
   background: var(--surface);
 }
 
-/* Version control beside the terminal: the branch and its sync, then sections that fold (Changes, Git Graph, GitHub). */
+/* Version control: the branch and its sync, then one column of sections that fold (Changes, GitHub, Git Graph). */
 .scm {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   padding: 4px 12px 0;
-  overflow: auto; /* the Git Graph alone, at its full length */
+  overflow: auto;
 }
 /* Changes, a diff and GitHub scroll together; the Git Graph under them keeps its height, dragged by its top edge. */
 .scm-scroll {
@@ -3087,11 +3134,48 @@ body:has(.grip:active) iframe {
   flex-direction: column;
   gap: 6px;
 }
-.scm-commit textarea {
-  min-height: 34px;
-  resize: vertical;
-  font: inherit;
+/* The message: a filled box with no outline, as high as its words. In use it is a tone lighter, and has the caret. The
+   button in its corner has Arcanus write it. */
+.scm-message {
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-high);
+  transition: background var(--t-short) var(--ease);
 }
+.scm-message:has(textarea:is(:hover, :focus)) {
+  background: var(--surface-container-highest);
+}
+.scm-message textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 0 8px 12px;
+  overflow: hidden;
+  field-sizing: content;
+  resize: none;
+  border: 0;
+  outline: 2px solid transparent; /* seen only in a high-contrast mode, which draws no fills */
+  background: transparent;
+  color: var(--on-surface);
+  font: var(--body-medium);
+}
+.scm-message textarea::placeholder {
+  overflow: hidden;
+  color: var(--on-surface-variant);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scm-message textarea[aria-busy="true"]::placeholder {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.scm-message > .icon-btn {
+  margin: 4px;
+}
+.scm-message > .icon-btn[data-writing] {
+  color: var(--primary);
+}
+/* One button in two parts: commit, and the other ways to. */
 .scm-commit-btn {
   display: flex;
   gap: 1px;
@@ -3100,19 +3184,16 @@ body:has(.grip:active) iframe {
   flex: 1;
   justify-content: center;
   gap: 6px;
+  border-radius: var(--shape-md) 0 0 var(--shape-md);
 }
 .scm-commit-btn > .icon-btn {
-  width: 30px;
+  width: 32px;
   height: auto;
   padding: 0;
+  border-radius: 0 var(--shape-md) var(--shape-md) 0;
 }
-.scm-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0 4px;
-  font: var(--label-medium);
-  color: var(--on-surface-variant);
+.scm-commit + .scm-changes {
+  margin-top: 8px;
 }
 .scm-count {
   min-width: 20px;
@@ -3167,7 +3248,7 @@ body:has(.grip:active) iframe {
   padding: 0;
   list-style: none;
 }
-.scm-graph button {
+.scm-graph li > button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3179,15 +3260,106 @@ body:has(.grip:active) iframe {
   text-align: left;
   color: var(--on-surface);
 }
-.scm-graph button:hover {
+/* A commit stays lit while the pointer is on its card. */
+.scm-graph li:hover > button {
   background: var(--fill-1);
 }
-.scm-graph button[aria-pressed="true"] {
+.scm-graph li > button[aria-pressed="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.scm-graph .truncate {
+.scm-graph li > button > .truncate {
   flex: 1 1 auto;
+}
+/* The card about a commit, beside its row (GitGraph.tsx): its text, then what can be done with it. */
+.scm-card {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 16px));
+  margin: 0;
+  padding: 0;
+  font: var(--body-medium);
+  user-select: text;
+}
+.scm-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 560px;
+  padding: 12px 16px;
+}
+.scm-card p {
+  margin: 0;
+}
+.scm-card-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--body-small);
+  color: var(--on-surface-variant);
+}
+.scm-card-who > svg {
+  flex: none;
+}
+.scm-card-who strong {
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.scm-card-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--shape-full);
+  background: var(--primary-container);
+  font: var(--label-small);
+  color: var(--on-primary-container);
+}
+.scm-card-subject {
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.scm-card .md {
+  color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+}
+.scm-card-stat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font: var(--body-small);
+  color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.scm-card-stat [data-line="add"] {
+  color: var(--ok);
+}
+.scm-card-stat [data-line="del"] {
+  color: var(--error);
+}
+.scm-card-foot {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--outline-variant);
+}
+.scm-card-foot > :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--shape-sm);
+  font: var(--label-medium);
+  color: var(--primary);
+}
+.scm-card-foot > :is(button, a):hover {
+  background: var(--fill-1);
+}
+.scm-card-foot code {
+  font-family: var(--font-mono);
 }
 .scm-lanes {
   flex: none;
@@ -3650,130 +3822,6 @@ label.settings-row:has(> input):hover {
     transform: translateY(8px) scale(0.98);
   }
 }
-.signin {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100vw;
-  min-height: 100dvh;
-  padding: 24px 16px;
-  overflow: auto;
-}
-.signin-pane {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(400px, 100%);
-  padding: 32px;
-  animation: dialog-in var(--t-long) var(--ease) both;
-}
-.signin-pane h1 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font: var(--title-large);
-}
-.signin-pane p {
-  margin: 0 0 8px;
-  font: var(--body-medium);
-  color: var(--on-surface-variant);
-}
-.signin-pane label {
-  margin-top: 8px;
-  font: var(--label-large);
-  color: var(--on-surface);
-}
-.signin-optional {
-  margin-left: 6px;
-  font: var(--body-small);
-  color: var(--on-surface-variant);
-}
-.signin-pane .field {
-  height: 48px;
-}
-.signin-pane .btn {
-  height: 48px;
-}
-.signin-password {
-  display: flex;
-  gap: 8px;
-}
-.signin-password .btn {
-  flex: none;
-  width: 64px;
-  padding: 0;
-  border-color: transparent;
-}
-.signin-pane .field[aria-invalid] {
-  border-color: var(--error);
-}
-.signin-pane .signin-error {
-  margin: 0;
-  font: var(--body-small);
-  color: var(--error);
-}
-.signin-pane .signin-remember {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 8px;
-  font: var(--body-medium);
-  color: var(--on-surface-variant);
-  cursor: pointer;
-}
-/* A checkbox: 18px, a 2px --on-surface-variant ring and the 4px corner; checked it is --primary with an --on-primary tick. */
-.signin-remember input {
-  appearance: none;
-  position: relative;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--on-surface-variant);
-  border-radius: var(--shape-xs);
-  background: transparent;
-  cursor: pointer;
-  transition: background var(--t-short) var(--ease), border-color var(--t-short) var(--ease);
-}
-.signin-remember input:checked {
-  border-color: var(--primary);
-  background: var(--primary);
-}
-.signin-remember input:checked::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 4px;
-  width: 4px;
-  height: 9px;
-  border: solid var(--on-primary);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
-.signin-pane .btn-primary {
-  width: 100%;
-  margin: 16px 0 0;
-}
-.signin-pane .signin-switch {
-  margin: 8px 0 0;
-}
-.signin-switch button {
-  color: var(--primary);
-  font-weight: 500;
-  text-underline-offset: 3px;
-}
-.signin-switch button:hover,
-.signin-switch button:focus-visible {
-  text-decoration: underline;
-}
-.signin-pane .signin-note {
-  margin: 8px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--outline-variant);
-  font: var(--body-small);
-}
-
 /* View in AR: the experiences on this computer, and the QR code that opens the selected one on a phone. */
 .ar-link {
   display: flex;
@@ -4754,8 +4802,8 @@ button.md-wiki:hover {
 }
 
 /* —— Workbench. A slim bar on top, three docked sections side by side, a slim status bar at the foot: the Artifacts in
-   the center, with the chat and the open files among their tabs, the File System (files, version control, git
-   graph, agents) on the right. Every page shows in the section it was put in (data-at), and a
+   the center, with the chat and the open files among their tabs, the File System (files, version
+   control) on the right. Every page shows in the section it was put in (data-at), and a
    side section with no page takes no room; with no page in the center, the one still open fills it (shared/sections.ts). A side page expanded (data-wide) spans its column and the center's; the
    center's page shows on the other side meanwhile, and the page it covers there is hidden, not closed. Docked panes
    are solid: nothing moves behind them, so they need no blur (which costs the models frames). —— */
@@ -4876,18 +4924,47 @@ button.md-wiki:hover {
   gap: 10px;
   font: var(--title-small);
 }
+/* The sidebar's own strip: as high as the panes' and with their line under it, so the mark, the name and the tabs beside
+   them are on one line, and so are the lines. The mark is over the icons of the rows under it. */
 .app-side-head {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin-bottom: 8px;
-  padding-left: 10px;
+  height: var(--strip-h);
+  margin: -8px -8px 6px;
+  padding: 0 8px 0 18px;
+  border-bottom: 1px solid var(--outline-variant);
 }
-.app-side-head .icon-btn {
-  width: 40px;
-  height: 40px;
+/* Folded: the mark, and under the pointer or the keyboard what pressing it does. */
+.side-expand {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--shape-full);
+  color: var(--on-surface);
+  transition: background var(--t-short) var(--ease);
+}
+.side-expand > * {
+  grid-area: 1 / 1;
+  transition: opacity var(--t-short) var(--ease), transform var(--t-short) var(--ease);
+}
+.side-expand > svg,
+.side-expand:is(:hover, :focus-visible) > .brand-logo {
+  opacity: 0;
+  transform: scale(0.8);
+}
+.side-expand:is(:hover, :focus-visible) > svg {
+  opacity: 1;
+  transform: none;
+}
+.side-expand:hover {
+  background: var(--fill-1);
+}
+.side-expand:active {
+  background: var(--fill-2);
 }
 .side-chats {
   display: flex;
@@ -5013,12 +5090,14 @@ button.md-wiki:hover {
     display: none;
   }
   .app-side-head {
-    padding-left: 0;
+    justify-content: center;
+    padding: 0;
   }
   .app-side-head .app-brand {
-    flex: 0 0 40px;
-    justify-content: center;
-    height: 40px;
+    flex: none;
+  }
+  .app-side-head[data-folded] .app-brand {
+    display: none;
   }
   .app-side-foot {
     flex-direction: column-reverse;
@@ -5029,7 +5108,8 @@ button.md-wiki:hover {
     display: none;
   }
   /* The chat on screen has the way back from a delete itself. */
-  .side-chats[data-chat-open] > .undo {
+  .side-chats[data-chat-open] > .undo,
+  .app-shell:has(.bar-answer[data-whole]) .side-chats > .undo {
     display: none;
   }
 }
@@ -5037,9 +5117,12 @@ button.md-wiki:hover {
   .app-shell {
     --side-w: 56px;
   }
-  .app-side-head .icon-btn,
+  .app-side-head > button,
   .edge[data-edge="side"] {
     display: none;
+  }
+  .app-side-head[data-folded] .app-brand {
+    display: flex; /* no room to open it: the mark is only the mark */
   }
 }
 
@@ -5231,11 +5314,21 @@ button.md-wiki:hover {
 
 /* The chat is a tab of the Artifacts: under their strip, filling the pane, while its tab is chosen. Over the AR Engine it
    floats: its header, messages and composer take clicks, and the page can be dragged between them. In the code editor it is
-   a column (data-dock, below). On the map, the search engine and the Graph Engine only its message box is drawn, as their search field
+   a column (data-dock, below), or one of its tabs (data-among). On the map, the search engine and the Graph Engine only its message box is drawn, as their search field
    (data-bar, below). Behind any other tab it waits, hidden. */
 @media (min-width: 768px) {
-  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat], [data-dock]))) > .panel[data-at]:not([data-bar]) {
+  .app-shell:not(:has(> .artifacts-pane[data-at]:is([data-float], [data-chat], [data-dock], [data-among]))) > .panel[data-at]:not([data-bar]) {
     display: none;
+  }
+  /* A tab of the code editor: over the room its files have, which says where that is (shared/chat-strip.ts). */
+  .app-shell:has(> .artifacts-pane[data-at][data-among]) > .panel {
+    position: fixed;
+    z-index: 1;
+    top: var(--spot-y);
+    left: var(--spot-x);
+    width: var(--spot-w);
+    height: var(--spot-h);
+    border: 0;
   }
   .app-shell:has(> .artifacts-pane[data-at][data-chat]) > .panel {
     z-index: 1;
@@ -5371,7 +5464,7 @@ button.md-wiki:hover {
     height: 28px;
   }
   .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .model-pick {
-    height: 28px;
+    min-height: 28px;
     background: var(--fill-1);
   }
   .app-shell:has(> .artifacts-pane[data-dock]) > .panel .composer-bar > .model-pick:hover {
@@ -5473,7 +5566,8 @@ button.md-wiki:hover {
   container: bar / inline-size;
   pointer-events: auto;
 }
-.panel[data-bar] .composer-box {
+/* Its own box: the search engine's answer has another in it (.follow-up), drawn as the chat's is anywhere. */
+.panel[data-bar] > .composer > .composer-box {
   order: -1; /* the rows that stand over the message box elsewhere are under it here */
   flex-flow: row wrap;
   align-items: flex-start;
@@ -5484,11 +5578,11 @@ button.md-wiki:hover {
   transition: background var(--t-short) var(--ease);
 }
 /* Under the pointer or typed in: a tone step and the caret, no line round it. */
-.panel[data-bar] .composer-box:is(:hover, :focus-within) {
+.panel[data-bar] > .composer > .composer-box:is(:hover, :focus-within) {
   background: var(--surface-container-highest);
   box-shadow: none;
 }
-.panel[data-bar] .composer-bar {
+.panel[data-bar] > .composer > .composer-box > .composer-bar {
   display: contents;
 }
 .bar-glass {
@@ -5498,7 +5592,7 @@ button.md-wiki:hover {
   margin: 0 6px 0 8px;
   color: var(--on-surface-variant);
 }
-.panel[data-bar] .composer textarea {
+.panel[data-bar] > .composer > .composer-box > textarea {
   flex: 1 1 0;
   width: auto;
   min-width: 72px;
@@ -5508,53 +5602,59 @@ button.md-wiki:hover {
   line-height: 20px;
 }
 /* At rest it is one line again, whatever is typed in it. */
-.panel[data-bar] .composer:not(:focus-within) textarea {
+.panel[data-bar] > .composer > .composer-box:not(:focus-within) > textarea {
   height: var(--bar-btn) !important; /* over the height the field was given as it grew */
   overflow: hidden;
 }
-.panel[data-bar] .composer-bar > .icon-btn.model-pick {
-  max-width: 116px;
+/* Unless the bar is wide, what the model is doing stands under its name, and the words you type keep that room. */
+@container bar (max-width: 639px) {
+  .panel[data-bar] > .composer > .composer-box > .composer-bar > .model-pick .model-words {
+    flex-flow: column;
+  }
+  .panel[data-bar] > .composer > .composer-box > .composer-bar > .icon-btn.model-pick:has(.truncate) {
+    max-width: 116px;
+  }
 }
-.panel[data-bar] .count:empty {
+.panel[data-bar] > .composer > .composer-box .count:empty {
   display: none;
 }
 /* What Arcanus reads with the message: under the words, while you are in the bar. */
-.panel[data-bar] .file-pills {
+.panel[data-bar] > .composer > .composer-box > .file-pills {
   order: 1;
   flex: 1 0 100%;
   padding: 4px 6px 2px;
 }
-.panel[data-bar] .composer:not(:focus-within) .file-pills {
+.panel[data-bar] > .composer > .composer-box:not(:focus-within) > .file-pills {
   display: none;
 }
 /* A narrow bar keeps its words: the model is picked in the chat's own tab, or in Settings. */
 @container bar (max-width: 399px) {
-  .panel[data-bar] .composer-bar > .icon-btn.model-pick {
+  .panel[data-bar] > .composer > .composer-box > .composer-bar > .icon-btn.model-pick {
     display: none;
   }
 }
 /* With × there too, the hint keeps its words. */
 @container bar (max-width: 519px) {
-  .panel[data-bar] .composer-bar:has(> [aria-label="Clear"]) > [title^="Attach"] {
+  .panel[data-bar] > .composer > .composer-box > .composer-bar:has(> [aria-label="Clear"]) > [title^="Attach"] {
     display: none; /* @ does the same */
   }
 }
 /* While you type in one that isn't wide, the words get the room of the model and the voice too, so a question stays on a
    line or two. */
 @container bar (max-width: 519px) {
-  .panel[data-bar] .composer:has(textarea:focus:not(:placeholder-shown)) .composer-bar > :is(.model-pick, [aria-label^="Turn voice"]) {
+  .panel[data-bar] > .composer > .composer-box:has(> textarea:focus:not(:placeholder-shown)) > .composer-bar > :is(.model-pick, [aria-label^="Turn voice"]) {
     display: none;
   }
 }
 @container bar (max-width: 319px) {
-  .panel[data-bar] .composer-bar > :is([title^="Attach"], [aria-label^="Turn voice"]) {
+  .panel[data-bar] > .composer > .composer-box > .composer-bar > :is([title^="Attach"], [aria-label^="Turn voice"]) {
     display: none; /* @ attaches a file too, and the chat's tab has the voice */
   }
-  .panel[data-bar] .composer textarea::placeholder {
+  .panel[data-bar] > .composer > .composer-box > textarea::placeholder {
     font-size: 14px;
   }
 }
-.panel[data-bar] .commands {
+.panel[data-bar] > .composer > .commands {
   top: calc(100% + 6px);
   right: 0;
   bottom: auto;
@@ -5608,8 +5708,8 @@ button.md-wiki:hover {
 .app-shell:has(> .artifacts-pane[data-map]) > .panel[data-bar] .composer-box {
   box-shadow: var(--elevation-2);
 }
-/* The answer to what you asked, under the bar: what you asked with the way to the conversation and ×, then the reply, which
-   scrolls. Gone while the bar's list is open in its place; the page keeps the room for it (shared/bar.ts, below). */
+/* The answer to what you asked, under the bar: what you asked, a button that unfolds the whole conversation here, and ×, then
+   the reply, which scrolls. Gone while the bar's list is open in its place; the page keeps the room for it (shared/bar.ts, below). */
 .bar-answer {
   --msg-trace-w: 100%;
   --code-bg: var(--surface-container);
@@ -5626,12 +5726,12 @@ button.md-wiki:hover {
 }
 /* Under a short bar (a phone, a narrow pane) what drops down is as wide as the pane. */
 @container bar (max-width: 319px) {
-  .panel[data-bar] .composer > :is(.bar-answer, .commands) {
+  .panel[data-bar] > .composer > :is(.bar-answer, .commands) {
     right: auto;
     left: calc(8px - var(--bar-x));
     width: calc(var(--bar-room) - 16px);
   }
-  .panel[data-bar] .composer > .bar-answer {
+  .panel[data-bar] > .composer > .bar-answer {
     position: relative;
   }
 }
@@ -5653,6 +5753,18 @@ button.md-wiki:hover {
 .bar-answer > header .icon-btn {
   color: var(--on-surface-variant);
 }
+.bar-answer > header .icon-btn[aria-pressed="true"] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+/* The whole conversation: taller, and over what the page has under it. */
+.bar-answer[data-whole] {
+  max-height: min(620px, 68vh);
+}
+.bar-answer[data-whole] .thread {
+  gap: 8px;
+  padding: 16px 16px 14px;
+}
 .bar-answer-said {
   display: flex;
   flex-direction: column;
@@ -5662,6 +5774,97 @@ button.md-wiki:hover {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* What was found on this computer, under the reply (chat/FoundList.tsx): the closest three as rows, like the sources an
+   AI overview lists. Each row is what it is called and where, and opens with a press. */
+.found {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.found-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 8px;
+  font: var(--label-medium);
+  color: var(--on-surface-variant);
+}
+.found-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.found-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--shape-md);
+  background: transparent;
+  color: var(--on-surface);
+  font: inherit;
+  text-align: left;
+}
+button.found-row {
+  cursor: pointer;
+}
+button.found-row:hover,
+button.found-row:focus-visible {
+  background: var(--surface-container-highest);
+}
+.found-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--shape-sm);
+  background: var(--surface-container-highest);
+  color: var(--on-surface-variant);
+}
+.found-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.found-name {
+  font: 500 14px/20px var(--font-ui);
+  color: var(--on-surface);
+}
+.found-where {
+  font: var(--label-small);
+  color: var(--on-surface-variant);
+}
+.found-more {
+  align-self: flex-start;
+  margin: 2px 0 0 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--shape-sm);
+  background: transparent;
+  color: var(--primary);
+  font: var(--label-medium);
+  cursor: pointer;
+}
+.found-more:hover,
+.found-more:focus-visible {
+  background: var(--surface-container-highest);
+}
+.found-trouble {
+  margin: 4px 8px 0;
+  font: var(--label-small);
+  color: var(--error);
+}
 .app-shell:has(> .artifacts-pane[data-map]) > .panel[data-bar] .bar-answer {
   border-color: transparent;
   box-shadow: var(--elevation-2);
@@ -5670,6 +5873,300 @@ button.md-wiki:hover {
 .app-shell:has(> .panel[data-bar] .bar-answer) > .artifacts-pane .graph-note {
   top: auto;
   bottom: 40px;
+}
+/* —— On the search engine's page the answer is the first of the results (chat/InPage.tsx, Overview.tsx): on their own column
+   (--bar-col-x and -w, from Bar.tsx), with a head as theirs and no box of its own. What was said, over a box to go on from it,
+   at the left; what was found at the right, as tall as the left is.
+   .bar-page is the part of the page they scroll in (--bar-col-y and -h), and scrolls as they do; it is as long as they are
+   (--more). Only the answer in it takes the pointer: the page has the rest, and the scrollbar. The 8px at its sides are for
+   what reaches out of the column, such as a focus ring. Over a live page it is a box under the bar. —— */
+.bar-page {
+  order: 1;
+  max-height: max(280px, 100dvh - 420px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 44px; /* its head */
+  scrollbar-width: none;
+}
+.bar-page > div {
+  padding: 8px;
+}
+.panel[data-results] > .composer > .bar-page {
+  position: absolute;
+  top: calc(var(--bar-col-y) - var(--bar-y));
+  left: calc(var(--bar-col-x) - var(--bar-x) - 8px);
+  width: calc(var(--bar-col-w) + 16px);
+  height: var(--bar-col-h);
+  max-height: none;
+  pointer-events: none;
+}
+.panel[data-results] > .composer > .bar-page > div {
+  min-height: calc(100% + var(--more, 0px));
+  padding: 12px 8px; /* GAP in InPage.tsx, and what the page has over its results */
+}
+.bar-answer[data-overview] {
+  display: block;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  pointer-events: auto;
+  container: overview / inline-size;
+}
+/* Its head, as the page draws those of the other parts of the results (public/artifacts/search-engine.html, .head): it stays
+   at the top while the answer goes by under it. */
+.bar-answer[data-overview] > h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 8px -8px 4px;
+  background: var(--surface);
+}
+.overview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--shape-sm);
+  color: var(--on-surface);
+  font: var(--title-small);
+  text-align: left;
+}
+.overview-head:hover {
+  background: var(--fill-1);
+}
+.overview-head > svg {
+  flex: none;
+}
+.overview-head > svg:first-child {
+  color: var(--on-surface-variant);
+  transition: transform var(--t-short) var(--ease);
+}
+.overview-head[aria-expanded="true"] > svg:first-child {
+  transform: rotate(90deg);
+}
+.overview-head > .truncate {
+  color: var(--on-surface-variant);
+  font: var(--label-medium);
+}
+.overview {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 800px);
+}
+.overview[data-beside] {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  column-gap: 40px;
+  min-height: var(--tall, 0); /* as tall as you made it (Overview.tsx) */
+}
+/* The bar to drag for that, in the room between the answer and the results under it: a short one at rest, and as every other
+   (.grip) a line all the way while it is pointed at or dragged. */
+.overview-size {
+  position: relative;
+  height: 0;
+}
+.overview-size > .grip[aria-orientation="horizontal"] {
+  top: 0;
+  height: 14px;
+}
+.overview-size > .grip::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: var(--shape-full);
+  background: var(--outline);
+}
+.overview-size > .grip:is(:hover, :focus-visible, :active)::after {
+  background: var(--primary);
+}
+@media (hover: none) {
+  .overview-size > .grip[aria-orientation="horizontal"] {
+    top: -5px;
+    height: 24px;
+  }
+  .overview-size > .grip::after {
+    top: 10px;
+  }
+}
+.overview-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.overview-turns > div {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.overview-turns .msg[data-role="assistant"] .msg-bubble {
+  font: 400 16px/26px var(--font-ui);
+}
+/* A long answer: its first lines, fading out over the button that unfolds it. */
+.overview-turns[data-folded] {
+  max-height: 168px; /* FOLD in Overview.tsx */
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(#000 45%, transparent);
+}
+.overview-more {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  margin-top: -8px;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-low);
+  color: var(--on-surface);
+  font: var(--label-large);
+}
+.overview-more:is(:hover, :focus-visible) {
+  background: var(--surface-container-high);
+}
+/* The box to go on from it: the chat's own. It has the queue and the reply it is to, so the bar over it doesn't say them twice. */
+.follow-up {
+  flex: none;
+  margin-top: auto; /* at the foot, however tall the answer is made */
+  padding: 0;
+}
+.panel[data-bar] > .composer:has(.follow-up) > .attachment {
+  display: none;
+}
+.follow-up > .commands {
+  right: 0;
+  left: 0;
+  max-height: min(240px, 32dvh);
+}
+.follow-up[data-down] > .commands {
+  top: calc(100% + 4px);
+  bottom: auto;
+  animation: none;
+}
+
+/* What to do with the first thing found. */
+.found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.found-action {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--shape-full);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  font: var(--label-large);
+}
+.found-action:is(:hover, :focus-visible) {
+  background: var(--surface-container-highest);
+}
+.found-action[data-primary] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+.found-action[data-primary]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--on-secondary-container) var(--state-hover), var(--secondary-container));
+}
+/* What was found, beside the answer: a card each. It asks for no height of its own (contain), so it is as tall as the answer
+   and its box are, and scrolls; the last card in view fades out while there are more. */
+.found[data-side] {
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  contain: size;
+}
+.found[data-side] > .found-label {
+  flex: none;
+  padding: 0;
+}
+.found[data-side] > .found-rows {
+  flex: 1;
+  gap: 8px;
+  min-height: 0;
+  padding-bottom: 24px;
+  overflow-y: auto; /* at its end the page goes on */
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 32px);
+  mask-image: linear-gradient(to top, transparent, #000 32px);
+}
+.found[data-side][data-whole] > .found-rows {
+  padding-bottom: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.found-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 10px 10px 14px;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-low);
+  color: var(--on-surface);
+  text-align: left;
+}
+button.found-card:is(:hover, :focus-visible) {
+  background: var(--surface-container-high);
+}
+.found-card .found-words {
+  gap: 2px;
+}
+.found-card .found-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.found-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--shape-sm);
+  background: var(--surface-container-highest);
+  color: var(--on-surface-variant);
+}
+/* A narrow page has no room beside: what was found is a row under the box, which scrolls sideways. */
+@container overview (max-width: 719px) {
+  .overview[data-beside] {
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+    min-height: 0;
+  }
+  .overview-size {
+    display: none; /* the row shows as much whatever its height */
+  }
+  .found[data-side] {
+    contain: none;
+  }
+  .found[data-side] > .found-rows {
+    flex-direction: row;
+    padding-bottom: 0;
+    overflow: auto hidden;
+    -webkit-mask-image: linear-gradient(to left, transparent, #000 32px);
+    mask-image: linear-gradient(to left, transparent, #000 32px);
+  }
+  .found[data-side] li {
+    flex: none;
+    width: min(260px, 80%);
+  }
 }
 @media (hover: none) {
   .app-shell > .panel[data-bar] {
@@ -5775,101 +6272,8 @@ button.md-wiki:hover {
     padding: 0 5px;
   }
 }
-.fs-files > :is(.agents, .scm) {
+.fs-files > .scm {
   flex: 1;
-}
-
-/* Agents: put the team to work, its roles, and the conversations they have. */
-.agents {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 12px;
-  overflow-y: auto;
-}
-.agents-run {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.agents-run textarea {
-  min-height: 60px;
-  resize: vertical;
-}
-.agents-run .btn {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 6px;
-}
-.agents-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-.agents-head h3 {
-  margin: 0;
-  font: var(--title-small);
-  color: var(--on-surface);
-}
-.agents-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.agents-list li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 4px 0 12px;
-  border-radius: var(--shape-sm);
-  color: var(--on-surface-variant);
-}
-.agents-list li:hover {
-  background: var(--fill-1);
-}
-.agents-list li:has(.agents-chat) {
-  padding: 0;
-}
-.agents-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.agents-text strong {
-  font: var(--label-large);
-  color: var(--on-surface);
-}
-.agents-text .truncate {
-  font: var(--body-small);
-  color: var(--on-surface-variant);
-}
-.agents-chat {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--shape-sm);
-  color: var(--on-surface);
-  text-align: left;
-}
-.agents-chat[aria-current] {
-  background: var(--secondary-container);
-  color: var(--on-secondary-container);
-}
-.agents-role {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--on-surface-variant);
 }
 
 /* The status bar. */
@@ -5989,7 +6393,6 @@ button.md-wiki:hover {
     --gap: 8px;
   }
 
-  .signin-pane .field,
   .settings .field {
     font-size: 16px; /* stops iOS from zooming the page when the field is focused */
   }
@@ -6132,11 +6535,13 @@ button.md-wiki:hover {
   .app-side .install-btn {
     display: flex;
   }
-  .app-side-head .icon-btn {
+  .app-side-head > button {
     display: none; /* it doesn't fold */
   }
   .app-side-head {
-    min-height: 40px;
+    margin: 0 0 8px;
+    padding-left: 10px;
+    border: 0;
   }
 
   /* A phone: View in AR goes under the scene, not beside it, where there is no room. The scene keeps the top. */
@@ -6182,6 +6587,9 @@ button.md-wiki:hover {
   }
   textarea.field {
     height: auto;
+  }
+  .scm-message textarea {
+    padding-block: 14px;
   }
   .send {
     position: relative;
@@ -6229,12 +6637,10 @@ button.md-wiki:hover {
 
   /* Rows of the File System and the lists in it: 48px. */
   .tree-row,
-  .scm-graph button {
+  .scm-graph li > button {
     height: 48px;
   }
   .entries li > button:first-child,
-  .agents-list li,
-  .agents-chat,
   .term-list li,
   .graph-search li {
     min-height: 48px;
