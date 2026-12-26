@@ -1,6 +1,6 @@
 // Run: node src/modules/brain/context.check.ts   (Node 22.18+ strips the types)
 import assert from "node:assert/strict";
-import { archive, asksAgain, asksName, nameIn, coreOf, exchanges, factsIn, followUp, keepTurns, meantOf, newTopic, nextNote, touches, unknownOfYours, withSubject } from "./context.ts";
+import { archive, asksAgain, asksName, clipFile, compact, nameIn, coreOf, exchanges, factsIn, followUp, keepTurns, meantOf, newTopic, nextNote, readTurns, recallNotes, touches, unknownOfYours, withSubject } from "./context.ts";
 import { asksForExact, halfAsked } from "./shelf.ts";
 import { almanac } from "./almanac.ts";
 
@@ -157,6 +157,43 @@ assert.equal(unknownOfYours("where do I work?", told), "where you work");
 assert.equal(unknownOfYours("where do I live?", told), null);
 for (const known of ["what is my favorite color?", "what's my car?", "what is my best option for learning python", "what should I eat", "what time is it", "what is my IP"])
   assert.equal(unknownOfYours(known, told), null, known);
+
+// Cut to fit, a text keeps what was asked of it, in its own words and order, and says what the cut lost.
+const plain = "The weather was mild and the streets were quiet that week. ".repeat(12);
+const stay = `${plain}\nThe guesthouse is Marigold Lodge. It costs 90 euros a night.\n${plain}`;
+const kept = compact(stay, "how much was the guesthouse?", 200);
+assert.match(kept.text, /Marigold Lodge\. It costs 90 euros/);
+assert.deepEqual(kept.lost, []);
+assert.ok(kept.text.startsWith("…") && kept.text.length <= 200);
+for (const piece of kept.text.split("…").map((p) => p.trim()).filter(Boolean)) assert.ok(stay.includes(piece), piece); // nothing reworded
+assert.deepEqual(compact("short", "anything", 200), { text: "short", lost: [] });
+assert.equal(compact(stay, "why?", 100).text.slice(0, 40), stay.slice(0, 40)); // nothing to go by: its start
+assert.ok(compact(`Lodge one. ${plain}\nThe harbour is north. ${plain}`, "is the lodge by the harbour", 24).lost.length > 0); // no room for both, and it says so
+assert.match(compact(Array.from({ length: 60 }, (_, i) => `${i + 1}. Job number ${"abcdefgh"[i % 8]} for people who like quiet work.`).join("\n"), "what was the 47th job on the list", 160).text, /47\. Job/);
+for (const size of [1, 20, 60, 150, 400]) assert.ok(compact(stay, "how much was the guesthouse?", size).text.length <= size, String(size));
+
+// An earlier turn keeps its start, the same for every question, until that start loses what is asked.
+const long = [{ role: "assistant", content: stay }];
+assert.equal(readTurns(long, "was the weather mild?", 200).turns[0].content, `${stay.slice(0, 200)}…`);
+const asked = readTurns(long, "how much was the guesthouse?", 200);
+assert.match(asked.turns[0].content, /90 euros/);
+assert.deepEqual([asked.cuts.length, asked.cuts[0].from, asked.cuts[0].lost], [1, stay.length, []]);
+assert.deepEqual(readTurns([{ role: "user", content: "hi" }], "hi", 200), { turns: [{ role: "user", content: "hi" }], cuts: [] });
+
+// A file too long to read whole: the part asked about, and its start when the question is about all of it.
+const code = `// Draws the harbour.\n${"const filler = 1;\n".repeat(80)}export function moor(boat) {\n  return boat.tie();\n}\n${"const rest = 2;\n".repeat(80)}`;
+assert.match(clipFile(code, "what does moor return in this file?", 300, "src/harbour.ts"), /function moor\(boat\) \{\n  return boat\.tie\(\);/);
+for (const whole of ["what does this file do?", "explain harbour.ts", "why?", "is the payroll finished on Fridays"]) assert.ok(clipFile(code, whole, 300, "src/harbour.ts").startsWith("// Draws the harbour."), whole);
+assert.equal(clipFile("  whole \n", "x", 300), "whole");
+
+// The index is kept between messages: what changed is read again, what is gone is not recalled, and of two notes with
+// the same words, forgetting one leaves the other.
+const notesNow = (...all: [string, string][]) => recallNotes("where is the boat", all.map(([id, text]) => ({ id, text })), 2, "kept").map((n) => n.id);
+assert.deepEqual(notesNow(["a", "the boat is in Cebu"], ["b", "buy milk"]), ["a"]);
+assert.deepEqual(notesNow(["a", "buy eggs"], ["b", "the boat is in Davao"]), ["b"]);
+assert.deepEqual(notesNow(["b", "the boat is in Davao"], ["c", "The boat is in  Davao"]), ["c"]);
+assert.deepEqual(notesNow(["b", "the boat is in Davao"]), ["b"]);
+assert.deepEqual(notesNow(), []);
 
 // A question with one exact answer: with nothing to read it from, a small model makes one up.
 for (const exact of ["who wrote Hamlet?", "when did the Berlin Wall fall", "how many moons does Mars have", "where is Timbuktu", "can you tell me what year the Titanic sank", "what is the population of Davao"])

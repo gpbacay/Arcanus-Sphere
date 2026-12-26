@@ -115,6 +115,24 @@ export function Sources({ links }: { links: Result[] }) {
   );
 }
 
+/** The sites a longer answer rests on, side by side under it: whose page, and what it is called. */
+export function SourceCards({ links }: { links: Result[] }) {
+  return (
+    <ul className="source-cards" aria-label="Sources">
+      {links.map((r) => (
+        <li key={r.url}>
+          <a className="source-card" title={r.title} {...link(r.url)}>
+            <span className="site">
+              <Site url={r.url} />
+            </span>
+            <span className="source-title">{r.title}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One page: its picture, what it is and where. Pressed, it opens in the search engine. */
 export function LinkCard({ page }: { page: Result }) {
   return (

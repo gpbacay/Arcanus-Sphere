@@ -3,15 +3,17 @@
 // The File System's explorer, as an editor's: the folder as a tree, folders opening in place with a chevron, a
 // guide line for each level, an icon for each kind of file, and git's marks on what changed in Arcanus's source (the
 // letter on a file, a dot on each folder above it).
-import { ChevronRight, EllipsisVertical, File, FileCode, FileImage, FileJson, FileText, Folder, FolderOpen, HardDrive, Monitor, Pencil, Trash2, Waypoints, type LucideIcon } from "lucide-react";
+import { ChevronRight, Download, EllipsisVertical, File, FileArchive, FileAudio, FileCode, FileImage, FileJson, FileSpreadsheet, FileText, FileVideo, Folder, FolderOpen, HardDrive, Monitor, Pencil, Trash2, Waypoints, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { fileKind, type FileKind } from "@/shared/file-kind";
 import { errorText, useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { PC, SOURCE, list, workspace, type Entry } from "./fs";
-import { ide } from "./ide";
+import { download, ide } from "./ide";
 import { inGraph } from "./notes";
 import { source, sourceGit } from "./source";
 
+const ICONS: Partial<Record<FileKind, LucideIcon>> = { picture: FileImage, video: FileVideo, audio: FileAudio, pdf: FileText, docx: FileText, odt: FileText, pptx: FileImage, xlsx: FileSpreadsheet, binary: FileArchive };
 export const iconOf = (name: string): LucideIcon =>
   /\.(?:[cm]?[jt]sx?|css|s[ac]ss|html?|py|sh|rs|go|java|c|cpp|h)$/i.test(name)
     ? FileCode
@@ -19,9 +21,11 @@ export const iconOf = (name: string): LucideIcon =>
       ? FileJson
       : /\.(?:md|markdown|txt)$/i.test(name)
         ? FileText
-        : /\.(?:png|jpe?g|gif|svg|webp|ico|avif)$/i.test(name)
-          ? FileImage
-          : File;
+        : /\.(?:csv|tsv)$/i.test(name)
+          ? FileSpreadsheet
+          : /\.svg$/i.test(name)
+            ? FileImage
+            : (ICONS[fileKind(name)] ?? File);
 /** The letter an editor shows: an untracked file is U, a conflict ! (git's own U). */
 const LETTER: Record<string, string> = { "?": "U", U: "!" };
 const WHAT: Record<string, string> = { M: "modified", A: "added", D: "deleted", R: "renamed", "?": "untracked", U: "in conflict" };
@@ -140,6 +144,7 @@ export function Tree({ root, fresh, kept, onOpen, onGraph, onRename, onDelete, o
             items={[
               { label: "View in graph", icon: Waypoints, disabled: !drawn, title: drawn ? undefined : "The Graph Engine doesn't include this", run: () => onGraph(path) },
               { label: "Rename", icon: Pencil, kbd: "F2", disabled: !!why, title: why || undefined, run: () => onRename(path) },
+              ...(folder ? [] : [{ label: "Download", icon: Download, run: () => void download(path).catch((err) => onError(errorText(err))) }]),
               { label: "Delete", icon: Trash2, kbd: "Del", danger: true, disabled: !!why, title: why || undefined, run: () => onDelete(path) },
             ]}
           />

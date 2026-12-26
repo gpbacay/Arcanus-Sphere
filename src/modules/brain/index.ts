@@ -7,5 +7,7 @@ export { grounding } from "./ground";
 export { lookUpEach, research, worldly, type Researched } from "./research";
 export { unbacked } from "./verify";
 export { searchIntent } from "./arc1";
+export { recounted, spelledOut } from "./tools";
+export { tasksIn, type Task } from "./tasks";
 export type { Outcome } from "./skills";
-export { recallNotes, recallAbout, recallOlder, recallPast, pastAsked, type Recalled, coreOf, factsIn, followUp, keepTurns, meantOf, newTopic, nextNote, unknownOfYours, asksName, nameIn, toThem } from "./context";
+export { recallNotes, recallAbout, recallOlder, recallPast, readTurns, clipFile, type Cut, pastAsked, type Recalled, coreOf, factsIn, followUp, keepTurns, meantOf, newTopic, nextNote, unknownOfYours, asksName, nameIn, toThem, touches } from "./context";

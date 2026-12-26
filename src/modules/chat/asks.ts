@@ -27,13 +27,15 @@ export type Row = { kind: "ask" } | { kind: "find" } | { kind: "hit"; hit: BarHi
 
 /** The rows under the bar, the one Enter takes first. `own`: the artifact can look for your own words. `said`: what is
  *  typed goes with a message (a reply, an attached file, an answer to what Arcanus just asked), whatever the words are. */
-export function rowsFor(text: string, hits: BarHit[], { own, said = false }: { own: boolean; said?: boolean }): Row[] {
+export function rowsFor(text: string, hits: BarHit[], { own, said = false, first = false }: { own: boolean; said?: boolean; first?: boolean }): Row[] {
   const typed = text.trim().toLowerCase();
   if (!typed) return [];
   const ask: Row = { kind: "ask" };
   const found: Row[] = [...(own ? [{ kind: "find" } as const] : []), ...hits.map((hit) => ({ kind: "hit", hit }) as const)];
   const named = hits.some((hit) => hit.label.toLowerCase() === typed); // "What to pack" is a note's name before it is a question
-  return said || (asks(text) && !named) ? [ask, ...found] : [...found, ask];
+  // `first`: the field is for giving work (the Planner's agents), so a request is its own; a question or a /command isn't.
+  const toArcanus = first ? /^\/\w|\?$/.test(typed) : asks(text) && !named;
+  return said || toArcanus ? [ask, ...found] : [...found, ask];
 }
 
 type Line = { id: string; role: string; kind?: string };

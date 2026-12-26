@@ -22,6 +22,7 @@
 // computer's own drives (C:, D: …), every folder on them, from the same server.
 // ponytail: OPFS writes use createWritable(), which older Safari lacks; Safari then shows the error in the File System.
 import { scopedHome, scopedKey } from "@/modules/account";
+import { decodeText, fileKind, isOffice, mimeOf } from "@/shared/file-kind";
 import { BUILT_IN_GUARDRAILS, parseAgents, parseScript, parseSkill, slug, stripComments, type AgentFile, type ScriptInfo, type SkillFile } from "@/modules/harness";
 import { kept } from "@/shared/idb";
 import { Store, errorText } from "@/shared/store";
@@ -53,7 +54,8 @@ export const GUARDRAILS = `${HOME}/guardrails`;
 export const ARTIFACTS = `${HOME}/artifacts`;
 const ARTIFACT_DATA = `${ARTIFACTS}/data`;
 export { PC };
-const MAX_READ = 2_000_000;
+const MAX_READ = 2_000_000; // bytes of a text file
+const MAX_DOCUMENT = 50_000_000; // bytes of a PDF or an Office file, whose words are far fewer
 
 export const workspace = new Store({
   ready: false,
@@ -192,46 +194,78 @@ export async function list(path = ""): Promise<Entry[]> {
   return entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "directory" ? -1 : 1));
 }
 
-/** A file's text, or null when it isn't there. */
-export async function read(path: string): Promise<string | null> {
-  const disk = onDisk(path);
-  if (disk) return disk.at ? disk.on.read(disk.at) : null;
-  const names = parts(path);
-  const name = names.pop();
-  if (!name) return null;
-  try {
-    const file = await (await (await dirAt(names, false)).getFileHandle(name)).getFile();
-    if (file.size > MAX_READ) throw new Error(`${name} is too large to open as text (${Math.round(file.size / 1e6)} MB).`);
-    return await file.text();
-  } catch (err) {
-    if (missing(err)) return null;
-    throw err;
-  }
+/** The words of the documents read from browser folders, by path: taking them out of a PDF again for each search
+ *  would be slow. Forgotten when the file's size or time changes. */
+const words = new Map<string, { stamp: string; text: string }>();
+
+async function wordsOf(path: string, file: Blob) {
+  const kind = fileKind(path);
+  const stamp = file instanceof File ? `${file.size}:${file.lastModified}` : "";
+  const had = words.get(path);
+  if (stamp && had?.stamp === stamp) return had.text;
+  if (file.size > MAX_DOCUMENT) throw new Error(`${path.split("/").pop()} is too large to read (${Math.round(file.size / 1e6)} MB).`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const text = kind === "pdf" ? await (await import("./pdf")).textOfPdf(bytes) : isOffice(kind) ? (await import("@/shared/office")).officeText(bytes, kind) : "";
+  if (stamp) words.set(path, { stamp, text });
+  return text;
 }
 
-export async function write(path: string, text: string) {
+/** A file's text, or null when it isn't there. A PDF's or an Office file's is its words. Throws for a file that has
+ *  none (a picture, a program), so nothing takes it for text and writes it back. */
+export async function read(path: string): Promise<string | null> {
+  const kind = fileKind(path);
+  const name = path.split("/").pop();
+  if (kind === "pdf" || isOffice(kind)) {
+    const file = await readBlob(path);
+    return file && wordsOf(tidy(path), file);
+  }
   const disk = onDisk(path);
-  if (disk) await disk.on.write(disk.at, text);
-  else await writeBytes(path, new TextEncoder().encode(text), false);
+  if (disk) return disk.at ? disk.on.read(disk.at) : null;
+  const file = await readBlob(path);
+  if (!file) return null;
+  if (file.size > MAX_READ) throw new Error(`${name} is too large to open as text (${Math.round(file.size / 1e6)} MB).`);
+  const text = decodeText(new Uint8Array(await file.arrayBuffer()));
+  if (text === null) throw new Error(`${name} isn't text.`);
+  return text;
+}
+
+/** Write `text` to a file, in the file's own format: a Word, Excel or PowerPoint file has its words changed and keeps
+ *  its styles; a new PDF is made from the text; a new picture is a blank one. */
+export async function write(path: string, text: string) {
+  const kind = fileKind(path);
+  const disk = onDisk(path);
+  if (kind === "text") {
+    if (disk) await disk.on.write(disk.at, text);
+    else await writeBytes(path, new TextEncoder().encode(text), false);
+  } else {
+    const had = await readBytes(path);
+    const name = path.split("/").pop();
+    if (isOffice(kind)) await writeBytes(path, (await import("@/shared/office")).officeSave(had ?? new Uint8Array(), kind, text), false);
+    else if (had?.length) throw new Error(`${name} already holds ${kind === "pdf" ? "a PDF, and text would replace its pages" : "something that isn't text"}.`);
+    else if (kind === "pdf") await writeBytes(path, await (await import("./pdf")).newPdf(text), false);
+    else if (text) throw new Error(`${name} can't hold text.`);
+    else await writeBytes(path, /\.(?:png|jpe?g|webp)$/i.test(path) ? await blankPicture(mimeOf(path)) : new Uint8Array(), false);
+  }
   changed([path]);
 }
 
-/** A file's bytes, or null when it isn't there. Images in .arcanus/ar are stored this way. */
-export async function readBytes(path: string): Promise<Uint8Array | null> {
-  const names = parts(path);
-  const name = names.pop();
-  if (!name) return null;
-  try {
-    const file = await (await (await dirAt(names, false)).getFileHandle(name)).getFile();
-    return new Uint8Array(await file.arrayBuffer());
-  } catch (err) {
-    if (missing(err)) return null;
-    throw err;
-  }
+/** An empty white picture, to start from. */
+async function blankPicture(type: string) {
+  const canvas = new OffscreenCanvas(800, 600);
+  const ink = canvas.getContext("2d")!;
+  ink.fillStyle = "#fff";
+  ink.fillRect(0, 0, 800, 600);
+  return canvas.convertToBlob({ type });
 }
 
-/** A file as the browser reads it by itself, a piece at a time: a video isn't taken into memory whole. On this computer's
- *  disk, pictures and videos only. Null when it isn't there. */
+/** A file's bytes, or null when it isn't there. */
+export async function readBytes(path: string): Promise<Uint8Array | null> {
+  const file = await readBlob(path);
+  return file && new Uint8Array(await file.arrayBuffer());
+}
+
+/** A file as the browser reads it by itself, a piece at a time: a video isn't taken into memory whole. Null when it
+ *  isn't there. */
 export async function readBlob(path: string): Promise<Blob | null> {
   const disk = onDisk(path);
   if (disk) return disk.at ? disk.on.blob(disk.at) : null;
@@ -246,8 +280,14 @@ export async function readBlob(path: string): Promise<Blob | null> {
   }
 }
 
-/** Write bytes into a browser folder. `notify`: the File System reads the files again. */
+/** Write bytes to a file. `notify`: the File System reads the files again. */
 export async function writeBytes(path: string, bytes: Uint8Array | Blob, notify = true) {
+  const disk = onDisk(path);
+  if (disk) {
+    await disk.on.writeBytes(disk.at, bytes);
+    if (notify) changed([path]);
+    return;
+  }
   const names = parts(path);
   const name = names.pop();
   if (!name) throw new Error("A file needs a name.");
@@ -259,6 +299,25 @@ export async function writeBytes(path: string, bytes: Uint8Array | Blob, notify 
   await out.write(bytes instanceof Blob ? bytes : new Uint8Array(bytes));
   await out.close();
   if (notify) changed([path]);
+}
+
+/** Copy files from outside (picked, or dropped on the list) into `into`, of any kind and as they are. A name already
+ *  taken gets a number: nothing is written over. Returns their paths. */
+export async function importFiles(files: Iterable<File>, into: string) {
+  const taken = new Set((await list(into).catch(() => [])).map((e) => e.name.toLowerCase()));
+  const added: string[] = [];
+  for (const file of files) {
+    const clean = file.name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^\.\.?$/, "file") || "file";
+    const dot = clean.lastIndexOf(".");
+    const [stem, end] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ""];
+    let name = clean;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem}-${n}${end}`;
+    taken.add(name.toLowerCase());
+    const path = [tidy(into), name].filter(Boolean).join("/");
+    await writeBytes(path, file);
+    added.push(path);
+  }
+  return added;
 }
 
 /** Where the pictures and videos you attach are kept. */
@@ -793,7 +852,7 @@ export async function restoreArtifact(name: string) {
 const SHIPPED_BEFORE: Record<string, string[]> = {
   "graph-of-thought.html": ["625118225", "675861358", "579243203", "773556980", "2502046649", "1904794333", "3444311613", "1018712656", "408502640", "1801433684", "3431414516", "4065334652", "1396989948"],
   "search-engine.html": ["2903988870", "567525691", "355730594", "2329954312", "2467542207", "651632212", "700041328", "639920848", "3579143851", "1953341478", "1561230481", "506680092", "2934478586", "3944608090", "4048920593", "2901938289"],
-  "planner-engine.html": ["2285902271", "3953136479", "222710762", "733907399", "2889146785", "2985101313", "4081764913", "3151192912", "1968636381"],
+  "planner-engine.html": ["2285902271", "3953136479", "222710762", "733907399", "2889146785", "2985101313", "4081764913", "3151192912", "1968636381", "1986591228", "36487697", "1178085925", "3214276104"],
   "world-map.html": ["2521061292", "3093564543", "2645597584", "2805073122", "2956336006", "3579193508", "3431290184", "3273954968", "1401486185", "3359245771", "2054520817", "352308883", "3570933363", "137645867", "1662713830", "3119855217", "2190187857", "1555335648", "565203469", "2492649152", "232669728", "535368120", "1732639800"],
   "sphere.html": ["3465289790", "3757367486", "607458110", "2833376627", "2517220828", "1930207409"],
 };

@@ -3,6 +3,9 @@
 // what is skipped below, takes about a second), so what is found is what is there now.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { fileKind, isOffice } from "../../shared/file-kind.ts"; // eslint-disable-line no-restricted-imports -- Node runs this file and can't resolve "@/"
+import { officeText } from "../../shared/office.ts"; // eslint-disable-line no-restricted-imports -- as above
+import { pdfText } from "../../shared/pdf-text.ts"; // eslint-disable-line no-restricted-imports -- as above
 import { admits, lineHits, matcher, nameScore, type FindOptions, type PcHit } from "./find.ts"; // with its extension, so Node runs disk.check.ts
 
 /** Where to look, one after another: yours first, programs last. `contents`: whether files there are read as well. */
@@ -31,6 +34,20 @@ const TEXT = /\.(?:md|markdown|txt|text|json|jsonl|csv|tsv|ya?ml|toml|ini|cfg|co
 // Keys and passwords can be found by name, but their lines are never read out.
 const SECRET = /^\.|\.(?:pem|key|pfx|p12|ppk|kdbx|asc)$|^id_(?:rsa|dsa|ecdsa|ed25519)|credential|secret|password/i;
 const MAX_READ = 2_000_000;
+const MAX_DOCUMENT = 8_000_000; // a PDF or an Office file: mostly pictures when larger
+const isDocument = (name: string) => fileKind(name) === "pdf" || isOffice(fileKind(name));
+
+/** A file's words, or "" when it has none that can be read. */
+async function wordsIn(full: string, bytes: Buffer) {
+  const kind = fileKind(full);
+  try {
+    if (kind === "pdf") return await pdfText(await import("pdfjs-dist/legacy/build/pdf.mjs"), bytes);
+    if (isOffice(kind)) return officeText(bytes, kind);
+  } catch {
+    return ""; // damaged, or locked with a password
+  }
+  return bytes.includes(0) ? "" : bytes.toString("utf8");
+}
 const AT_ONCE = 32;
 
 /** A path on this computer as Arcanus's files name it: "C:/Users/me", and "root/home/me" for a disk with no letter. */
@@ -63,7 +80,7 @@ export async function findOnDisk(ask: DiskAsk, onHit: (hit: PcHit) => void, sign
   /** What a file is looked at for, or null: decided at once, so the many that don't fit cost no waiting of their own. */
   const worth = (full: string, name: string, rel: () => string, contents: boolean): Look | null => {
     const named = kind === "folder" ? 0 : score(name);
-    const read = contents && re instanceof RegExp && TEXT.test(name) && !SECRET.test(name);
+    const read = contents && re instanceof RegExp && (TEXT.test(name) || isDocument(name)) && !SECRET.test(name);
     return (named || read) && admits(rel(), o) ? { full, named, read } : null;
   };
   async function file({ full, named, read }: Look) {
@@ -72,10 +89,10 @@ export async function findOnDisk(ask: DiskAsk, onHit: (hit: PcHit) => void, sign
     // No blocks for that size: a file kept in the cloud (OneDrive). Reading it would download it.
     const here = stat.blocks > 0 || stat.size <= 4096;
     let lines: PcHit["lines"] = [];
-    if (read && re instanceof RegExp && here && stat.size && stat.size <= MAX_READ) {
+    if (read && re instanceof RegExp && here && stat.size && stat.size <= (isDocument(full) ? MAX_DOCUMENT : MAX_READ)) {
       const bytes = await fs.readFile(full).catch(() => null);
       // A pattern of its own: two files are read at once, and a pattern remembers where it was.
-      if (bytes && !bytes.includes(0)) lines = lineHits(bytes.toString("utf8"), new RegExp(re.source, re.flags)).slice(0, 20);
+      if (bytes) lines = lineHits(await wordsIn(full, bytes), new RegExp(re.source, re.flags)).slice(0, 20);
     }
     if (named || lines.length) hit({ path: pcPath(full), kind: "file", named, lines, size: stat.size, at: stat.mtimeMs });
   }

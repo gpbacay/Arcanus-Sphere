@@ -129,7 +129,7 @@ export function keepPronouns(text: string, facts: string[]): string {
 
 /** What Arcanus can really do, as it says it ("I can …"). The only abilities the model is told about, so it has no
  *  reason to invent others. */
-export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them, once you say I may", "write something for you in Notepad", "tell you this computer's specs", "make, rename and delete files and folders (I ask before I delete), save the code I write, and tell you where they are", "run a program file in my terminal and tell you what it printed", "remember notes", "keep your tasks, calendar, reminders and mind maps in my Planner", "run things for you on a schedule while I'm open", "answer from the books you add", "run your skills", "read and edit my own files", "make 3D objects, CAD parts, floor plans and their blueprints in my AR Engine, keep them as AR projects, and stand them in your room with your phone", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
+export const abilities = ["tell the time", "tell where we are, how far a place is, and draw the way there on my world map", "do math", "search the web and read pages", "open a site in my browser", "open apps on this computer and click, type, scroll and read in them, once you say I may", "write something for you in Notepad", "tell you this computer's specs", "make, rename and delete files and folders (I ask before I delete), save the code I write, and tell you where they are", "run a program file in my terminal and tell you what it printed", "remember notes", "keep your tasks, calendar, reminders and mind maps in my Planner", "run things for you on a schedule while I'm open", "answer from the books you add", "run your skills", "do several things you ask for in one message, one after another, in a new conversation when you say so", "read and edit my own files", "make 3D objects, CAD parts, floor plans and their blueprints in my AR Engine, keep them as AR projects, and stand them in your room with your phone", "make artifacts that work at once (a clock, timer, checklist, notes or counter) and keep their data on this device", "open, edit, rename, turn off and delete my artifacts", "open, search and commit my own source code", "run my scripts, small programs that work through my files and tools", "talk by voice"];
 
 /** The answer to "what can you do": the abilities themselves, so a small model cannot invent or disown any. */
 export const featuresReply = `I can ${abilities.slice(0, -1).join(", ")}, and ${abilities.at(-1)}. Searching the web and reading the roads to a place need a connection. Everything else runs on your device. What shall we try?`;
@@ -764,17 +764,22 @@ export type ChatTurn = { role: "system" | "user" | "assistant"; content: string 
 export const LIVE_SYSTEM = `${WHO_I_AM} Answer in one or two short sentences, in plain words.`;
 
 const LIVE_BUDGET = 480; // characters of notes and facts a spoken turn may read
-const LIVE_TURN = 160; // characters of each earlier turn
+export const LIVE_TURN = 160; // characters of each earlier turn
 // The conversation a spoken reply reads: between LEAST and MOST turns. The window's start moves only once every
 // MOST - LEAST turns, in one jump, so between jumps each prompt is the last one plus the new turn (see above).
 // ponytail: fixed sizes. Raise MOST if Arcanus forgets what was just said; lower it if a phone's first word is slow.
 const LIVE_MOST = 8;
 const LIVE_LEAST = 2;
 
+/** Where the window of a spoken reply starts, in a conversation of `turns` turns. */
+export function liveFrom(turns: number): number {
+  const step = LIVE_MOST - LIVE_LEAST;
+  return turns <= LIVE_MOST ? 0 : Math.floor((turns - LIVE_LEAST) / step) * step;
+}
+
 /** The turns SmolLM2 reads for something said aloud. `history` is the whole conversation so far, oldest first. */
 export function liveTurns(history: ChatTurn[], said: string, context: Section[] = []): Assembled & { turns: ChatTurn[]; budget: number } {
-  const step = LIVE_MOST - LIVE_LEAST;
-  const from = history.length <= LIVE_MOST ? 0 : Math.floor((history.length - LIVE_LEAST) / step) * step;
+  const from = liveFrom(history.length);
   // What fell out of the window, first and least important: it changes only when the window jumps.
   const fitted = assemble([{ label: EARLIER, text: earlier(history.slice(0, from)), priority: 2 }, ...context], LIVE_BUDGET);
   const last = [...fitted.sections.map((s) => `${s.label}:\n${s.text}`), said].join("\n\n");
@@ -811,8 +816,10 @@ export function assemble(sections: Section[], budget: number): Assembled {
   for (const section of [...given].sort((a, b) => a.priority - b.priority)) {
     const text = section.text.trim();
     if (text.length <= left) kept.set(section, text);
-    else if (left >= 80 && section.cut) kept.set(section, section.cut(left));
-    else if (left >= 80) {
+    else if (left >= 80 && section.cut) {
+      const part = section.cut(left);
+      if (part) kept.set(section, part);
+    } else if (left >= 80) {
       const head = text.slice(0, left - 1);
       const end = head.lastIndexOf("\n");
       kept.set(section, `${(end > left / 2 ? head.slice(0, end) : head).trimEnd()}…`);
@@ -831,7 +838,7 @@ export function assemble(sections: Section[], budget: number): Assembled {
 export type DeskFile = { path: string; text: string; active: boolean };
 export type DeskArtifact = { name: string; text: string };
 
-// ponytail: 1200 characters of the file in front. Raise it if answers miss the part that was asked about.
+// ponytail: 1200 characters of the file in front, the part that was asked about (clip). Raise it if answers miss more.
 const DESK_BODY = 1200;
 const clipDesk = (text: string) => {
   const t = text.trim();
@@ -841,8 +848,9 @@ const clipDesk = (text: string) => {
   return `${(at > DESK_BODY / 2 ? head.slice(0, at) : head).trimEnd()}…`;
 };
 
-/** One context section: every open path, then the text of the file in front and of the artifact running, when they differ. */
-export function deskSections(open: DeskFile[], artifact: DeskArtifact | null): Section[] {
+/** One context section: every open path, then the text of the file in front and of the artifact running, when they differ.
+ *  `clip` cuts a file that is too long (by what was asked of it: brain clipFile). */
+export function deskSections(open: DeskFile[], artifact: DeskArtifact | null, clip: (text: string, chars: number, path: string) => string = clipDesk): Section[] {
   const files = open.filter((f) => f.path);
   if (!files.length && !artifact?.name) return [];
   const active = files.find((f) => f.active) ?? null;
@@ -857,7 +865,7 @@ export function deskSections(open: DeskFile[], artifact: DeskArtifact | null): S
     const body = text.trim();
     if (!body || seen.has(path)) return;
     seen.add(path);
-    bodies.push(`${path}\n${clipDesk(body)}`);
+    bodies.push(`${path}\n${clip(body, DESK_BODY, path)}`);
   };
   if (active) add(active.path, active.text);
   if (artifact?.name) add(artFile?.path ?? artifact.name, artFile?.text || artifact.text);
@@ -901,3 +909,11 @@ export function aboutOpen(text: string, paths: string[], artifact = ""): boolean
   }
   return false;
 }
+
+// "What time is it" and "is it raining" point at nothing.
+const NO_IT = /\b(?:is|was|does|will)\s+it\s+(?=(?:rain|snow|hot|cold|sunny|windy|true|safe|ok|okay|bad|good|possible|normal|better|worth)\w*\b)|\b(?:time|day|date)\s+is\s+it\b/gi;
+const POINTS = /\b(?:this|that|these|those|it|its|here|above|below|lines?|functions?|bugs?|errors?|code|files?|pages?|documents?|selected|selection|screen)\b/i;
+/** Points at something at hand without naming it: "explain it", "fix the bug", "what does this do". */
+export const pointsAtHand = (text: string) => POINTS.test(text.replace(NO_IT, " "));
+/** What a page says to whoever looks at it: not its styles and scripts, which hold "blue" and "sea" on any page. */
+export const pageWords = (html: string) => html.replace(/<(script|style)\b[^]*?<\/\1>|<!--[^]*?-->|<[^>]*>/gi, " ").replace(/\s+/g, " ").trim();

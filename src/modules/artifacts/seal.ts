@@ -1,7 +1,7 @@
 // What every file artifact starts from. An artifact is code out of a file, so it runs sealed: a sandboxed frame with
 // no origin (it can't reach Arcanus's files, storage or device service) under a policy with no network (what it is
 // shown never leaves the device). Sealed, it can't load Arcanus's stylesheet or fonts either, so they are handed in:
-// the design tokens as CSS variables, and the fonts inside the page as data: URLs.
+// the design tokens as CSS variables, the fonts inside the page as data: URLs, and the rules a Chain of Thought is drawn with.
 import { SEALED_CSP } from "@/shared/sealed";
 
 /** The Material 3 tokens of app/globals.css an artifact may use, by name. */
@@ -66,16 +66,35 @@ const dataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-/** Arcanus's fonts as @font-face rules that carry the font itself. Only the Latin faces: the rest are never drawn. */
-async function fonts() {
-  const rules = [...document.styleSheets].flatMap((sheet) => {
+const styles = () =>
+  [...document.styleSheets].flatMap((sheet) => {
     try {
       return [...sheet.cssRules];
     } catch {
       return []; // another origin's sheet
     }
   });
-  const faces = rules.filter((rule): rule is CSSFontFaceRule => {
+
+/** The rules of app/globals.css a Chain of Thought is drawn with (`.cot`, `.cot-*`), as text: an artifact that shows one, as
+ *  the Planner does, has the chat's own rail, dots and motion, and changes with it. */
+const chainRules = (rules: Iterable<CSSRule> = styles()): string =>
+  [...rules]
+    .map((rule) => {
+      if (rule instanceof CSSKeyframesRule) return rule.name.startsWith("cot-") ? rule.cssText : "";
+      if (rule instanceof CSSStyleRule) {
+        // Only its own part of a selector it shares with others: an artifact's buttons are its own.
+        const own = rule.selectorText.split(/,(?![^(]*\))/).filter((part) => /\.cot(?![a-z\d])/i.test(part));
+        return own.length ? `${own.join(",")}{${rule.style.cssText}}` : "";
+      }
+      if (!(rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule)) return "";
+      const inside = chainRules(rule.cssRules);
+      return inside && `${rule.cssText.split("{")[0]}{${inside}}`;
+    })
+    .join("");
+
+/** Arcanus's fonts as @font-face rules that carry the font itself. Only the Latin faces: the rest are never drawn. */
+async function fonts() {
+  const faces = styles().filter((rule): rule is CSSFontFaceRule => {
     if (!(rule instanceof CSSFontFaceRule)) return false;
     const range = rule.style.getPropertyValue("unicode-range");
     return !range || /U\+0+-0*FF\b/i.test(range);
@@ -108,7 +127,7 @@ export const seal = () =>
       `*{scrollbar-width:thin;scrollbar-color:var(--outline-variant) transparent}` +
       `::selection{background:color-mix(in srgb,var(--primary) 30%,transparent)}` +
       `:focus-visible{outline:2px solid var(--primary);outline-offset:2px}` +
-      `@keyframes pulse{50%{opacity:.3}}</style>` +
+      `@keyframes pulse{50%{opacity:.3}}${chainRules()}</style>` +
       `<script>${BRIDGE}</script>`
     );
   }));

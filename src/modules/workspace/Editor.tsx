@@ -12,6 +12,7 @@ import { html } from "@codemirror/lang-html";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
+import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { keymap } from "@codemirror/view";
 import { EditorView, basicSetup } from "codemirror";
@@ -23,7 +24,7 @@ function language(path: string) {
   if (/^(?:ts|tsx|js|jsx|mjs|cjs)$/.test(ext)) return javascript({ typescript: ext.startsWith("ts"), jsx: ext.endsWith("x") });
   if (ext === "css") return css();
   if (ext === "json" || ext === "webmanifest") return json();
-  if (ext === "md") return markdown();
+  if (ext === "md" || ext === "markdown") return markdown();
   if (ext === "html" || ext === "svg") return html();
   return [];
 }
@@ -47,7 +48,7 @@ const look = EditorView.theme(
   { dark: true },
 );
 
-export default function Editor({ path, text, onChange, onSave }: { path: string; text: string; onChange: (text: string) => void; onSave: () => void }) {
+export default function Editor({ path, text, readOnly = false, onChange, onSave }: { path: string; text: string; readOnly?: boolean; onChange: (text: string) => void; onSave: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const on = useRef({ onChange, onSave });
@@ -66,6 +67,7 @@ export default function Editor({ path, text, onChange, onSave }: { path: string;
         oneDark,
         EditorView.lineWrapping,
         language(path),
+        EditorState.readOnly.of(readOnly),
         minimap,
         EditorView.updateListener.of((update) => update.docChanged && on.current.onChange(update.state.doc.toString())),
       ],
@@ -73,7 +75,7 @@ export default function Editor({ path, text, onChange, onSave }: { path: string;
     view.current = editor;
     return () => editor.destroy();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one editor per file; its text is kept in step below
-  }, [path]);
+  }, [path, readOnly]);
 
   // The file changed under the editor (Arcanus wrote it, git restored it): show what it holds now.
   useEffect(() => {

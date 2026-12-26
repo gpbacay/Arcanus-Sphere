@@ -44,6 +44,12 @@ export function failed(step: ThoughtStep): boolean {
   return step.status === "failed" || step.results?.[0] === "failed";
 }
 
+/** What a step holds: how many steps, and how many of them, or of theirs, failed. One that failed counts once, not again for what failed in it. */
+export function within(step: ThoughtStep): { steps: number; failures: number } {
+  const steps = step.steps ?? [];
+  return { steps: steps.length, failures: steps.reduce((sum, s) => sum + (failed(s) ? 1 : within(s).failures), 0) };
+}
+
 const NOUNS: [ThoughtKind, string, string][] = [["search", "search", "searches"], ["read", "read", "reads"], ["tool", "tool", "tools"]];
 
 /** "1 search, 2 reads, 1 tool": the top-level steps that searched, read or ran something. "" when none did. */
@@ -59,6 +65,12 @@ export function summary(steps: ThoughtStep[]): string {
 export function heading(steps: ThoughtStep[], ms?: number): { verb: "Thought" | "Worked for"; time: string; summary: string } {
   const said = summary(steps);
   return { verb: said ? "Worked for" : "Thought", time: ms === undefined ? "" : span(ms), summary: said };
+}
+
+/** What a live heading says: the newest step in progress, in its own words, else "Thinking". */
+export function doing(steps: ThoughtStep[]): string {
+  const now = steps.findLast((step) => step.status === "active");
+  return now ? now.description || now.label : "Thinking";
 }
 
 /** Each step's `ms` from when it first showed: times[i] to times[i + 1], the last to `end`. Under a second, or already set: left alone. */

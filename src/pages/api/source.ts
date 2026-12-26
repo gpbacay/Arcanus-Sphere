@@ -3,8 +3,8 @@
 //   GET  /api/source                          -> { name, branch }
 //   POST /api/source { op: "list", path }     -> { entries }
 //   POST /api/source { op: "read", path }     -> { text }          (404 when it isn't there)
-//   POST /api/source { op: "media", path }    -> the bytes of a picture or a video (404 when it isn't there)
-//   POST /api/source { op: "write", path, text } | { op: "mkdir", path } | { op: "remove", path } | { op: "rename", path, to }
+//   POST /api/source { op: "media", path }    -> a file's bytes, as they are (404 when it isn't there)
+//   POST /api/source { op: "write", path, text } or { …, base64 } | { op: "mkdir", path } | { op: "remove", path } | { op: "rename", path, to }
 //   POST /api/source { op: "dates", path }    -> { modified, created }   (ms; created null where the disk doesn't keep it)
 //   POST /api/source { op: "files" }          -> { files }         (every file git tracks or would track)
 //   POST /api/source { op: "places" }         -> { folders }       (your home, Desktop, Documents, Downloads …)
@@ -38,16 +38,17 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { diskParts, gitArgs, hidden, sourceParts } from "@/modules/workspace/command";
 // eslint-disable-next-line no-restricted-imports -- as above, and Node's own: the browser never loads it
 import { findOnDisk, type DiskAsk, type Root } from "@/modules/workspace/disk";
+import { decodeText } from "@/shared/file-kind";
 import { fromThisMachine } from "@/shared/loopback";
-import { mediaKind } from "@/shared/media-kind";
 import { disks } from "./device";
 
 const ROOT = process.cwd();
 const MAX_READ = 2_000_000;
 const MAX_HITS = 200;
 
-// A file is up to 2 MB, and JSON escapes it. What a command prints (npm run dev, for hours) has no limit.
-export const config = { api: { bodyParser: { sizeLimit: "4mb" }, responseLimit: false } };
+// A file saved as bytes (a PDF, a picture) comes as base64, a third larger. What a command prints (npm run dev, for
+// hours) has no limit.
+export const config = { api: { bodyParser: { sizeLimit: "70mb" }, responseLimit: false } };
 
 function at(rel: unknown, needsName = false, pc = false) {
   if (typeof rel !== "string") throw new Error("A path is needed.");
@@ -272,7 +273,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.json({ name: path.basename(ROOT), branch: branch.code ? "" : branch.out });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "GET or POST." });
-    const body = (req.body ?? {}) as { op?: unknown; path?: unknown; to?: unknown; text?: unknown; line?: unknown; query?: unknown; args?: unknown; matchCase?: unknown; wholeWord?: unknown; regex?: unknown; limit?: unknown; files?: unknown; token?: unknown; name?: unknown; private?: unknown; pc?: unknown };
+    const body = (req.body ?? {}) as { op?: unknown; path?: unknown; to?: unknown; text?: unknown; base64?: unknown; line?: unknown; query?: unknown; args?: unknown; matchCase?: unknown; wholeWord?: unknown; regex?: unknown; limit?: unknown; files?: unknown; token?: unknown; name?: unknown; private?: unknown; pc?: unknown };
     const pc = body.pc === true;
     switch (body.op) {
       case "list": {
@@ -286,22 +287,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (!stat.isFile()) return res.status(404).json({ error: `${body.path} is a folder.` });
         if (stat.size > MAX_READ) throw new Error(`${path.basename(file)} is too large to open as text (${Math.round(stat.size / 1e6)} MB).`);
         const bytes = await fs.readFile(file);
-        if (bytes.includes(0)) throw new Error(`${path.basename(file)} isn't text.`);
-        return res.json({ text: bytes.toString("utf8") });
+        const text = decodeText(bytes);
+        if (text === null) throw new Error(`${path.basename(file)} isn't text.`);
+        return res.json({ text });
       }
       case "media": {
         const file = at(body.path, true, pc);
-        if (!mediaKind(file)) throw new Error(`${path.basename(file)} isn't a picture or a video.`);
         const stat = await fs.stat(file);
         if (!stat.isFile()) return res.status(404).json({ error: `${body.path} is a folder.` });
         res.writeHead(200, { "content-type": "application/octet-stream", "content-length": stat.size });
         return void (await pipeline(createReadStream(file), res).catch(() => undefined)); // closed early: nobody wants the rest
       }
       case "write": {
-        if (typeof body.text !== "string") throw new Error("Text is needed.");
+        const data = typeof body.base64 === "string" ? Buffer.from(body.base64, "base64") : body.text;
+        if (typeof data !== "string" && !Buffer.isBuffer(data)) throw new Error("Text or bytes are needed.");
         const file = at(body.path, true, pc);
         await fs.mkdir(path.dirname(file), { recursive: true });
-        await fs.writeFile(file, body.text);
+        await fs.writeFile(file, data);
         return res.json({ ok: true });
       }
       case "mkdir":

@@ -64,6 +64,15 @@ export function swarmAsked(input: string): Asked | null {
   return null;
 }
 
+/** "…, again": the task without that word, when what was done is asked for once more. Null when it doesn't say so. */
+export function onceMore(text: string): string | null {
+  const task = text.replace(/^(\s*\/agents\s+)?\s*(?:redo|re-?run|again)\s*[:,]\s*/i, "$1").replace(/[\s,]+(?:(?:all )?over again|once (?:again|more)|again|one more time|anew|afresh)(?:[\s,]+please)?[\s.!]*$/i, "");
+  return task === text || !task.trim() ? null : task;
+}
+/** "Do it again", "run that once more", "redo it", "a fresh one": all of the message, said of what was done just before. */
+export const saysAgain = (text: string) =>
+  /^(?:(?:please|ok(?:ay)?|yes|no|now|just|can you|could you)[\s,]+)*(?:(?:do|run|try|make|start) (?:(?:it|that|this|them) )?(?:(?:all )?over|(?:all )?(?:over )?again|once (?:again|more)|one more time|anew|afresh)|again|(?:redo|re-?run|re-?do|repeat)(?: (?:it|that|this))?|(?:(?:give|get|make) me |i want )?a (?:fresh|new) one)(?:[\s,]+please)?[\s.!]*$/i.test(text.trim());
+
 // ------------------------------------------------------------------ who does what
 
 const CODE = /\b(?:code|coding|apps?|application|web ?app|web ?site|web ?page|landing page|script|function|api|component|program|software|bug|refactor|typescript|javascript|python|react|next\.?js|html|css|sql|game|backend|frontend|database|algorithm|dashboard|cli|plugin|unit tests?)\b/i;
@@ -153,7 +162,6 @@ export const stagesOf = <P extends { stage: number }>(parts: P[]): P[][] => [...
 // ------------------------------------------------------------------ handing work on
 
 export type Work = { role: string; what: string; text: string };
-const titled = (role: string) => role.charAt(0).toUpperCase() + role.slice(1).replace(/-/g, " ");
 /** "planner", "planner and coder", "planner, coder and reviewer". */
 export const andList = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
@@ -168,6 +176,13 @@ export const buildsOn = <W extends { role: string; job: Job }>(part: { job: Job;
 
 /** What a task asks to be written, in its words: "a short report on them". */
 export const deliverable = (task: string) => task.match(/\b(?:write|draft|prepare|produce|compose)\s+(?:me\s+|up\s+)?((?:an?|the|some|my|our)\s+[^,.;:\n]{3,80}?)(?=[,.;:\n]|\s+(?:and|then)\s+|$)/i)?.[1] ?? "";
+
+/** Whether a check is what a task asks for, "review this contract", and not a step on the way to something else, "write a
+ *  report and review it". Then what the reviewer says is the reply; everywhere else it is for Arcanus alone. */
+export const asksForCheck = (task: string) => /^(?:review|check|verify|proofread|audit|critique|assess|evaluate)\b/i.test(task.trim().replace(LEAD_IN, "")) && !deliverable(task) && !/\b(?:fix|correct|rewrite|improve|update|edit)\b/i.test(task);
+
+/** Whether what a task asks for names the site each fact is from: a report does, an email you send or a story doesn't. */
+export const cites = (task: string) => !/\b(?:e-?mails?|letters?|messages?|captions?|tweets?|speech|slogans?|poems?|stor(?:y|ies)|songs?|fiction|jokes?|novel|script)\b/i.test(task);
 
 /** What an agent is asked for, last: a small model goes on from what it read last, so a brief that ended in another
  *  agent's notes was answered with more notes. */
@@ -205,7 +220,9 @@ export type Brief = {
 export function handed({ role, job, codes = false, does = "", task, said = "", what, before, found = "", needs = [], notes = [], room }: Brief): string {
   const part = what && what !== task ? what : does;
   const wants = codes || part === what ? "" : deliverable(task);
-  const end = `\n\n${[`You are the ${role.replace(/-/g, " ")}.${part ? ` Your part: ${part}` : ""}`, sayNeeds(needs), ...notes].filter(Boolean).join("\n").slice(0, Math.round(room * 0.4))}\n${job === "make" && wants ? CLOSING.make.replace("the finished work", wants) : CLOSING[job]}`;
+  // Something to know, not to use or enjoy: the answer comes first, as that is what is read first.
+  const make = needsFacts(task) && !codes ? CLOSING.make.replace("Say nothing", "Open with the answer in one or two sentences, then the details. Say nothing") : CLOSING.make;
+  const end = `\n\n${[`You are the ${role.replace(/-/g, " ")}.${part ? ` Your part: ${part}` : ""}`, sayNeeds(needs), ...notes].filter(Boolean).join("\n").slice(0, Math.round(room * 0.4))}\n${job === "make" ? make.replace("the finished work", wants || "the finished work") : CLOSING[job]}`;
   const head = [`Task: ${task}`, said ? `Said before it:\n${said.slice(0, Math.round(room * 0.3))}` : ""].filter(Boolean).join("\n\n").slice(0, Math.round(room * 0.7) - end.length);
   let left = room - head.length - end.length;
   const title = "\n\nFound on the web:\n";
@@ -274,19 +291,20 @@ export function lookForOne(item: string, what: string, items: string[]): string 
 /** What was found about one thing: the lines that say something of it. */
 export const linesOn = (about: (line: string) => boolean, texts: string[], most = 3) => [...new Set(texts.flatMap((t) => t.split("\n")).map((l) => l.trim()).filter((l) => l.length > 20 && about(l)))].slice(0, most).map((l) => l.slice(0, 320));
 
-/** The agents' work as one reply, each under its name: what is shown when no model that can write it up is there. */
-export const reportOf = (work: Work[]) => {
-  const counts = new Map<string, number>();
-  return work
-    .filter((w) => w.text.trim())
-    .map((w) => {
-      const nth = (counts.get(w.role) ?? 0) + 1;
-      counts.set(w.role, nth);
-      const many = work.filter((x) => x.role === w.role).length > 1;
-      return `### ${titled(w.role)}${many ? ` ${nth}` : ""}\n\n${w.text.trim()}`;
-    })
-    .join("\n\n");
+// A site in a text, as the agents' notes have it: "[notion.so]", "[notion.so, obsidian.md]".
+const MARK = /\[((?:[\w-]+\.)+[a-z]{2,}(?:,\s*(?:[\w-]+\.)+[a-z]{2,})*)\](?!\()/gi;
+/** The sites named beside what they say as links to the pages (`pages`: by site), which are drawn as small marks. One whose
+ *  page isn't known stays in words. */
+export const linked = (text: string, pages: Map<string, string>) => {
+  const link = (site: string) => {
+    const page = pages.get(site.toLowerCase());
+    return page ? `[${site}](${page.replace(/\(/g, "%28").replace(/\)/g, "%29")})` : `[${site}]`;
+  };
+  // Every other piece is code.
+  return text.split(/(```[\s\S]*?(?:```|$))/).map((part, i) => (i % 2 ? part : part.replace(MARK, (_, sites: string) => sites.split(/,\s*/).map(link).join(" ")))).join("");
 };
+/** The same marks without their addresses, for a model that reads the text again: they are longer than what they are beside. */
+export const unlinked = (text: string) => text.replace(/\[([^\]\s]+)\]\(https?:\/\/(?:www\.)?\1(?![\w.-])[^)\s]*\)/gi, "[$1]");
 
 /** What a cloud model is asked, to write one reply from the agents' work. `notes`: what is known to be wrong with it. */
 export function joinTurns(task: string, work: Work[], { needs = [], notes = [], room = 48_000 }: { needs?: Need[]; notes?: string[]; room?: number } = {}): Turn[] {
@@ -294,8 +312,12 @@ export function joinTurns(task: string, work: Work[], { needs = [], notes = [], 
   return [
     {
       role: "system",
-      content:
-        "You are Arcanus, and you lead the team of agents whose work is below. Write the reply to the task from it: complete, in good order, ready to use. Correct what the reviewer found wrong. Keep code whole, in code blocks. Use only what the agents found for facts, and name their sources. Don't describe the team or how the work was done.",
+      content: [
+        "You are Arcanus, and you lead the team of agents whose work is below. Write the reply to the task from it: complete, in good order, ready to use.",
+        needsFacts(task) ? "Open with the answer itself, in one to three sentences with its key words in bold. Then the details, in short sections or bullets that each say one thing." : "",
+        asksForCheck(task) ? "" : "What the reviewer wrote is for you alone: put right what it found wrong. Never mention a review, and add no section of notes, checks or changes.",
+        `Keep code whole, in code blocks. Use only what the agents found for facts${cites(task) ? ", and after each one put the site it is from in square brackets, as their notes do: [site.com]" : ""}. Don't describe the team or how the work was done.`,
+      ].filter(Boolean).join(" "),
     },
     { role: "user", content: [`Task: ${task}`, [sayNeeds(needs), ...notes].filter(Boolean).join("\n"), ...work.map((w) => `From the ${w.role} (${w.what.slice(0, 200)}):\n${clip(w.text, each, needs)}`)].filter(Boolean).join("\n\n") },
   ];

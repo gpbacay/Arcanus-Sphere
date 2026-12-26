@@ -58,3 +58,7 @@ assert.equal(on("", "a1"), "q2 a2"); // nothing gone on from: as under any bar
 assert.equal(on("gone", "a2"), ""); // another conversation
 
 console.log("asks ok");
+
+// A field that gives work (the Planner's agents): a request is its own, a question is still Arcanus's.
+const firstFor = (text: string) => rowsFor(text, [], { own: true, first: true })[0].kind;
+assert.deepEqual(["compare Notion and Obsidian for me", "write the release notes", "what are the agents doing?", "/agents"].map(firstFor), ["find", "find", "ask", "ask"]);

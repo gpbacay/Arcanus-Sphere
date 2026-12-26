@@ -388,10 +388,18 @@ body {
   min-width: 0;
 }
 
+/* The whole name, on as many lines as it takes: the header grows with it. */
 .panel-name {
+  min-width: 0;
   margin: 0;
   font: var(--title-small);
   color: var(--on-surface);
+  overflow-wrap: anywhere;
+}
+/* On the title's first line, in the middle of its 20px. */
+.panel-title > .status-dot {
+  align-self: flex-start;
+  margin-top: 7px;
 }
 /* The conversations button and its menu, which hangs from the whole header, at its right edge. With little room under
    the header it is the list of conversations that gets shorter, so the field over it and the actions under it stay. */
@@ -411,7 +419,7 @@ body {
   min-height: 48px;
 }
 
-/* Beside the title: green while Arcanus can answer, grey otherwise. What it is doing is the dot's label (hover it). */
+/* Before the title: green while Arcanus can answer, grey otherwise. What it is doing is the dot's label (hover it). */
 .status-dot {
   flex: none;
   width: 8px;
@@ -1069,6 +1077,43 @@ img.site-icon {
     inset: -10px 0; /* a 48px target, without the line growing */
   }
 }
+/* The same sites as cards, under what my agents made together. As many to a row as fit, and the row scrolls. */
+.source-cards {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin: 4px 0;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  list-style: none;
+}
+.source-cards > li {
+  flex: 1 0 168px;
+  max-width: 260px;
+  scroll-snap-align: start;
+}
+.source-card {
+  display: block;
+  height: 100%;
+  padding: 10px 12px;
+  border-radius: var(--shape-md);
+  background: var(--surface-container-low);
+  color: var(--on-surface);
+  text-decoration: none;
+  transition: background var(--t-short) var(--ease);
+}
+.source-card .source-title {
+  font: var(--label-medium);
+}
+.source-card:hover {
+  background: var(--surface-container-high);
+}
+.source-card:focus-visible {
+  outline-offset: -2px;
+}
 .source-list {
   position: fixed;
   inset: auto;
@@ -1225,6 +1270,34 @@ img.site-icon {
   color: var(--on-primary-container);
   text-decoration-color: var(--on-primary-container);
 }
+/* The site a line is from, after it: a mark, quieter than the words. */
+.md a.md-site {
+  display: inline-block;
+  max-width: 16em;
+  height: 18px;
+  margin: 0 1px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  font: var(--label-small);
+  line-height: 18px;
+  text-decoration: none;
+  vertical-align: -4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background var(--t-short) var(--ease), color var(--t-short) var(--ease);
+}
+.md a.md-site:hover {
+  background: var(--surface-container-highest);
+  color: var(--on-surface);
+}
+/* What my agents made together: its first words are the answer. */
+.md[data-overview] > p:first-child:not(:only-child) {
+  font-size: 1.1em;
+  line-height: 1.55;
+}
 .md code {
   font-family: var(--font-mono);
   font-size: 0.92em;
@@ -1365,6 +1438,13 @@ img.site-icon {
   --cot-live: var(--think); /* what is running, as in the Graph of Thought */
   --cot-card: var(--surface-container-low);
   --cot-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Its measures. Every dot is one row and one gap under the last, on whichever lane, and a turn between two lanes takes
+     20px of that. */
+  --cot-row: 24px;
+  --cot-gap: 4px;
+  --cot-turn: 20px;
+  --cot-mid: calc(var(--cot-row) / 2); /* from the top of a step to the middle of its dot */
+  --cot-line: var(--cot-rail); /* the lines alone: they light up with the step they come from */
 }
 @theme inline {
   --color-cot-rail: var(--cot-rail);
@@ -1385,9 +1465,37 @@ img.site-icon {
   position: relative;
   padding-left: 20px;
 }
+.cot-list {
+  gap: var(--cot-gap);
+}
+/* The line of words. What you press is the whole of it and half the gap on either side, so there is no dead strip between
+   two steps. */
+.cot-row {
+  min-height: var(--cot-row);
+}
+button.cot-row {
+  position: relative;
+  isolation: isolate;
+}
+button.cot-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--cot-gap) / -2) -4px calc(var(--cot-gap) / -2) -6px;
+  border-radius: var(--shape-sm);
+  transition: background 150ms var(--ease);
+}
+@media (hover: hover) {
+  button.cot-row:hover::before {
+    background: color-mix(in srgb, var(--cot-text) var(--state-hover), transparent);
+  }
+}
+button.cot-row:active::before {
+  background: color-mix(in srgb, var(--cot-text) var(--state-pressed), transparent);
+}
 .cot-dot {
   position: absolute;
-  top: 8.5px;
+  top: calc(var(--cot-mid) - 3.5px);
   left: 0;
   width: 7px;
   height: 7px;
@@ -1418,37 +1526,32 @@ img.site-icon {
 }
 .cot-run {
   position: absolute;
-  top: 15.5px;
+  top: calc(var(--cot-mid) + 3.5px);
+  bottom: calc(3.5px - var(--cot-mid) - var(--cot-gap)); /* the top of the next dot */
   left: 3px;
   width: 1px;
-  background: var(--cot-rail);
+  background: var(--cot-line);
   transform-origin: 0 0;
+  transition: background-color 150ms var(--ease);
 }
-.cot-run[data-to="next"] {
-  bottom: -12.5px;
+/* What a step opens to, cut off where it folds away: at the left past the rail, up to the middle of its own dot, where its
+   lane leaves, and down to the middle of the next, where it comes back. It lies over the line of words, which is still pressed. */
+.cot-reach {
+  margin: calc(var(--cot-mid) * -1) -4px calc((var(--cot-mid) + var(--cot-gap)) * -1) -24px;
+  padding: var(--cot-mid) 4px calc(var(--cot-mid) + var(--cot-gap)) 24px;
+  pointer-events: none;
 }
-.cot-run[data-to="fork"] {
-  height: 8.5px; /* to the end of the line of words: .cot-stem goes on from there */
+.cot-reach > * {
+  pointer-events: auto;
 }
-.cot-stem {
-  position: relative;
-}
-.cot-stem::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 16px; /* where the fork begins */
-  left: -17px;
-  width: 1px;
-  background: var(--cot-rail);
-}
-/* Sub-steps, on a lane one gutter in. The line runs from dot to dot: off the rail into the middle of the first, and from
-   the middle of the last to the next step's, one curve and its mirror, so a dot sits in the middle of its arc. A dot's
-   middle is 12px down its step. The curve takes the room there is between them: closed, all of it; when the last sub-step
-   is open the lane goes on beside what it shows, and the curve is as long as fits, up to 64px. */
+/* Sub-steps, on a lane one gutter in. The line runs from dot to dot, off the rail to the top of the first and from under
+   the last to the top of the next step's. Each turn is the same two quarter circles, drawn against the dot it goes to: what
+   a step shows in between lengthens the straight part, never the turn. */
 .cot-lane {
   position: relative;
-  padding-block: 4px;
+}
+.cot-lane[data-tail] {
+  padding-bottom: var(--cot-turn); /* its turn comes before the one of the lane it goes back to, and ends where that begins */
 }
 .cot-wire {
   position: absolute;
@@ -1459,26 +1562,46 @@ img.site-icon {
   pointer-events: none;
 }
 .cot-wire[data-to="fork"] {
-  top: -16px;
-  height: 32px; /* 16px of it beside the step's own words, which start after the gutter */
+  top: calc(var(--cot-mid) - 3.5px - var(--cot-turn));
 }
 .cot-wire[data-to="merge"] {
-  top: 12px;
-  bottom: -20px; /* past the lane's 4px and the list's 4px, to the middle of the next dot */
+  top: calc(var(--cot-mid) + 3.5px);
+  bottom: calc(3.5px - var(--cot-mid) - var(--cot-gap));
 }
 .cot-wire[data-to="merge"]::before {
   content: "";
-  flex: 1 1 0;
+  flex: 1;
   width: 1px;
   margin-left: 20px;
-  background: var(--cot-rail);
+  background: var(--cot-line);
+  transition: background-color 150ms var(--ease);
 }
 .cot-wire > svg {
-  flex: 0 1 64px;
-  width: 100%;
-  min-height: 0;
+  flex: none;
+  width: 21px;
+  height: var(--cot-turn);
+  overflow: visible;
   fill: none;
-  stroke: var(--cot-rail);
+  stroke: var(--cot-line);
+  transition: stroke 150ms var(--ease);
+}
+/* After the very last step no rail runs on: this is the way from its dot to where its lane leaves. */
+.cot-stem {
+  position: relative;
+}
+.cot-stem::before {
+  content: "";
+  position: absolute;
+  top: calc(3.5px - var(--cot-mid));
+  bottom: calc(3.5px + var(--cot-turn) - var(--cot-mid));
+  left: -17px;
+  width: 1px;
+  background: var(--cot-line);
+  transition: background-color 150ms var(--ease);
+}
+/* Point at a step and the lane it opened lights up, from where it leaves to where it comes back. */
+.cot-step:has(> button.cot-row:is(:hover, :focus-visible)) .cot-reach {
+  --cot-line: var(--cot-faint);
 }
 
 .cot-list[data-shown] > .cot-step {
@@ -1494,10 +1617,19 @@ img.site-icon {
 .cot-list[data-shown] > .cot-step > .cot-wire {
   animation: cot-reveal 300ms var(--cot-out) var(--d, 0ms) backwards;
 }
-/* Light runs down the rail into the step that is running, and a ring goes out from its dot; one more when it is done. */
+/* Light runs down the rail, or round the turn, into the step that is running, and a ring goes out from its dot; one more
+   when it is done. */
 .cot-list[data-shown] > .cot-step:has(+ .cot-step[data-status="active"]) > .cot-run {
-  background: linear-gradient(transparent, var(--cot-live) 70%, transparent) 0 -20px / 1px 20px no-repeat, var(--cot-rail);
+  background: linear-gradient(transparent, var(--cot-live) 70%, transparent) 0 -20px / 1px 20px no-repeat, var(--cot-line);
   animation: cot-draw 260ms var(--cot-out) var(--d) backwards, cot-flow 1.6s linear infinite;
+}
+.cot-light {
+  stroke: var(--cot-live);
+  stroke-dasharray: 40 200;
+  stroke-dashoffset: 40; /* before the start: out of sight */
+}
+.cot-lane:has(> .cot-list[data-shown] > .cot-step:first-child[data-status="active"]) > .cot-wire .cot-light {
+  animation: cot-round 1.6s linear infinite;
 }
 .cot-list[data-shown] > .cot-step > .cot-dot[data-status="active"]::after {
   animation: cot-ring 1.6s var(--cot-out) infinite;
@@ -1521,7 +1653,7 @@ img.site-icon {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .cot :is(.cot-step, .cot-run, .cot-dot, .cot-wire, .cot-now, .cot-shimmer),
+  .cot :is(.cot-step, .cot-run, .cot-dot, .cot-wire, .cot-light, .cot-now, .cot-shimmer),
   .cot .cot-dot::after {
     animation: none !important;
     mask: none;
@@ -1555,6 +1687,12 @@ img.site-icon {
   80%,
   to {
     background-position: 0 calc(100% + 20px), 0 0;
+  }
+}
+@keyframes cot-round {
+  80%,
+  to {
+    stroke-dashoffset: -100;
   }
 }
 @keyframes cot-ring {
@@ -2958,6 +3096,24 @@ img.site-icon {
   border: 0;
   background: var(--surface-container-low);
   box-shadow: inset 0 -1px 0 var(--outline-variant);
+}
+/* The chat's own tab has the room to say the open conversation's name; the other tabs give way first, down to a few words,
+   and then the strip scrolls. */
+.chat-strip[data-own] .art-slot:not([data-on]) {
+  flex: 0 1 auto;
+  min-width: 160px;
+}
+.chat-strip[data-own] .art-close {
+  margin-left: auto; /* at the end of a tab with a short name */
+}
+.chat-strip[data-own] .sub-tab {
+  flex: 0 1 auto;
+}
+.chat-strip[data-own] .sub-tab span {
+  max-width: 220px;
+}
+.chat-strip[data-own] .sub-tab[aria-selected="true"] span {
+  max-width: 340px;
 }
 .ed-tools {
   display: flex;
@@ -5148,11 +5304,30 @@ button.md-wiki:hover {
   padding: 4px 16px 12px;
 }
 .node-card-foot .btn {
+  --cut: 8px;
+  --line: color-mix(in srgb, var(--node) 50%, transparent);
+  position: relative;
   height: 28px;
   padding: 0 12px;
-  border-color: color-mix(in srgb, var(--node) 50%, transparent);
+  border-color: var(--line);
   font: var(--label-medium);
   color: var(--on-surface);
+  /* Cut at 45° top left and bottom right, as the card itself is. */
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+/* The border's line along the two cuts, which the clip takes off with the corners. */
+.node-card-foot .btn::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  background:
+    linear-gradient(135deg, transparent 50%, var(--line) 0 calc(50% + 1px), transparent 0) 0 0 / var(--cut) var(--cut) no-repeat,
+    linear-gradient(135deg, transparent calc(50% - 1px), var(--line) 0 50%, transparent 0) 100% 100% / var(--cut) var(--cut) no-repeat;
+}
+/* A ring outside the button would be clipped away. */
+.node-card-foot .btn:focus-visible {
+  outline-offset: -4px;
 }
 .node-card-foot .btn:hover {
   background: color-mix(in srgb, var(--node) 14%, transparent);
@@ -5608,6 +5783,13 @@ button.md-wiki:hover {
   min-height: 0;
   margin-top: 12px;
 }
+.side-chats-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px; /* its button over the rows' menus */
+}
 .side-chats h2 {
   margin: 0;
   padding: 8px 11px;
@@ -5720,11 +5902,20 @@ button.md-wiki:hover {
 }
 @container (max-width: 80px) {
   .side-item span:not(.avatar),
-  .side-chats,
+  .side-chats h2,
+  .side-chats ul,
+  .side-chats > :is(.side-none, .undo),
   .app-brand > span:last-child {
     display: none;
   }
   .app-side-head {
+    justify-content: center;
+    padding: 0;
+  }
+  .side-chats {
+    margin-top: 0;
+  }
+  .side-chats-head {
     justify-content: center;
     padding: 0;
   }
@@ -7197,6 +7388,18 @@ button.found-card:is(:hover, :focus-visible) {
     position: absolute;
     inset: -4px;
   }
+  /* The Chain of Thought: a step every 40px, all of it pressed. Its lines are drawn from the row, so they follow. */
+  .cot {
+    --cot-row: 36px;
+  }
+  .cot :is(.cot-head, .cot-more) {
+    position: relative;
+  }
+  .cot :is(.cot-head, .cot-more)::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
   .field {
     height: 48px;
   }
@@ -7359,4 +7562,64 @@ button.found-card:is(:hover, :focus-visible) {
     font-size: 10px;
     white-space: nowrap;
   }
+}
+
+/* The code editor's views of what isn't edited as text: pictures, PDFs, Word files and bytes. */
+.doc-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.doc-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  color: var(--on-surface-variant);
+  font: var(--label-medium);
+}
+.doc-bar > span {
+  margin-right: auto;
+}
+.fs-picture > audio {
+  width: min(100%, 420px);
+}
+.pdf-pages {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px;
+  overflow: auto;
+}
+.pdf-page {
+  width: fit-content;
+  margin: 0 auto 12px;
+}
+.pdf-page canvas {
+  display: block;
+  min-height: 120px;
+  background: #fff;
+}
+.pdf-page figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--on-surface-variant);
+  font: var(--label-medium);
+}
+.docx-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  color: #000; /* a page is paper: its own colours, black where it says none */
+}
+.hex {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px 12px;
+  overflow: auto;
+  font: 12px/18px var(--font-mono);
 }

@@ -7,6 +7,7 @@ assert.equal(spokenLine("x".repeat(300)), `${"x".repeat(217)}…`);
 assert.equal(wholeSentences("No full stop yet"), "No full stop yet");
 
 assert.equal(forSpeech("**Hi** see [docs](http://x)."), "Hi see docs.");
+assert.equal(forSpeech("Notion is $10 a month [notion.so](https://www.notion.so/pricing) [obsidian.md](https://obsidian.md/sync). See [their page](https://notion.so/a)."), "Notion is $10 a month. See their page.", "the site a line is from isn't read out");
 assert.equal(forSpeech("12 * 4 = 48"), "12 times 4 equals 48");
 assert.equal(forSpeech("(2 + 3) / 4 - 1 = 0.25"), "(2 plus 3) divided by 4 minus 1 equals 0.25");
 assert.equal(forSpeech("From 2024 - 2025, *really*."), "From 2024 - 2025, really.");

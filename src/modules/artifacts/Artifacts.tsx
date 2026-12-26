@@ -151,9 +151,14 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
       const aside = over && !across;
       const onLeft = aside && chat.left + chat.right < page.left + page.right;
       // Its header and its messages: what is made in the AR Engine is shown between them. The messages come and go (it is
-      // minimized, or a conversation is new), so they are watched from when they are there.
+      // minimized, or a conversation is new) and the header is as tall as the name in it, so each is watched from when it
+      // is there.
       const [top, thread] = [":scope > .panel-head", ":scope > .thread"].map((part) => (over ? document.querySelector(".panel")?.querySelector(part) : null));
-      if (thread && thread !== watched) observer.observe((watched = thread));
+      for (const part of [top, thread]) {
+        if (!part || watched.has(part)) continue;
+        watched.add(part);
+        observer.observe(part);
+      }
       const next = {
         left: onLeft ? Math.round(chat!.right - page.left) : 0,
         right: aside && !onLeft ? Math.round(page.right - chat!.left) : 0,
@@ -164,7 +169,7 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
       const now = cover.state;
       if (Object.entries(next).some(([side, px]) => px !== now[side as keyof typeof next])) cover.set(next);
     };
-    let watched: Element | null = null;
+    const watched = new WeakSet<Element>();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     const panel = document.querySelector(".panel");
@@ -185,10 +190,11 @@ function ArtifactsPane({ pages, ar, at, wide, front }: { pages: ArtifactPage[]; 
 
   const choose = (tab: Tab) => (tab.key === CHAT ? pressChatTab() : pickArtifact(tab.key));
   const rearrange = (next: string[]) => next !== order && keepTabOrder(next);
-  /** A conversation dragged here from the code editor opens in the chat's own tab, which goes where it was dropped. */
+  /** A conversation dragged here from the code editor opens in the chat's own tab, which goes where it was dropped. One of
+   *  that tab's own strip, just under this one, has nothing to do here. */
   const take = (tab: HeldTab) => {
     const id = chatInHand(tab);
-    if (!id) return undefined;
+    if (!id || shown === CHAT) return undefined;
     return (before: string | null) => {
       chatStrip.state.choose(id);
       rearrange(movedTo(order, CHAT, before));

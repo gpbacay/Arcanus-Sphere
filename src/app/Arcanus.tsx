@@ -54,7 +54,7 @@ export default function Arcanus() {
   useEffect(() => {
     if (!ready) return;
     if (user) {
-      document.title = "Arcanus AI";
+      document.title = "Arcanus";
       if (location.pathname !== "/") history.replaceState(null, "", "/"); // in: a reload opens Arcanus, not the form
     } else if (location.pathname === "/") signOut(); // the session's account is gone: the landing page
   }, [user, ready]);

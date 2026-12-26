@@ -81,12 +81,12 @@ export function SignIn() {
   const making = MAKING(step);
   const who = known.find((u) => u.username === username.trim().toLowerCase());
 
-  // The address and the tab say which it is, where the page is one of the two (the AR page has this door as well).
+  // The address says which it is, where the page is one of the two (the AR page has this door as well).
   useEffect(() => {
     if (!/^\/(?:login|signup)$/.test(location.pathname)) return;
     const path = making ? "/signup" : "/login";
     if (location.pathname !== path) history.replaceState(null, "", path);
-    document.title = `${making ? "Create an account" : "Sign in"} | Arcanus`;
+    document.title = "Arcanus";
   }, [making]);
 
   function go(to: Step, { backward = false } = {}) {

@@ -1,5 +1,7 @@
 // ARC 1 reads a skill's arguments out of a message, and picks which offered tool applies. It anchors spans of the
 // message's own words, so it cannot make a value up. Measured on held-out messages it found the city 6 of 6 times.
+// Inside a message that asks for several things it still found it, 8 of 8. A single letter is too small for it: asked which
+// letter to count in which word, it read both right 0 of 12 times ("r in the word"), so letters are read and counted in tools.ts.
 // It routes whole conversations poorly, so Hippocampus still chooses the skill (routes.ts); ARC 1 chooses the tool.
 import { ARC1 } from "@/shared/served";
 import { load, type Arc1Agent } from "gpbacay-arcane/web";

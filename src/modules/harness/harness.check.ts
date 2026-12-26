@@ -8,7 +8,7 @@ import { unlooped } from "./index.ts";
   assert.equal(unlooped(`- one\n${"- three things here\n".repeat(3)}`), "- one\n- three things here");
   for (const fine of [`\`\`\`html\n${'<div class="cell"></div>\n'.repeat(9)}`, "| a | b |\n| --- | --- |\n", "no, no, no, no!", `${go}${go}`, "Once. Twice."]) assert.equal(unlooped(fine), fine);
 }
-import { aboutOpen, addressed, CHAT_SYSTEM, natureReply, notByMyName, smallTalk, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, movedAgent, parseAgents, withAgent, withoutAgent, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
+import { aboutOpen, pageWords, pointsAtHand, addressed, CHAT_SYSTEM, natureReply, notByMyName, smallTalk, asYou, presence, toYours, unnarrated, needsReasoning, answersCall, argsFor, asSelf, earlier, EARLIER, missedName, toolPhrasings, assemble, BUILT_IN_GUARDRAILS, callTool, deskSections, stripComments, courteous, featuresReply, greeting, titleFor, identityBrief, introduction, keepPronouns, keepYears, liveTurns, LIVE_SYSTEM, matchTool, ONLY_ASKED, movedAgent, parseAgents, withAgent, withoutAgent, parseMcpBody, parseScript, parseSkill, PERSONALITY_REPLIES, personalityReply, registerPlugin, slug } from "./index.ts";
 
 assert.equal(slug("  Explain Like I'm 5! "), "explain-like-i-m-5");
 assert.deepEqual(parseSkill("---\nname: ELI5\ndescription: \"Explain simply\"\n---\n<!-- for you -->\nUse small words.\n", "x"), {
@@ -185,6 +185,8 @@ assert.deepEqual(parseAgents("## Researcher\nLooks it up.\nUses: the web, planne
   assert.throws(() => withAgent(file, null, { name: "Arcanus", description: "x", instructions: "" }), /another/);
   assert.throws(() => withoutAgent(file, "nobody"), /no nobody/);
 }
+// A section that cuts itself is left out, not sent empty, when it can't say anything in the room there is.
+assert.deepEqual(assemble([{ label: "page", text: "p".repeat(500), priority: 1, cut: () => "" }], 100).sections, []);
 // Open editor files and the running artifact are context. A question about them is not a web search.
 const open = [
   { path: ".arcanus/source/src/modules/artifacts/bridge.ts", text: "export function connect() {\n  return 1;\n}", active: true },
@@ -199,6 +201,7 @@ assert.match(desk[0].text, /export function connect/);
 assert.match(desk[0].text, /Graph of Thought/);
 assert.equal(desk[0].text.includes("x".repeat(100)), false);
 assert.equal(deskSections([], null).length, 0);
+assert.match(deskSections(open, null, (_, chars, path) => `${path} in ${chars}`)[0].text, /bridge\.ts in 1200/); // cut by whoever knows what was asked
 const same = deskSections([{ path: ".arcanus/artifacts/graph-of-thought.html", text: "<title>Graph</title>", active: true }], art);
 assert.equal(same[0].text.match(/<title>/g)?.length, 1); // the open tab and the running artifact are one file
 assert.equal(aboutOpen("what does this file do", [open[0].path], ""), true);
@@ -208,6 +211,9 @@ assert.equal(aboutOpen("what's the weather", [open[1].path], ""), false);
 assert.equal(aboutOpen("what are your files", [], ""), true);
 assert.equal(aboutOpen("search the web for cats", [], "graph-of-thought.html"), false);
 assert.equal(aboutOpen("how does the bridge file work", [open[0].path], ""), true);
+assert.equal(pageWords("<title>Map</title><style>p { color: blue }</style><p class=sea>Pin a <b>place</b></p><script>const sky = 1</script>"), "Map Pin a place");
+for (const text of ["explain it", "fix the bug", "what does this do", "summarize that", "add a comment to line 3"]) assert.equal(pointsAtHand(text), true, text);
+for (const text of ["tell me a joke", "what time is it", "is it raining in Davao", "why is the sky blue", "write a poem about rain"]) assert.equal(pointsAtHand(text), false, text);
 
 // A script says what it does in its first comment line, and how it is asked for in "ask:" lines; code ends the header.
 assert.deepEqual(parseScript("// Count my notes.\n// ask: how many notes do I have | count my notes\n//\n// More about it.\nconst x = 1;\n// not header: ask: ignored"), {

@@ -1,7 +1,7 @@
 // The swarm's harness: what a task needs, what is wrong with an agent's work, what is handed on, and where something
 // went missing. Good work must pass: a wrong alarm costs a reply's time. Run: node src/modules/chat/contract.check.ts
 import assert from "node:assert/strict";
-import { approved, bind, claims, clip, conflicts, contractOf, coverPlan, dutyOf, jobOf, met, missingFrom, broken, numbered, pointed, pointsFrom, readout, review, sayNeeds, speaksOf, trace, type Job, type Trail } from "./contract.ts";
+import { approved, bind, claims, clip, conflicts, contractOf, coverPlan, dutyOf, jobOf, met, missingFrom, broken, numbered, pointed, pointsFrom, readout, review, sayNeeds, sourced, speaksOf, trace, unreviewed, type Job, type Trail } from "./contract.ts";
 
 const needs = (task: string) => contractOf(task).map((n) => `${n.kind} ${n.what}`);
 // ---- what is asked for outright
@@ -143,4 +143,21 @@ assert.equal(trace(contractOf("build a snake game")[0], [part("coder", "make", 1
 const works = [["planner", "plan", 1, "1. a"], ["coder", "make", 2, "```js\na()\n```"], ["writer", "make", 3, "The guide"], ["reviewer", "check", 4, "Approved"]].map(([role, job, stage, text]) => ({ role: role as string, job: job as Job, stage: stage as number, text: text as string }));
 assert.deepEqual(readout(works).made.map((w) => w.role), ["coder", "writer"], "the plan is left to the Chain of Thought, the code isn't");
 assert.deepEqual(readout(works.slice(0, 1)).made.map((w) => w.role), ["planner"], "unless there is nothing else");
+
+// ---- the reply: the review stays with who leads the agents
+const lesson = "# Kites\n\nBuy the Delta.\n\n## Care\n\nKeep it dry.";
+const asksReport = "write a report on kites, and review it for mistakes";
+for (const head of ["## Reviewer", "## Reviewer's notes", "### Review for mistakes", "## Final review notes", "**Review of the report:**", "## 3. Notes from the reviewer"]) assert.equal(unreviewed(`${lesson}\n\n${head}\n\n1. The price is missing.`, asksReport), lesson, head);
+assert.equal(unreviewed(`${lesson}\n\n## Review\n\nThe report is clear and has no mistakes.`, asksReport), lesson, "a bare \"Review\" that speaks of the work");
+assert.equal(unreviewed("## Review\n\nNo issues found.\n\n### Detail\n\nFine.\n\n## Kites\n\nBuy the Delta.", asksReport), "## Kites\n\nBuy the Delta.", "with what is under it, and no more");
+assert.equal(unreviewed(`${lesson}\n\n---\n\nApproved.`, asksReport), lesson);
+for (const same of [`${lesson}\n\n## Review\n\nWhat pulls a kite up? Say it in your own words.`, `${lesson}\n\n## User reviews\n\nMost liked it.`, "```md\n## Reviewer\nx\n```", "## Reviewer\n\nThe price is missing."]) assert.equal(unreviewed(same, asksReport), same);
+assert.ok(unreviewed("# Pixel 9\n\n## Review summary\n\nA good phone.", "write a review of the Pixel 9").includes("A good phone"), "unless a review is what was asked for");
+
+// ---- the reply: each line with the site that says it, or with none
+const web = new Map([["notion.so", "Notion Plus is $10 a month for each person.\nNotion works in any browser and as a desktop app."], ["obsidian.md", "Obsidian Sync is $4 a month for one person. Your notes stay on your own device as plain text files."]]);
+assert.equal(sourced("Notion Plus costs $10 a month for each person.", web), "Notion Plus costs $10 a month for each person. [notion.so]");
+assert.equal(sourced("- Obsidian keeps your notes on your device as plain text files", web), "- Obsidian keeps your notes on your device as plain text files [obsidian.md]");
+assert.equal(sourced("Notion Plus is $10 a month for each person. Obsidian Sync is $4 a month.", web), "Notion Plus is $10 a month for each person. Obsidian Sync is $4 a month. [notion.so, obsidian.md]");
+for (const same of ["Notion Plus is $12 a month for each person.", "Obsidian is the better choice for most people.", "## Notion Plus is $10 a month for each person", "| Notion Plus | $10 a month for each person |", "Notion Plus is $10 a month for each person (notion.so).", "```\nNotion Plus is $10 a month for each person.\n```", ""]) assert.equal(sourced(same, web), same, same);
 console.log("contract ok");

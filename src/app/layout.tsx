@@ -27,7 +27,7 @@ const plexMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Arcanus AI",
+  title: "Arcanus",
   description:
     "A fully local AI in your browser: Hippocampus decides, SmolLM2 writes, Paradee speaks, and a 3D sphere reacts to its voice.",
   applicationName: "Arcanus",

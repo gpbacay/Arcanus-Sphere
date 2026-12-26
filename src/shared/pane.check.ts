@@ -58,9 +58,9 @@ assert.deepEqual([chatTabbed(s).artifact, chatTabbed(s).chat], [CHAT, true]);
 // A phone has no room beside a page: there it is drawn over the AR Engine only.
 assert.deepEqual(["", AR_ENGINE, "world-map.html", GRAPH, "search-engine.html", EDITOR].map((a) => hasChat(a, true)), [true, true, false, false, false, false]);
 
-// The AR Engine, the map, the search engine and the Graph Engine have only its message box, as their search field, whether the chat is open
+// The AR Engine, the map, the search engine, the Graph Engine and the Planner have only its message box, as their field, whether the chat is open
 // or closed elsewhere: its column isn't there, so asking for the chat opens its tab, and closing that goes back.
-for (const under of [AR_ENGINE, "world-map.html", "search-engine.html", GRAPH]) {
+for (const under of [AR_ENGINE, "world-map.html", "search-engine.html", GRAPH, "planner-engine.html"]) {
   s = { ...blank(), ...picked(blank(), under), thoughtsMin: true };
   assert.deepEqual([hasBar(under), barFor(s), barFor({ ...s, chat: false }), chatShown(s), hasChat(under)], [true, under, under, false, false]);
   for (const to of [chatOpened(s, false), chatTabbed(s), chatTabbed({ ...s, chat: false }), toggled(s, CHAT, false)]) {
@@ -71,7 +71,7 @@ for (const under of [AR_ENGINE, "world-map.html", "search-engine.html", GRAPH]) 
   // On a phone the bar is on the Artifacts' page, and the chat is a page of its own.
   assert.deepEqual(([CHAT, "artifacts"] as const).map((front) => barFor({ ...s, narrow: true, front })), ["", under]);
 }
-assert.deepEqual([EDITOR, CHAT, "planner-engine.html"].map((a) => barFor({ ...blank(), artifact: a })), ["", "", ""]);
+assert.deepEqual([EDITOR, CHAT, "game.html"].map((a) => barFor({ ...blank(), artifact: a })), ["", "", ""]);
 
 // Over any other artifact it isn't drawn: opening it chooses its own tab, and closing that goes back to the artifact.
 s = { ...blank(), ...picked(blank(), "planner-engine.html") };

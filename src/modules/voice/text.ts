@@ -70,6 +70,7 @@ export function forSpeech(text: string): string {
   const said = sums(pathsSaid(text))
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/<\/?(?:b|strong|i|em|u|s|del|strike|code|br|p|div|span|sup|sub|mark|small|font)\b[^>]*>|\[\d{1,2}\](?!\()/gi, " ")
+    .replace(/\s*\[([^\]\s]+)\]\(https?:\/\/(?:www\.)?\1(?![\w.-])[^)\s]*\)/gi, "") // the site a line is from: a mark to look at
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(new RegExp(`(^|:)\\s*(?:${LINK.source})[.!?]*\\s*$`, "i"), (_, colon: string) => (colon ? "." : ""))
     .replace(LINK, siteName)

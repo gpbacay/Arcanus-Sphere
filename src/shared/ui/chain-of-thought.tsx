@@ -4,13 +4,15 @@
  * Chain of Thought: what an AI model did, as a quiet activity log. This is Arcanus's own copy of the ARCANE library's
  * component (gpbacay-arcane docs), redrawn: one thin rail, small dots, one line per step until you open it, and a card
  * for what a tool or a search brought back. Sub-steps stand on a lane of their own that forks off the rail and merges
- * back into it, as in the Graph of Thought. It knows nothing about the model behind it. Needs React 19 and Tailwind.
+ * back into it round two quarter circles, as a branch does in a commit graph. It knows nothing about the model behind it. Needs React 19 and Tailwind.
  * The colours are `--cot-*`, and the rail, the dots and all the motion `.cot-*` (globals.css), so one place re-tones it.
+ * The Planner's Automations tab runs sealed and can't load this, so it draws the same markup (public/artifacts/
+ * planner-engine.html): a change here belongs there too.
  * `open` / `onOpenChange` on the trace let the chat hold it open while a reply is streaming.
  */
 import { Children, createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BookOpen, Brain, ChevronDown, PenLine, Search, Terminal, X, type LucideIcon } from "lucide-react";
-import { failed, heading, kindOf, span, type ThoughtKind, type ThoughtStatus, type ThoughtStep } from "@/shared/thought";
+import { doing, failed, heading, kindOf, span, within, type ThoughtKind, type ThoughtStatus, type ThoughtStep } from "@/shared/thought";
 
 export type { ThoughtKind, ThoughtStatus, ThoughtStep } from "@/shared/thought";
 
@@ -44,20 +46,23 @@ function Dot({ status }: { status: ThoughtStatus }) {
   return <span aria-hidden className="cot-dot" data-status={status} data-settled={settled || undefined} />;
 }
 
-/** The line from the rail into the middle of a lane's first dot (`fork`), or from the middle of its last one back to the
- *  rail (`merge`): each other's mirror. It is stretched over whatever room there is between the two (globals.css). */
+/** The turn from the rail into a lane's first dot (`fork`), or from its last one back to the rail (`merge`): each other's
+ *  mirror. Two quarter circles, always the same size: down, round, across, round, and down again. What is left of the way
+ *  is straight (globals.css), so a longer way never slackens the turn. The light runs along a fork into a step at work. */
+const TURN = { fork: "M.5 0A10 10 0 0 0 10.5 10A10 10 0 0 1 20.5 20", merge: "M20.5 0A10 10 0 0 1 10.5 10A10 10 0 0 0 .5 20" };
 function Wire({ to }: { to: "fork" | "merge" }) {
   return (
     <span aria-hidden className="cot-wire" data-to={to}>
-      <svg viewBox="0 0 21 100" preserveAspectRatio="none">
-        <path vectorEffect="non-scaling-stroke" d={to === "fork" ? "M.5 0C.5 50 20.5 50 20.5 100" : "M20.5 0C20.5 50 .5 50 .5 100"} />
+      <svg viewBox="0 0 21 20">
+        <path d={TURN[to]} />
+        {to === "fork" ? <path className="cot-light" d={TURN.fork} pathLength={100} /> : null}
       </svg>
     </span>
   );
 }
 
 /** Opens and closes by animating its height, and takes its contents out of the tab order while shut. `lane`: it reaches
- *  over the rail at its left, and down to the next step's dot, which the lane inside it bends to. */
+ *  over the rail at its left, up to the step's own dot and down to the next one's, which the lane inside it bends to. */
 function Collapse({ open, id, lane = false, children }: { open: boolean; id: string; lane?: boolean; children: ReactNode }) {
   const shown = useContext(ShownContext) && open;
   return (
@@ -67,7 +72,7 @@ function Collapse({ open, id, lane = false, children }: { open: boolean; id: str
       className={`grid transition-[grid-template-rows,opacity] ${EASE} ${open ? "grid-rows-[1fr] duration-[180ms]" : "grid-rows-[0fr] opacity-0 duration-150"}`}
     >
       {/* The side padding, pulled back by the negative margin, keeps a focus ring and the active dot's ping from being clipped. */}
-      <div className={`-mr-1 min-h-0 overflow-hidden pr-1 ${lane ? "-mb-4 -ml-6 pb-4 pl-6" : "-ml-1 pl-1"}`}>
+      <div className={`-mr-1 min-h-0 overflow-hidden pr-1 ${lane ? "cot-reach" : "-ml-1 pl-1"}`}>
         <ShownContext.Provider value={shown}>{children}</ShownContext.Provider>
       </div>
     </div>
@@ -78,7 +83,7 @@ function StepList({ className = "", merges = false, children }: { className?: st
   const items = Children.toArray(children);
   const shown = useContext(ShownContext);
   return (
-    <ol className={`cot-list flex flex-col gap-1 ${className}`} data-shown={shown || undefined}>
+    <ol className={`cot-list flex flex-col ${className}`} data-shown={shown || undefined}>
       {items.map((item, index) => (
         <PlaceContext.Provider key={isValidElement(item) ? item.key : index} value={{ index, last: index === items.length - 1, merges }}>
           {item}
@@ -145,7 +150,7 @@ export function ChainOfThoughtHeader({ thinking = false, since, children }: { th
       onClick={toggle}
       aria-expanded={open}
       aria-controls={id}
-      className="flex h-7 max-w-full items-center gap-1 rounded-[6px] text-left text-[13px] leading-5 text-cot-quiet transition-colors hover:text-cot-text aria-expanded:text-cot-text"
+      className="cot-head flex h-7 max-w-full items-center gap-1 rounded-[6px] text-left text-[13px] leading-5 text-cot-quiet transition-colors hover:text-cot-text aria-expanded:text-cot-text"
     >
       <span key={thinking && typeof words === "string" ? words : "words"} className={`min-w-0 truncate ${thinking ? "cot-now" : ""}`}>
         {words}
@@ -166,13 +171,14 @@ export function ChainOfThoughtContent({ children }: { children: ReactNode }) {
 }
 
 /** Sub-steps of a step: a list on a lane of its own, which forks off the rail and merges back into it where the rail runs
- *  on to a next step (its last step draws that). Can nest. */
+ *  on: to a next step, or, after the last one of a lane that merges itself, to that lane's own turn (its last step draws
+ *  that). Can nest: lanes that end together step back out one turn after another. */
 export function ChainOfThoughtSubsteps({ children }: { children: ReactNode }) {
-  const { last } = useContext(PlaceContext); // the step's own place, not its sub-steps'
+  const { last, merges } = useContext(PlaceContext); // the step's own place, not its sub-steps'
   return (
-    <div className="cot-lane">
+    <div className="cot-lane" data-tail={(last && merges) || undefined}>
       <Wire to="fork" />
-      <StepList merges={!last}>{children}</StepList>
+      <StepList merges={!last || merges}>{children}</StepList>
     </div>
   );
 }
@@ -205,7 +211,7 @@ function OutputCard({ kind, label, description, output, failure }: { kind: Thoug
         </pre>
       </div>
       {clipped || all ? (
-        <button type="button" onClick={() => setAll(!all)} className="mx-3 mb-2 h-6 rounded-[6px] text-[12px] text-cot-primary hover:underline">
+        <button type="button" onClick={() => setAll(!all)} className="cot-more mx-3 mb-2 h-6 rounded-[6px] text-[12px] text-cot-primary hover:underline">
           {all ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -221,7 +227,8 @@ function OutputCard({ kind, label, description, output, failure }: { kind: Thoug
 
 /**
  * One step: a dot on the rail and a line of words. When it has something to show (a description, chips, an output,
- * sub-steps) the line is a button that opens it. Chips and sub-steps go in `children`.
+ * sub-steps) the line is a button that opens it. Chips and sub-steps go in `children`; `holds` is what the closed line
+ * says of the sub-steps, so a failure in there is seen without opening it.
  */
 export function ChainOfThoughtStep({
   label,
@@ -230,6 +237,7 @@ export function ChainOfThoughtStep({
   kind = "tool",
   ms,
   output,
+  holds,
   children,
 }: {
   label: ReactNode;
@@ -238,6 +246,7 @@ export function ChainOfThoughtStep({
   kind?: ThoughtKind;
   ms?: number;
   output?: string;
+  holds?: { steps: number; failures: number };
   children?: ReactNode;
 }) {
   const { index, last, merges } = useContext(PlaceContext);
@@ -259,16 +268,17 @@ export function ChainOfThoughtStep({
       <span className={`min-w-0 shrink truncate text-[13px] leading-5 group-hover:text-cot-text ${status === "pending" ? "text-cot-faint" : status === "active" ? "cot-shimmer text-cot-text" : "text-cot-quiet"}`}>{label}</span>
       {description && !open ? <span className="min-w-0 flex-1 basis-0 truncate text-[12px] leading-4 text-cot-faint">{description}</span> : <span className="flex-1" />}
       {status === "active" ? <span className="sr-only">Running</span> : null}
-      {failure ? <span className="shrink-0 rounded-[6px] bg-cot-error/15 px-1.5 text-[11px] leading-4 text-cot-error">Failed</span> : null}
+      {holds?.steps && !open ? <span className="shrink-0 text-[11px] leading-4 text-cot-faint">{holds.steps === 1 ? "1 step" : `${holds.steps} steps`}</span> : null}
+      {failure || (holds?.failures && !open) ? <span className="shrink-0 rounded-[6px] bg-cot-error/15 px-1.5 text-[11px] leading-4 text-cot-error">{failure ? "Failed" : `${holds!.failures} failed`}</span> : null}
       {ms !== undefined && ms >= 1000 ? <span className="shrink-0 font-mono text-[11px] tabular-nums text-cot-faint">{span(ms)}</span> : null}
       {opens ? <ChevronDown aria-hidden size={12} strokeWidth={2} className={`shrink-0 text-cot-faint transition-transform duration-200 ${EASE} ${open ? "rotate-180" : ""}`} /> : null}
     </>
   );
   return (
     <li className="cot-step" data-status={status} style={{ "--i": late ? 0 : index } as CSSProperties}>
-      {/* The rail, from under this dot: to the top of the next, back to the rail its lane is beside, or, from the last
-          step, to where its own lane forks off. */}
-      {!last ? <span aria-hidden className="cot-run" data-to="next" /> : merges ? <Wire to="merge" /> : substeps.length && open ? <span aria-hidden className="cot-run" data-to="fork" /> : null}
+      {/* The rail, from under this dot: to the top of the next, or back to the rail its lane is beside. After the very last
+          step there is only the way to its own lane, which .cot-stem draws. */}
+      {!last ? <span aria-hidden className="cot-run" /> : merges ? <Wire to="merge" /> : null}
       <Dot status={status} />
       {opens ? (
         <button
@@ -276,16 +286,17 @@ export function ChainOfThoughtStep({
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           aria-controls={id}
-          className="group flex min-h-6 w-full min-w-0 items-center gap-2 rounded-[6px] text-left"
+          className="cot-row group flex w-full min-w-0 items-center gap-2 rounded-[6px] text-left"
         >
           {words}
         </button>
       ) : (
-        <div className="flex min-h-6 w-full min-w-0 items-center gap-2">{words}</div>
+        <div className="cot-row flex w-full min-w-0 items-center gap-2">{words}</div>
       )}
       {opens ? (
         <Collapse open={open} id={id} lane>
-          <div className={`flex min-w-0 flex-col gap-2 py-1 ${substeps.length ? "min-h-4" : ""} ${substeps.length && last && !merges ? "cot-stem" : ""}`}>
+          {/* With nothing to say, only the gap there is between any two steps: the first sub-step is one row down. */}
+          <div className={`flex min-w-0 flex-col gap-2 pt-1 ${description || rest.length || card ? "pb-1" : ""} ${substeps.length && last && !merges ? "cot-stem" : ""}`}>
             {description && !card ? <p className={`break-words text-[12px] leading-4 ${failure ? "text-cot-error" : "text-cot-faint"}`}>{description}</p> : null}
             {rest}
             {card ? <OutputCard kind={kind} label={label} description={description} output={output!} failure={failure} /> : null}
@@ -303,13 +314,18 @@ export function ChainOfThoughtResults({ children }: { children: ReactNode }) {
 }
 
 export function ChainOfThoughtResult({ children }: { children: ReactNode }) {
-  return <span className="inline-flex h-6 max-w-full items-center truncate rounded-[8px] border border-cot-rail px-2 text-[11px] leading-4 text-cot-quiet">{children}</span>;
+  // A block, not a flex box: the ellipsis of one cut off is only drawn on a block's own text. The whole of it is its title.
+  return (
+    <span title={typeof children === "string" ? children : undefined} className="inline-block h-6 max-w-full truncate rounded-[8px] border border-cot-rail px-2 text-[11px] leading-[22px] text-cot-quiet">
+      {children}
+    </span>
+  );
 }
 
 function StepFromData({ step }: { step: ThoughtStep }) {
   const { results, steps, label, description, status, ms, output } = step;
   return (
-    <ChainOfThoughtStep label={label} description={description} status={failed(step) ? "failed" : status} kind={kindOf(step)} ms={ms} output={output}>
+    <ChainOfThoughtStep label={label} description={description} status={failed(step) ? "failed" : status} kind={kindOf(step)} ms={ms} output={output} holds={within(step)}>
       {results?.length ? (
         <ChainOfThoughtResults>
           {results.map((result, index) => (
@@ -327,12 +343,6 @@ function StepFromData({ step }: { step: ThoughtStep }) {
     </ChainOfThoughtStep>
   );
 }
-
-/** What a live heading says: the newest step in progress, in its own words, else "Thinking". */
-const doing = (steps: ThoughtStep[]) => {
-  const now = steps.findLast((step) => step.status === "active");
-  return now ? now.description || now.label : "Thinking";
-};
 
 /** A whole trace from data. Closed by default. Without a `label` the heading says how long it took and what it did. */
 export function ChainOfThoughtTrace({

@@ -21,6 +21,10 @@ export type Automation = {
   own?: true;
   /** The agents you chose for it. None: those the task needs. */
   picked?: string[];
+  /** The agents and the model it was made by, as a print of them: another team would make something else of it. */
+  made?: string;
+  /** It rests on a file, a page or words that came with it, so the same task said later can be about something else. */
+  bound?: true;
   at: number;
   ended?: number;
   state: (typeof STATES)[number];
@@ -50,10 +54,46 @@ export const closed = (auto: Automation, state: Exclude<Automation["state"], "wo
 /** The sessions that are its own: its agents', and the one its reply is in when that is no conversation of the chat's. */
 export const sessionsOf = (auto: Automation): string[] => [...auto.parts.flatMap((p) => p.chat ?? []), ...(auto.own ? [auto.from] : [])];
 
-/** What goes with an automation that is deleted: its sessions, but those another one still has. */
-export function goesWith(auto: Automation, all: Automation[]): string[] {
-  const others = new Set(all.filter((a) => a.id !== auto.id).flatMap(sessionsOf));
-  return sessionsOf(auto).filter((id) => !others.has(id));
+/** What goes with automations that are deleted: their sessions, but those another one still has. */
+export function goesWith(gone: Automation[], all: Automation[]): string[] {
+  const others = new Set(all.filter((a) => !gone.some((g) => g.id === a.id)).flatMap(sessionsOf));
+  return [...new Set(gone.flatMap(sessionsOf))].filter((id) => !others.has(id));
+}
+
+// ------------------------------------------------------------------ the same task again
+
+const POLITE = /^(?:(?:please|kindly|hey|arcanus|(?:can|could|would|will) you|i want you to|i need you to|i'd like you to|help me)[\s,]+)+/;
+/** A task by what it asks for: "Please compare Notion and Obsidian." and "compare notion and obsidian" are one. The words that
+ *  are left must be the same ones in the same order, as "Word to PDF" isn't "PDF to Word": to do a task twice costs less
+ *  than to answer it with the result of another. */
+export const taskKey = (task: string) =>
+  task
+    .replace(/[’‘]/g, "'")
+    .replace(/^\s*\/agents\s+/i, "")
+    .replace(/(?<![\p{L}\p{N}])(?:an?|the)(?=\s)/gu, " ") // in small letters only: "vitamin A" keeps its own
+    .toLowerCase()
+    .trim()
+    .replace(POLITE, "")
+    .replace(/(?<=\p{L})[-–—](?=\p{L})/gu, " ") // "note-taking" and "note taking"
+    .split(/[\s,;:!?()"“”*`]+/)
+    .map((word) => word.replace(/\.+$/, ""))
+    .filter((word) => word && !/^(?:please|kindly|me|[-–—•])$/.test(word))
+    .join(" ");
+
+/** A short print of anything, to tell whether it changed. */
+export const printOf = (value: unknown) => String([...JSON.stringify(value)].reduce((h, c) => (h * 33) ^ c.codePointAt(0)!, 5381) >>> 0);
+
+const HOUR = 3_600_000;
+const CHANGES = /\b(?:latest|newest|current(?:ly)?|today|tonight|now|recent(?:ly)?|news|prices?|pricing|stocks?|weather|trending|trends?|scores?|this (?:week|month|morning|evening|year))\b/i;
+/** Whether what was found out for a task still holds: a week, or for what changes by the day an hour of the same day. */
+const holds = (task: string, at: number, now: number) => (CHANGES.test(task) ? now - at < HOUR && new Date(at).toDateString() === new Date(now).toDateString() : now - at < 7 * 24 * HOUR);
+
+/** The automation a new one would only do over: one at work on the same task, else the last that did all of it and still
+ *  holds. Null: there is none, or it had other agents, or it was about something handed over with it. */
+export function ranBefore(all: Automation[], { task, picked, made }: Pick<Automation, "task" | "picked" | "made">, now: number): Automation | null {
+  const key = taskKey(task), who = (some?: string[]) => [...(some ?? [])].sort().join();
+  const same = all.filter((a) => !a.bound && (!a.made || a.made === made) && who(a.picked) === who(picked) && taskKey(a.task) === key);
+  return same.find((a) => a.state === "working") ?? same.find((a) => a.state === "done" && a.parts.every((p) => p.by || p.state === "done") && holds(task, a.ended ?? a.at, now)) ?? null;
 }
 
 const text = (v: unknown, most: number) => (typeof v === "string" ? v.slice(0, most) : "");
@@ -74,6 +114,7 @@ export function asAutomations(data: unknown): Automation[] {
     const auto: Automation = {
       id: a.id!, task: text(a.task, 2000), from: a.from, to: text(a.to, 80), own: a.own === true || undefined,
       picked: Array.isArray(a.picked) && a.picked.length ? a.picked.filter((r): r is string => typeof r === "string").slice(0, 12) : undefined,
+      made: text(a.made, 20) || undefined, bound: a.bound === true || undefined,
       at, ended: time(a.ended), state: STATES.find((s) => s === a.state) ?? "stopped", parts,
     };
     return [auto.state === "working" ? closed(auto, "stopped", auto.ended ?? at) : auto];

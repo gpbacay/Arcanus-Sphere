@@ -34,6 +34,15 @@ export async function connectSource() {
   if (found) source.set({ available: true, ...found });
 }
 
+/** Bytes as base64, which JSON can carry. */
+const base64 = (bytes: Uint8Array | Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(bytes instanceof Blob ? bytes : new Blob([new Uint8Array(bytes)]));
+  });
+
 /** The same operations fs.ts has for a browser folder, on the source (paths relative to the project), or with
  *  `pc` on This PC (paths start with the drive: "C:/Users"). */
 const files = (pc: boolean) => ({
@@ -46,7 +55,7 @@ const files = (pc: boolean) => ({
         throw err;
       },
     ),
-  /** A picture or a video, as it is. */
+  /** A file's bytes, as they are. */
   blob: async (path: string) => {
     const res = await fetch("/api/source", { method: "POST", headers: { "x-arcanus": "source", "content-type": "application/json" }, body: JSON.stringify({ op: "media", path, pc }) });
     if (res.status === 404) return null;
@@ -54,6 +63,7 @@ const files = (pc: boolean) => ({
     return res.blob();
   },
   write: (path: string, text: string) => call({ op: "write", path, text, pc }),
+  writeBytes: async (path: string, bytes: Uint8Array | Blob) => call({ op: "write", path, base64: await base64(bytes), pc }),
   makeFolder: (path: string) => call({ op: "mkdir", path, pc }),
   remove: (path: string) => call({ op: "remove", path, pc }),
   rename: (path: string, to: string) => call({ op: "rename", path, to, pc }),

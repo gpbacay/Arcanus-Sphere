@@ -8,7 +8,7 @@ import { Breadcrumb, type Crumb } from "@/shared/ui/breadcrumb";
 import { Info } from "@/shared/ui/info";
 import { PaneControls } from "@/shared/ui/pane-controls";
 import { OpenMenu, PopMenu } from "@/shared/ui/pop-menu";
-import { GUARDRAILS, HOME, PC, SOURCE, addBooks, backToHome, canOpenFolder, git, makeFolder, openFolder, reconnect, rename, workspace, write } from "./fs";
+import { GUARDRAILS, HOME, PC, SOURCE, addBooks, backToHome, canOpenFolder, git, importFiles, makeFolder, openFolder, reconnect, rename, workspace, write } from "./fs";
 import { Center } from "./Center";
 import { Git } from "./Git";
 import { closeFile, closeTab, discard, ide, newTerminal, openDir, openFile, patchTerm, saveTab, showTerminal, travel, type OsView } from "./ide";
@@ -114,6 +114,7 @@ function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: b
   const [naming, setNaming] = useState<{ from: string | null; value: string; folder?: boolean } | null>(null);
   const [error, setError] = useState("");
   const books = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const opened = useRef(0);
   const tab = tabs.find((t) => t.path === active);
   /** What Edit and Run act on: the file being edited, otherwise the folder being browsed. */
@@ -146,6 +147,16 @@ function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: b
   }
   /** The new item shows where it was made: its folder is opened in the tree. */
   const reveal = (path: string) => ide.set({ expanded: [...new Set([...ide.state.expanded, ...(into && into !== dir ? [into] : [])])], selected: path });
+
+  /** Bring files of any kind into the folder new files go in, and open the one brought alone. */
+  const bring = (files: File[]) =>
+    files.length &&
+    act(async () => {
+      const added = await importFiles(files, into);
+      if (!added.length) return;
+      reveal(added[0]);
+      if (added.length === 1) await openFile(added[0]);
+    })();
 
   /** Make what was typed: "notes.md", "folder/notes.md", or "folder/" for a folder. Or rename `naming.from` to it. */
   async function submitName() {
@@ -186,6 +197,7 @@ function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: b
       [
         { label: "New file…", run: () => startNew() },
         { label: "New folder…", run: () => startNew(true) },
+        { label: "Import files…", run: () => picker.current?.click() },
         null,
         canOpenFolder() && { label: "Open a folder on this device…", run: swap(openFolder) },
         !!lost && { label: `Reconnect ${lost}`, run: swap(reconnect) },
@@ -261,7 +273,15 @@ function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: b
   ];
 
   const explorer = (
-    <div className="pane-body explorer">
+    <div
+      className="pane-body explorer"
+      onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        bring([...e.dataTransfer.files]);
+      }}
+    >
       {naming ? (
         <form
           onSubmit={(e) => {
@@ -273,7 +293,7 @@ function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: b
             className="field"
             autoFocus
             value={naming.value}
-            placeholder={naming.from !== null ? "New name" : naming.folder ? "Folder name" : "notes.md, folder/notes.md, or folder/"}
+            placeholder={naming.from !== null ? "New name" : naming.folder ? "Folder name" : "notes.md, report.docx, folder/"}
             aria-label={naming.from !== null ? `New name for ${naming.from}` : naming.folder ? "New folder name" : "New file or folder name"}
             onChange={(e) => setNaming({ ...naming, value: e.target.value })}
             onBlur={() => !naming.value.trim() && setNaming(null)}
@@ -366,6 +386,17 @@ function FileSystemPane({ at, wide, front, dock }: { at: Section | null; wide: b
           </Info>
         </div>
       ) : null}
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          bring(files);
+        }}
+      />
       <input
         ref={books}
         type="file"

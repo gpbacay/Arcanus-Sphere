@@ -1,22 +1,15 @@
 "use client";
 
-import { FolderOpen, Menu, MessageSquare, PanelLeft, Plus, Settings as SettingsIcon, Shapes, type LucideIcon } from "lucide-react";
+import { FolderOpen, Menu, PanelLeft, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ButtonHTMLAttributes, type MouseEvent } from "react";
 import { account } from "@/modules/account";
-import { Conversations, startNew, useFresh } from "@/modules/chat";
-import { mind } from "@/modules/mind";
-import { chatShown, openPane, pane, sectionOf, SETTINGS, shownAt, togglePane, type Page } from "@/shared/pane";
+import { Conversations } from "@/modules/chat";
+import { openPane, pane, sectionOf, SETTINGS, shownAt, togglePane } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { Logo } from "@/shared/ui/logo";
 import { Edge } from "./Edge";
 import { InstallButton } from "./Install";
 import { openSettings } from "./Settings";
-
-export const PAGES: { page: Page; label: string; title: string; icon: LucideIcon }[] = [
-  { page: "chat", label: "Chat", title: "Chat", icon: MessageSquare },
-  { page: "artifacts", label: "Artifacts", title: "Artifacts: the sphere, the Graph Engine (your files and Arcanus's thoughts), the search engine, the world map, AR and your open files", icon: Shapes },
-  { page: "files", label: "File System", title: "File System: files, version control and terminal", icon: FolderOpen },
-];
 
 const RAIL_KEY = "arcanus_side_v1";
 /** The sidebar as icons alone: as you left it, else where a full one would crowd the panes. Drawn only once signed in, in the browser. */
@@ -49,8 +42,8 @@ function Avatar({ name }: { name: string }) {
 }
 
 /**
- * The left sidebar: a new conversation, the three pages (the chat, the Artifacts with the open files, the File
- * System), your conversations, then you and Settings, side by side. A phone has no room
+ * The left sidebar: the File System, your conversations with the button that starts one, then you and Settings, side by
+ * side. The chat and the other artifacts are tabs of the main screen, so they have no row here. A phone has no room
  * for it: there the same sidebar is a drawer (a popover, so Esc or a tap beside it closes it) behind the menu button of
  * a bar that holds only that button, the mark and you. Arcanus's power switch is on the sphere's own toolbar.
  */
@@ -58,12 +51,9 @@ export function AppNav() {
   const [rail, setRail] = useState(startsAsRail);
   const side = useRef<HTMLElement>(null);
   const toggles = useRef<HTMLDivElement>(null);
-  // Which pages are open, in whatever section: one string, so the selector returns a primitive.
-  const shown = useStore(pane, (s) => PAGES.map((p) => p.page).filter((p) => (p === "chat" ? chatShown(s) : sectionOf(s, p))).join(" "));
+  const filesOpen = useStore(pane, (s) => !!sectionOf(s, "files"));
   const front = useStore(pane, (s) => s.front);
   const inSettings = useStore(pane, (s) => s.artifact === SETTINGS && !!shownAt(s, "artifacts"));
-  const thinking = useStore(mind, (s) => s.thoughts.some((t) => t.status === "active"));
-  const fresh = useFresh();
   const name = useStore(account, (s) => s.user?.name || s.user?.username || "");
   const drawer = () => !!side.current?.matches(":popover-open");
 
@@ -119,19 +109,14 @@ export function AppNav() {
             </button>
           )}
         </div>
-        <Item icon={Plus} label="New conversation" aria-current={(fresh && shown.split(" ").includes("chat")) || undefined} onClick={() => startNew()} />
-        {PAGES.map(({ page, label, title, icon }) => (
-          <Item
-            key={page}
-            icon={icon}
-            label={label}
-            title={title}
-            aria-expanded={shown.split(" ").includes(page)}
-            data-front={(page === front && !(page === "chat" && fresh)) || undefined} // a new conversation has its own row
-            data-live={(page === "artifacts" && thinking) || undefined}
-            onClick={() => (drawer() ? openPane(page) : togglePane(page))} // the drawer goes to a page; the sidebar also closes one
-          />
-        ))}
+        <Item
+          icon={FolderOpen}
+          label="File System"
+          title="File System: files, version control and terminal"
+          aria-expanded={filesOpen}
+          data-front={front === "files" || undefined}
+          onClick={() => (drawer() ? openPane("files") : togglePane("files"))} // the drawer goes to it; the sidebar also closes it
+        />
         <Conversations />
         <div className="app-side-foot">
           <InstallButton />

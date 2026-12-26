@@ -4,7 +4,7 @@ import { MARK_SIGNED_IN } from "@/shared/signed-in";
 import { Door } from "./Door";
 
 export const metadata: Metadata = {
-  title: "Arcanus | An AI of your own, online or offline",
+  title: "Arcanus",
   description: "Arcanus thinks, speaks and listens in your browser. No API key, and it keeps working with no internet.",
 };
 

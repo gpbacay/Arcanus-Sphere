@@ -75,7 +75,7 @@ export const LINK = /\bhttps?:\/\/[^\s<>"')\]]+/i;
 export const ASK_WEB = /^(?:please\s+)?(?:search(?:\s+(?:the\s+)?(?:web|internet|online))?(?:\s+for)?|google|look\s+up|browse(?:\s+to)?|find\s+online)\s+/i;
 /** The weather now or to come, which only a forecast knows: without this it was voted to the clock of the city it
  *  names, and answered with the time there. Not "how does rain form" or a haiku about it. */
-const FORECAST =
+export const FORECAST =
   /\b(?:what|how)(?:'s| is| will) (?:the )?weather\b|\bweather (?:in|at|for|today|tonight|tomorrow|this|like|forecast)\b|\b(?:(?:will|is|does|would) it|(?:if|whether) it(?:'s| is| will)?)\b[^?.!]{0,20}\b(?:rain|snow|storm|sunny|cloudy|windy)/i;
 export const FORECASTED = "asked about the weather";
 /** "go to youtube", "open github", "browse to wikipedia.org": open the user's browser, not the reader. */
@@ -398,6 +398,11 @@ export const SURE = 0.35;
 // in Arcanus's knowledge notes, so the model doesn't invent a self.
 export const SELF_SHARE = 0.15;
 const TO_YOU = /\b(?<!thank )you\b|\b(your|yours|yourself|arcanus)\b/i; // "translate thank you" is about words, not Arcanus
+// Asked of me, but not about me: "can you write …" is a request, "can you see images" a question about what I am.
+const DO_FOR_ME = /^(?:(?:hey|hi|ok|okay|please|kindly|arcanus)[,\s]+)*(?:can|could|would|will) you\s+(?:please\s+)?(?=(?:tell|give|show|teach|write|make|create|draft|compose|generate|build|design|explain|describe|translate|summari[sz]e|answer|solve|list|suggest|recommend|find|name|compare|count|spell|calculate)\b)/i;
+// Something to be made or written. "Create" shares its letters with "who created you", so "create a poem" was read as a
+// question about me: it was answered from my own notes, and what was asked for in it was guessed at.
+const TO_MAKE = /^(?:(?:hey|hi|ok|okay|please|kindly|arcanus)[,\s]+)*(?:create|make|write|compose|draft|generate|build|design|invent|prepare|produce|come up with)\s+(?:me\s+|us\s+)?(?:an?|the|some|another|new|one|two|three|four|five|\d+)\b/i;
 
 /** A router memory: every route's seeds, plus what it learned before (`learned`, saved toJSON() output). */
 export function routerMemory(routes: Route[] = ROUTES, learned: { text: string; label: string | null; source?: string }[] = []) {
@@ -453,7 +458,9 @@ export async function decide(memory: Hippocampus, text: string, routes: Route[] 
   // "What did we chat about today?" is for the model and its memory: by its words it voted for the clock.
   const past = !claim && pastAsked(text) !== null;
   if (past) [route, claimed] = ["chat", undefined];
+  const request = text.replace(DO_FOR_ME, ""), toMe = TO_YOU.test(request);
+  if (!claim && route === "about" && !toMe && TO_MAKE.test(request)) route = "chat";
   const unmatched = !voted.neighbors.length;
-  const aboutSelf = !past && route === "chat" && TO_YOU.test(text) && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
+  const aboutSelf = !past && route === "chat" && toMe && (unmatched || (voted.distribution.about ?? 0) >= SELF_SHARE);
   return { route, claimed, label: voted.label, confidence: voted.confidence, aboutSelf, neighbors: voted.neighbors };
 }

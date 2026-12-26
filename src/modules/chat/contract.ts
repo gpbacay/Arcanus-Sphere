@@ -363,3 +363,82 @@ export function readout<W extends { job: Job; stage: number; text: string }>(wor
   const last = Math.max(...makers.map((w) => w.stage));
   return { made: makers.filter((w) => w.stage === last || FENCE.test(w.text)), checked };
 }
+
+// ------------------------------------------------------------------ the reply
+
+/** A heading that a check of the work goes under: "Reviewer's notes", "Review for mistakes". */
+const REVIEW = /^(?:(?:the|final|quality|self|peer|internal)[\s-]+)*(?:reviewer(?:['’]?s)?(?:\s+(?:notes?|comments?|feedback|findings|remarks|section|summary|report))?|review(?:['’]?s)?\s+(?:notes?|comments?|feedback|findings|remarks|section|summary|results?|for (?:mistakes|errors|accuracy)|of (?:the|this) (?:report|work|draft|text|article|guide|code)))$|^(?:notes?|feedback|comments?) (?:from|by) the reviewer$/i;
+/** "Review" alone can also end a lesson: it is one of the work only when it speaks of the work. */
+const BARE = /^(?:(?:final|quality|self|peer|internal)[\s-]+)?review$/i;
+const OF_THE_WORK = /\b(?:mistakes?|errors?|accura\w+|corrections?|corrected|approved|no (?:issues|changes)|the (?:report|draft|text|article|lesson|work|code|guide|comparison) (?:is|was|has|covers|should|needs?))\b/i;
+/** A review is what was asked for: "write a review of the Pixel 9". Not "write a report and review it". */
+const WANTED = /\breviews? of\b(?!\s+(?:it|this|that|them)\b)|\b(?:write|draft|make|give|create|prepare|need|want)\s+(?:me\s+|us\s+)?(?:an?|the|my|some)\s+(?:(?!and\b|then\b)[\w-]+\s+){0,3}reviews?\b/i;
+/** A line that starts a section: how deep it is, and what it says. A line that is all bold is one too, under every other. */
+const headOf = (line: string) => {
+  const m = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/) ?? line.match(/^\s*()\*\*([^*]+)\*\*\s*:?\s*$/);
+  return m && { deep: m[1].length || 7, said: m[2].replace(/\*\*/g, "").replace(/^\d+[.)]\s*/, "").replace(/\s*:$/, "").trim() };
+};
+
+/** A finished text without the check of it that an agent put in: a review is for who leads the agents, not for who reads
+ *  the reply. All of it stays when a review is what `task` asks for, or when nothing else is in it. */
+export function unreviewed(text: string, task: string): string {
+  if (WANTED.test(task)) return text;
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  let code = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) code = !code;
+    const head = code ? null : headOf(lines[i]);
+    if (head && (REVIEW.test(head.said) || BARE.test(head.said))) {
+      let end = i + 1;
+      for (let fenced = false; end < lines.length; end++) {
+        if (/^\s*```/.test(lines[end])) fenced = !fenced;
+        const next = fenced ? null : headOf(lines[end]);
+        if (next && next.deep <= head.deep) break;
+      }
+      if (REVIEW.test(head.said) || OF_THE_WORK.test(lines.slice(i + 1, end).join("\n"))) {
+        i = end - 1;
+        continue;
+      }
+    }
+    kept.push(lines[i]);
+  }
+  // A rule or an "Approved." left at the end belonged to it.
+  const left = kept.join("\n").replace(/(?:\n\s*(?:\W*approved\W*|(?:[-*_]\s*){3,}))+\s*$/i, "").replace(/\n{3,}/g, "\n\n").trim();
+  return left || text;
+}
+
+/**
+ * A finished text with the sites that say what a line says, beside it, as the agents' notes have them: "[notion.so]". Only
+ * where a sentence of the site has its figures and most of its words: a mark that proves nothing is worse than none. A line
+ * that names a site already is left as it is, and so are headings, tables and code.
+ */
+export function sourced(text: string, said: Map<string, string>): string {
+  const sites = [...said].map(([site, words]) => ({ site, lines: words.split(/\n|(?<=[.!?…])\s+/).map((l) => ({ words: new Set(stems(l)), has: claims(l).map(digits) })) }));
+  if (!sites.length) return text;
+  /** The sites one sentence is from. */
+  const from = (sentence: string): string[] => {
+    const words = [...new Set(stems(sentence))], figures = [...new Set(claims(sentence).map(digits))];
+    const near = sites
+      .flatMap(({ site, lines }) => {
+        const best = lines.filter((l) => !figures.length || figures.some((n) => l.has.includes(n))).map((l) => ({ site, has: l.has, same: words.filter((w) => l.words.has(w)).length })).sort((a, b) => b.same - a.same)[0];
+        return best && best.same > 2 && best.same / words.length >= (figures.length ? 0.5 : 0.65) ? [best] : [];
+      })
+      .sort((a, b) => b.same - a.same);
+    const whole = near.find((l) => figures.every((n) => l.has.includes(n)));
+    if (whole) return [whole.site];
+    // Its figures can be from different sites: together they have to have all of them.
+    const two = near.slice(0, 2);
+    return two.length && figures.every((n) => two.some((l) => l.has.includes(n))) ? two.map((l) => l.site) : [];
+  };
+  let code = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) code = !code;
+      if (code || !line.trim() || /^\s*(?:\||>|```)/.test(line) || headOf(line) || /:\s*$|\]\(https?:/.test(line) || sites.some(({ site }) => line.toLowerCase().includes(site.toLowerCase()))) return line;
+      const all = [...new Set(line.split(/(?<=[.!?…])\s+/).flatMap(from))].slice(0, 2);
+      return all.length ? `${line.trimEnd()} [${all.join(", ")}]` : line;
+    })
+    .join("\n");
+}

@@ -103,6 +103,13 @@ export function awaitsAnswer() {
 }
 
 const UNTITLED = "Untitled";
+/** The longest name a conversation has. The chat's header shows the whole of it, on as many lines as it takes. */
+export const NAME_MAX = 120;
+/** A name for a conversation, or a task's for a board: its first words, never ending in the middle of one. */
+export function titleOf(text: string, most = 48): string {
+  const said = text.replace(/\s+/g, " ").trim();
+  return (said.length > most ? said.slice(0, most + 1).replace(/\s\S*$/, "").slice(0, most) : said).replace(/[\s,;:–—-]+$/, "") || said.slice(0, most);
+}
 const blankChat = (): Chat => ({ id: crypto.randomUUID(), title: UNTITLED, messages: [] });
 /** An agent's conversation, or an automation's. */
 export const isSession = (c: Chat) => c.role !== undefined || c.auto !== undefined;
@@ -145,6 +152,14 @@ const withTalk = (chats: Chat[]) => (chats.some((c) => !isSession(c)) ? chats : 
 /** The conversation to show: `id`, or the first one when that is gone or is a session. */
 const currentIn = (chats: Chat[], id: string | null) => (talks(chats).find((c) => c.id === id) ?? talks(chats)[0]).id;
 
+const WAS_MAX = 40;
+/** A saved name. Names used to stop at 40 letters, wherever that fell: one that did is made again from the message it is from. */
+function savedName(title: unknown, messages: Partial<Msg>[]) {
+  if (typeof title !== "string" || !title.trim()) return UNTITLED;
+  const first = title.length === WAS_MAX ? messages.find((m) => m?.role === "user")?.text : undefined;
+  return typeof first === "string" && first.replace(/\s+/g, " ").trim().startsWith(title) ? titleOf(first, NAME_MAX) : title.slice(0, NAME_MAX);
+}
+
 /** The saved conversations, checked field by field: what is in storage may be from an older version, or edited. */
 function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
   try {
@@ -153,7 +168,7 @@ function fromSaved(data: unknown): { chats: Chat[]; currentId: string } {
       if (!item || typeof item.id !== "string" || !Array.isArray(item.messages)) continue;
       chats.push({
         id: item.id,
-        title: typeof item.title === "string" && item.title.trim() ? item.title.slice(0, 40) : UNTITLED,
+        title: savedName(item.title, item.messages),
         role: typeof item.role === "string" ? item.role : undefined,
         auto: typeof item.auto === "string" ? item.auto : undefined,
         pinned: item.pinned === true || undefined,
@@ -287,7 +302,7 @@ export function newChat(title = UNTITLED) {
 }
 
 export function rename(title: string, id = chatStore.state.currentId) {
-  write(id,(chat) => ({ ...chat, title: title.trim().slice(0, 40) || UNTITLED }));
+  write(id,(chat) => ({ ...chat, title: title.trim().slice(0, NAME_MAX) || UNTITLED }));
 }
 
 export const togglePin = (id: string) => write(id, (chat) => ({ ...chat, pinned: !chat.pinned || undefined }));

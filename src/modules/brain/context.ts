@@ -294,18 +294,43 @@ export function archive(chats: { id: string; title: string; turns: { role: strin
 
 // ------------------------------------------------------------------ recall
 
-const recallers = new Map<string, { key: string; memory: Hippocampus }>();
+const recallers = new Map<string, { memory: Hippocampus; held: Map<string, string> }>();
+const DEEP = 64; // neighbors a search ranks
+
+/**
+ * Takes `all` into the `slot`'s index: only what is new or changed since last time is read, and what is gone is
+ * forgotten. Rebuilding it whole on every message put the reading of every conversation before each reply (retrieval
+ * on the critical path, as "Agentic Context Management", arXiv 2607.21503, calls it).
+ */
+function indexed(all: { id: string; text: string }[], slot: string, letters: boolean): Hippocampus {
+  let kept = recallers.get(slot);
+  if (!kept) recallers.set(slot, (kept = { memory: new Hippocampus(null, { k: DEEP, occipital: letters ? new Occipital() : null }), held: new Map() }));
+  const { memory, held } = kept;
+  const now = new Map(all.map((n) => [n.id, n.text]));
+  const gone = [...held].filter(([id, text]) => now.get(id) !== text);
+  for (const [id, text] of gone) {
+    memory.forget(text);
+    held.delete(id);
+  }
+  // Two of the same words share one place in the index, so one that was forgotten may still be another's.
+  const place = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+  const lost = new Set(gone.map(([, text]) => place(text)));
+  for (const [id, text] of now) {
+    if (!text.trim() || (held.has(id) && !(lost.size && lost.has(place(text))))) continue;
+    memory.remember(text, id);
+    held.set(id, text);
+  }
+  return memory;
+}
 
 /** The `k` notes most like `text`, by words and `letters` (Hippocampus + Occipital). Nothing when none share a word. */
 export function recallNotes<T extends { id: string; text: string }>(text: string, all: T[], k = 2, slot = "notes", letters = true): T[] {
-  const key = JSON.stringify(all);
-  let kept = recallers.get(slot);
-  if (kept?.key !== key) {
-    const memory = new Hippocampus(null, { k, occipital: letters ? new Occipital() : null });
-    for (const note of all) memory.remember(note.text, note.id);
-    recallers.set(slot, (kept = { key, memory }));
-  }
-  return kept.memory.neighbors(text).flatMap((n) => all.filter((note) => note.id === n.label));
+  if (!all.length) return [];
+  const byId = new Map(all.map((n) => [n.id, n]));
+  return indexed(all, slot, letters)
+    .neighbors(text)
+    .slice(0, k)
+    .flatMap((n) => byId.get(n.label ?? "") ?? []);
 }
 
 /** Up to `k` of `all` recalled for `text`, and only those about it (touches): the nearest is not always. */
@@ -314,25 +339,136 @@ export const recallAbout = <T extends { id: string; text: string }>(text: string
     .filter((n) => touches(text, n.text))
     .slice(0, k);
 
-/** `text` in at most `chars`, cut around where it says the most of what is `asked` (stems); from its start when none. */
-function around(text: string, asked: string[], chars: number): string {
-  if (text.length <= chars) return text;
-  const size = Math.max(0, chars - 2); // room for the two "…"
-  const hits = [...text.matchAll(/\p{L}{3,}/gu)].filter((m) => asked.some((a) => same(stem(m[0].toLowerCase()), a))).map((m) => m.index);
-  const held = (at: number) => hits.filter((h) => h >= at && h < at + size * 0.75).length;
+// ------------------------------------------------------------------ cutting what doesn't fit
+
+/** What `question` asks by: its telling words, as stems, and its numbers ("the 7th one"). */
+const askedBy = (question: string) => [...topicWords(question), ...new Set(question.match(/\d+/g) ?? [])];
+/** Which of `asked` `text` holds. */
+function heldIn(asked: string[], text: string): string[] {
+  const has = words(text).map(stem);
+  const numbers = new Set(text.match(/\d+/g) ?? []);
+  return asked.filter((a) => (/^\d/.test(a) ? numbers.has(a) : has.some((h) => same(h, a))));
+}
+/** What `question` asks by that `whole` holds and `part` lost: empty when the cut kept it all. */
+const lostIn = (asked: string[], whole: string, part: string) => {
+  const kept = new Set(heldIn(asked, part));
+  return heldIn(asked, whole).filter((a) => !kept.has(a));
+};
+
+/** A run of `text` in at most `chars`, where it says the most of what is `asked`; from its start when nowhere. */
+function around(text: string, asked: string[], chars: number): [number, number] {
+  const hits = [...text.matchAll(/\p{L}{3,}|\d+/gu)].filter((m) => asked.some((a) => (/^\d/.test(a) ? a === m[0] : same(stem(m[0].toLowerCase()), a)))).map((m) => m.index);
+  const held = (at: number) => hits.filter((h) => h >= at && h < at + chars * 0.75).length;
   const best = hits.reduce((top, at) => (held(at) > held(top) ? at : top), hits[0] ?? 0);
-  const from = Math.max(0, Math.min(best - Math.floor(size / 4), text.length - size));
-  return `${from ? "…" : ""}${text.slice(from, from + size).trim()}${from + size < text.length ? "…" : ""}`;
+  const from = Math.max(0, Math.min(best - Math.floor(chars / 4), text.length - chars));
+  return [from, Math.min(text.length, from + chars)];
 }
 
-/** An exchange ("Q: …\nA: …") in at most `chars`. The reply gets most of the room: it holds what was said. */
+/** Lines, a long line by its sentences, a long sentence by runs of words. */
+const PIECES = /[^\n]{1,220}(?=\n|$)|[^\n]{40,300}?[.!?;:](?=\s)|[^\n]{1,300}(?=\s)|[^\n]{1,300}/g;
+const READ = 200_000; // ponytail: characters of a text looked through; past that, only its start is
+
+/**
+ * `text` in at most `chars`, by what `question` asks: the pieces that say the most of it, in their own order and
+ * words, then its start while there is room. "…" stands where something was left out. `lost`: what the question asks
+ * by that the text says and the cut doesn't.
+ *
+ * Cutting is where a context goes wrong unseen: "Agentic Context Management" (arXiv 2607.21503) has every compaction
+ * checked for what it lost, since one that drops the fact asked for gives a sure and wrong answer. On LongMemEval
+ * (recall.eval.ts), of the long turns that hold the answer, their first 160 characters still held it for 37%, these
+ * pieces for 85%. No model runs: nothing is reworded, so nothing can be made up here.
+ */
+export const compact = (text: string, question: string, chars: number) => cutTo(text, askedBy(question), chars);
+
+function cutTo(text: string, asked: string[], chars: number): { text: string; lost: string[] } {
+  if (text.length <= chars) return { text, lost: [] };
+  const pieces = [...text.slice(0, READ).matchAll(PIECES)].map((m) => ({ from: m.index, to: m.index + m[0].length, has: asked.length ? heldIn(asked, m[0]) : [] }));
+  // A word that is everywhere in the text tells its pieces apart least. What follows a piece often answers it, so some
+  // of its worth is handed on, less with each line.
+  const often = new Map(asked.map((a) => [a, pieces.filter((p) => p.has.includes(a)).length]));
+  const worth: number[] = [];
+  for (const p of pieces) worth.push(p.has.reduce((sum, a) => sum + 1 / Math.sqrt(often.get(a)!), 0.3 * (worth.at(-1) ?? 0)));
+  const kept = new Map<number, [number, number]>();
+  let left = chars - 2; // the "…" before and after
+  /** Whether piece `i` is in, cut to the room there is if it must be. */
+  const take = (i: number, part: boolean) => {
+    const { from, to } = pieces[i];
+    const size = to - from + 3; // and the "…" between two
+    if (kept.has(i)) return true;
+    if (size > left && (!part || left < (kept.size ? 60 : 8))) return false;
+    const [a, b] = size <= left ? [0, to - from] : around(text.slice(from, to), asked, left - 3);
+    kept.set(i, [from + a, from + b]);
+    left -= b - a + 3;
+    return true;
+  };
+  for (const i of worth.map((_, i) => i).filter((i) => worth[i] > 0).sort((a, b) => worth[b] - worth[a] || a - b)) take(i, true);
+  for (let i = 0; i < pieces.length && take(i, !kept.size); i++);
+  let out = "";
+  let end = 0;
+  for (const [, [from, to]] of [...kept].sort(([a], [b]) => a - b)) {
+    const gap = text.slice(end, from);
+    out += gap.trim() ? (out && gap.includes("\n") ? "\n…" : "…") : out ? gap : "";
+    out += text.slice(from, to);
+    end = to;
+  }
+  out = `${out.trimEnd()}${text.slice(end).trim() ? "…" : ""}`;
+  return { text: out, lost: lostIn(asked, text, out) };
+}
+
+export type Cut = { from: number; to: number; lost: string[] };
+
+/**
+ * Earlier turns as the model reads them, each in `chars`. One is cut to its start, which is the same for every
+ * question and so stays in the model's KV cache, unless the start loses something `question` asks by: then it is cut
+ * by the question instead, and given up to twice the room while anything is still lost. `cuts` says what was done.
+ */
+export function readTurns<T extends { content: string }>(turns: T[], question: string, chars: number): { turns: T[]; cuts: Cut[] } {
+  const asked = askedBy(question);
+  const cuts: Cut[] = [];
+  const read = turns.map((t) => {
+    if (t.content.length <= chars) return t;
+    let part = { text: `${t.content.slice(0, chars)}…`, lost: [] as string[] };
+    part.lost = lostIn(asked, t.content, part.text);
+    for (const more of [1, 1.5, 2]) if (part.lost.length) part = compact(t.content, question, Math.round(chars * more));
+    cuts.push({ from: t.content.length, to: part.text.length, lost: part.lost });
+    return { ...t, content: part.text };
+  });
+  return { turns: read, cuts };
+}
+
+/** Points at the text itself ("this file", "the open artifact"), so it asks for no word in it. */
+const ITSELF = /\b(?:this|that|the|these|those|my)\s+(?:(?:whole|entire|attached|open|running|current)\s+)?(?:files?|documents?|pages?|code|scripts?|artifacts?|texts?|notes?|articles?|sites?|websites?)\b/gi;
+
+/**
+ * A file or page in at most `chars`, by what `question` asks of it: its start when that is about the whole of it ("what
+ * does bridge.ts do?", `name` being bridge.ts), or about things it mostly doesn't mention. Cut to its start whatever
+ * was asked, a question about line 300 was answered from the first 60.
+ */
+export function clipFile(text: string, question: string, chars: number, name = ""): string {
+  const t = text.trim();
+  if (t.length <= chars) return t;
+  const base = (name.split("/").pop() ?? "").toLowerCase();
+  const own = words(base.replace(/[-_.]+/g, " ")).map(stem); // its own name is no question of what is in it
+  const asked = askedBy(question.toLowerCase().replace(base || "\0", " ").replace(ITSELF, " ")).filter((a) => !own.some((o) => same(o, a)));
+  if (asked.length && heldIn(asked, t.slice(0, READ)).length * 2 >= asked.length) return cutTo(t, asked, chars).text;
+  const head = t.slice(0, chars - 1);
+  const at = head.lastIndexOf("\n");
+  return `${(at > chars / 2 ? head.slice(0, at) : head).trimEnd()}…`;
+}
+
+/** An exchange ("Q: …\nA: …") in at most `chars`. The side that says more of what is asked gets most of the room: you told
+ *  me as often as I told you. */
 function excerpt(exchange: string, question: string, chars: number): string {
   if (exchange.length <= chars) return exchange;
-  const asked = topicWords(question);
   const at = exchange.indexOf("\nA: ");
-  if (at < 0) return around(exchange, asked, chars);
-  const q = around(exchange.slice(0, at), asked, Math.round(chars / 3));
-  return `${q}\nA: ${around(exchange.slice(at + 4), asked, chars - q.length - 4)}`;
+  if (at < 0) return compact(exchange, question, chars).text;
+  const q = exchange.slice(3, at);
+  const a = exchange.slice(at + 4);
+  const asked = askedBy(question);
+  const share = heldIn(asked, q).length >= heldIn(asked, a).length ? 0.6 : 1 / 3;
+  const forQ = Math.min(q.length, Math.max(Math.round(chars * share), chars - 7 - a.length));
+  const asks = compact(q, question, forQ).text;
+  return `Q: ${asks}\nA: ${compact(a, question, chars - asks.length - 7).text}`;
 }
 
 // ------------------------------------------------------------------ asked by when
@@ -379,15 +515,82 @@ type Said = ReturnType<typeof archive>[number];
 
 const nothing: Recalled = () => "";
 
-const quoted = (e: Said, question: string): Recalled => (chars) => {
-  const head = `In ${e.where}:\n`;
-  return `${head}${excerpt(e.text, question, chars - head.length)}`;
+const LEAST = 240; // characters an exchange needs to say anything
+const MOST = 10;
+const YOURS_FIRST = 1.5; // what a match in your own words counts for, against one in a reply
+/** In a small room, for a small model, a further exchange is read only when it is this near the best one: of those further
+ *  off, 9 in 263 held any of the evidence. A large model reads them all, and passes over what doesn't help. */
+const FAR = 0.5;
+const ROOMY = 1500; // characters
+
+/**
+ * The exchanges `question` is most about, best first. Your message and the reply are searched apart: joined, a long reply
+ * buried the one short line where you said it. On LongMemEval, the best two then held all the evidence for 40% of
+ * questions, not 32%. `near`: how close each comes to the best.
+ */
+function recallSaid<T extends { id: string; text: string }>(question: string, all: T[], slot: string): (T & { near: number })[] {
+  const sides = all.flatMap(({ id, text }) => {
+    const at = text.indexOf("\nA: ");
+    return at < 0 ? [{ id: `q${id}`, text: text.slice(3) }] : [{ id: `q${id}`, text: text.slice(3, at) }, { id: `a${id}`, text: text.slice(at + 4) }];
+  });
+  if (!sides.length) return [];
+  const worth = new Map<string, number>();
+  for (const { label, score } of indexed(sides, slot, false).neighbors(question)) {
+    const id = label!.slice(1);
+    worth.set(id, Math.max(worth.get(id) ?? 0, label![0] === "q" ? score * YOURS_FIRST : score));
+  }
+  const found = all.filter((e) => worth.has(e.id)).sort((a, b) => worth.get(b.id)! - worth.get(a.id)!).filter((e) => touches(question, e.text));
+  return found.slice(0, MOST).map((e) => ({ ...e, near: worth.get(e.id)! / worth.get(found[0].id)! }));
+}
+
+/**
+ * Exchanges in the room there is, as many as get enough of it, oldest first so the newest is read last and holds.
+ * One was not enough: an answer can rest on two conversations ("how many weddings have I been to"), and one found
+ * says nothing of the other still missing (arXiv 2607.21503, "retrieval is not the same as sufficiency").
+ */
+const quoted = (found: (Said & { near?: number })[], question: string): Recalled => (chars) => {
+  const best = found.filter((e) => chars >= ROOMY || (e.near ?? 1) >= FAR).slice(0, Math.max(1, Math.floor(chars / LEAST)));
+  const share = best.map((_, i) => 1 / Math.sqrt(i + 1)); // the nearer it is, the more room
+  const all = share.reduce((a, b) => a + b, 0);
+  return best
+    .map((e, i) => {
+      const head = e.where ? `In ${e.where}:\n` : "";
+      return { at: e.at, text: `${head}${excerpt(e.text, question, Math.floor((chars * share[i]) / all) - head.length - 2)}` };
+    })
+    .sort((a, b) => a.at - b.at)
+    .map((e) => e.text)
+    .join("\n\n")
+    .slice(0, chars);
 };
 
-/** The exchange of these earlier turns that `question` is most about. */
-export function recallOlder(question: string, turns: { role: string; content: string }[]): Recalled {
-  const [e] = recallAbout(question, exchanges(turns), 1, "turns", false);
-  return e ? (chars) => excerpt(e.text, question, chars) : nothing;
+/**
+ * The exchanges of this conversation that `question` is most about, of those the model doesn't read already: it reads
+ * the turns from `read.from` on, each to `read.chars`. What the window cuts is searched like what fell out of it. (The
+ * two were once counted apart: talking aloud, up to four recent turns were neither read nor searched.)
+ */
+export function recallOlder(question: string, turns: { role: string; content: string }[], read: { from: number; chars?: number } = { from: turns.length }): Recalled {
+  const { from, chars = Infinity } = read;
+  const unread = exchanges(turns).filter(({ id }) => {
+    const at = Number(id);
+    const reply = turns[at + 1]?.role === "assistant" ? turns[at + 1].content : "";
+    return at < from || Math.max(turns[at].content.length, reply.length) > chars;
+  });
+  const found = recallSaid(question, unread, "turns");
+  return found.length ? quoted(found.map((e) => ({ ...e, at: Number(e.id), where: "" })), question) : nothing;
+}
+
+/** Asked how things were, not how they are. */
+const ONCE = /\b(?:used to|before|previous(?:ly)?|former(?:ly)?|old|earlier|first|originally|back then|was|were|did)\b/i;
+
+/** `said` without the exchanges where you told me what `question` asks of you and have since told me otherwise ("I live
+ *  in Digos", then "I moved to Davao"): read beside the new one, a small model takes either. The old fact stays, dated,
+ *  in its note (nextNote). */
+function stillTrue<T extends Said>(said: T[], question: string, chats: Chatted[]): T[] {
+  const facts = (e: Said) => factsIn(e.text.slice(3).split("\nA: ")[0]);
+  const asked = said.map((e) => facts(e).filter((f) => touches(question, f.note)));
+  if (!asked.some((f) => f.length)) return said;
+  const latest = new Map(archive(chats, Infinity).flatMap(facts).map((f) => [f.key, f.note])); // oldest first: the last to say it holds
+  return said.filter((_, i) => asked[i].every((f) => latest.get(f.key) === f.note));
 }
 
 // Something new to be written needs nothing from another conversation, unless it points back to what is there: on one
@@ -396,8 +599,8 @@ const MAKES_NEW = /^(?:(?:can|could|would) you (?:please )?)?(?:write|compose|ma
 const POINTS_BACK = /\b(?:my|our|we|i (?:said|told|asked|mentioned)|you (?:said|told|gave|wrote|made)|remember|earlier|before|again|last time|previous|same)\b|\b(?:make|write|rewrite|create|generate|draft|compose) (?:that|those)\b/i;
 
 /**
- * What was said before that `question` is about. Asked by its words, the answered exchange of another conversation
- * than `here` (whose older turns recallOlder reads): one still unanswered may be being written there now. Asked by time, what was said then, in any conversation, `here` too: the one
+ * What was said before that `question` is about. Asked by its words, the answered exchanges of other conversations than
+ * `here` (whose older turns recallOlder reads): one still unanswered may be being written there now. Asked by time, what was said then, in any conversation, `here` too: the one
  * that names what is asked about, or else what was asked, newest first.
  * Letters (Occipital) are left out: touches() drops a match with no word in common anyway, and on 300 exchanges of
  * 2,000 characters they made the index ten times slower.
@@ -408,14 +611,14 @@ export function recallPast(question: string, chats: Chatted[], here?: string, no
     const asked = question.trim().replace(FILLER, "");
     if (MAKES_NEW.test(asked) && !POINTS_BACK.test(asked)) return nothing;
     const answered = archive(chats.filter((c) => c.id !== here)).filter((e) => e.text.includes("\nA: "));
-    const [e] = recallAbout(question, answered, 1, "archive", false);
-    return e ? quoted(e, question) : nothing;
+    const found = recallSaid(question, answered, "archive");
+    return found.length ? quoted(ONCE.test(question) ? found : stillTrue(found, question, chats), question) : nothing;
   }
   const then = archive(chats, Infinity).filter((e) => e.at >= when.from && e.at < when.to).reverse();
   if (!then.length) return (chars) => `Nothing was said ${when.said} in the conversations kept on this device.`.slice(0, chars);
   const about = words(question.toLowerCase().replace(when.said, "")).filter((w) => !ABOUT_NOTHING.has(w) && !TALK_WORDS.has(w)).map(stem);
   const hit = about.length ? then.find((e) => shares(about, e.text)) : undefined;
-  if (hit) return quoted(hit, question);
+  if (hit) return quoted([hit], question);
   return (chars) => {
     let out = `Asked ${when.said}, newest first:`;
     for (const e of then) {

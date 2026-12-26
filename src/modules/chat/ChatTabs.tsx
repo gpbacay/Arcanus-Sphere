@@ -1,16 +1,17 @@
 "use client";
 
-// The chat's header in the code editor, as Cursor's: the conversations open there as tabs, a new one, and the rest behind the
-// clock. As the column at its right they are a strip of their own; moved into the main section they are in the editor's, among
-// the files (shared/chat-strip.ts). Dragging one there moves the chat, and so does the button at the end of the strip, which
-// moves it back too. A tab closed is put away, not deleted. Which are open is kept on this device.
+// The chat's header in a wide window, as Cursor's: the conversations open as tabs, a new one, and the rest behind the clock.
+// In the chat's own tab, and as the column at the right of the code, they are a strip of their own; moved into the main section
+// they are in the code editor's, among the files (shared/chat-strip.ts). Dragging one there moves the chat, and so does the
+// button at the end of the strip, which moves it back too. A tab closed is put away, not deleted. Which are open is kept on
+// this device, and is the same wherever the chat is.
 import { MessageSquare } from "lucide-react";
 import { useEffect, useLayoutEffect } from "react";
 import { scopedKey } from "@/modules/account";
 import { chatTo, ide } from "@/modules/workspace";
 import { COMPOSER_ID } from "@/shared/bar";
 import { chatStrip } from "@/shared/chat-strip";
-import { CHAT, chatInTabs, closePane, moveChat, pane } from "@/shared/pane";
+import { CHAT, chatInTabs, closePane, editorInArtifacts, moveChat, pane } from "@/shared/pane";
 import { Store, useStore } from "@/shared/store";
 import { beside, movedTo, openNow } from "@/shared/tab-order";
 import { AtRight, InMain } from "@/shared/ui/panel-icons";
@@ -43,7 +44,7 @@ function keep(ids: string[]) {
 }
 
 /** Put the chat back in the column at the right of the code, ready to type in. */
-export function toTheRight() {
+function toTheRight() {
   moveChat(false);
   requestAnimationFrame(() => document.getElementById(COMPOSER_ID)?.focus()); // once it has drawn there
 }
@@ -51,22 +52,27 @@ export function toTheRight() {
 /** At the end of the strip the conversations are in: a new one, the rest of them, and the chat's other place. */
 function ChatTools() {
   const inTabs = useStore(pane, chatInTabs);
-  const move = inTabs ? "Move the chat to the right" : "Move the chat to the main section";
+  const own = useStore(pane, (s) => s.artifact === CHAT); // its own tab
+  const editor = useStore(pane, editorInArtifacts); // there is a code editor to put it in
+  const move = own ? "Move the chat to the right of the code" : inTabs ? "Move the chat to the right" : "Move the chat to the main section";
   return (
     <>
       <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => startNew(true)}>
         <Icon name="plus" />
       </button>
       <ConversationsMenu />
-      <button type="button" className="icon-btn" aria-label={move} title={inTabs ? move : `${move}, or drag its tab there`} onClick={() => (inTabs ? toTheRight() : chatTo(ide.state.focus, chatStrip.state.current))}>
-        {inTabs ? <AtRight size={15} /> : <InMain size={15} />}
-      </button>
+      {own && !editor ? null : (
+        <button type="button" className="icon-btn" aria-label={move} title={own || inTabs ? move : `${move}, or drag its tab there`} onClick={() => (own || inTabs ? toTheRight() : chatTo(ide.state.focus, chatStrip.state.current))}>
+          {own || inTabs ? <AtRight size={15} /> : <InMain size={15} />}
+        </button>
+      )}
     </>
   );
 }
 
-/** `strip`: it draws them itself, as the column's header. Without it they are in the code editor's own strip. */
+/** `strip`: it draws them itself, as the chat's header. Without it they are in the code editor's own strip. */
 export function ChatTabs({ strip }: { strip: boolean }) {
+  const own = useStore(pane, (s) => s.artifact === CHAT); // in the chat's own tab, which has more room
   const hydrated = useStore(chatStore, (s) => s.hydrated);
   const chats = useStore(chatStore, (s) => s.chats);
   const current = useStore(chatStore, (s) => s.currentId);
@@ -104,7 +110,7 @@ export function ChatTabs({ strip }: { strip: boolean }) {
 
   if (!strip) return null;
   return (
-    <header className="panel-head chat-strip">
+    <header className="panel-head chat-strip" data-own={own || undefined}>
       <TabStrip name="chat" label="Open conversations" small tabs={tabs} active={tabs.find((t) => t.key === current)} choose={(t) => select(t.key)} move={move} />
       <div className="ed-tools">
         <ChatTools />

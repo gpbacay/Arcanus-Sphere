@@ -404,7 +404,7 @@ try {
     // A phone shows one pane at a time, and the one that was open last is not always the chat.
     // A web answer opens the search engine, which can stay in front of the chat: press Chat (on a phone that brings an open pane to the front) until the thread is what shows.
     for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
-      await nav("Chat");
+      await nav("New conversation");
       await sleep(800);
     }
     log(`shots: touch emulated: ${await page(`matchMedia("(hover: none)").matches + " · actions opacity " + getComputedStyle([...document.querySelectorAll(".msg-actions")].at(-1)).opacity + " · icon button " + (document.querySelector(".panel-head .icon-btn")?.getBoundingClientRect().width)`)}`);
@@ -425,7 +425,7 @@ try {
       await shoot("phone-files.png");
       log(`shots: sideways scroll on the phone's File System: ${await page(`document.documentElement.scrollWidth > innerWidth`)}`);
       for (let tries = 0; tries < 3 && !(await page(`!!document.elementFromPoint(195, 400)?.closest(".thread")`)); tries++) {
-        await nav("Chat");
+        await nav("New conversation");
         await sleep(800);
       }
     });

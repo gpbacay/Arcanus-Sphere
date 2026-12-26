@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { newTopic, pastAsked, recallOlder, recallPast } from "./context.ts";
 import { decide, routerMemory } from "./routes.ts";
 // eslint-disable-next-line no-restricted-imports -- Node runs this file and can't resolve "@/"; the harness is pure
-import { assemble } from "../harness/index.ts";
+import { assemble, LIVE_TURN, liveFrom, liveTurns } from "../harness/index.ts";
 
 const now = new Date(2026, 11, 22, 12).getTime(); // a Tuesday noon
 const ago = (days: number) => new Date(2026, 11, 22 - days, 12).getTime();
@@ -59,5 +59,38 @@ const beside = [chat("sea", now, "Write me a poem about the sea", "Blue and wide
 const elsewhere = (question: string) => recallPast(question, beside, "here", now)(533);
 for (const q of ["Write me a poem about the moon", "tell me a story about the sea", "can you write a poem that rhymes about the sea", "what food suits a dragon party"]) assert.equal(elsewhere(q), "", q);
 for (const q of ["make that poem about the sea rhyme", "write the sea poem again", "what was in your poem about the sea?"]) assert.match(elsewhere(q), /Blue and wide/, q);
+
+// An answer that rests on two conversations gets both, dated, the newest last; one far less near is left out.
+const weddings = [
+  chat("june", ago(200), "I went to my cousin's wedding in Bohol", "How lovely."),
+  chat("may", ago(20), "my friend Ana's wedding was at the lake", "It sounds beautiful."),
+  chat("other", ago(5), "what is a good song for the lake drive", filler),
+];
+const both = recallPast("how many weddings have I been to?", weddings, "here", now)(533);
+assert.match(both, /Bohol[\s\S]*the lake/);
+assert.match(both, /In "june", 2026-06-05:/);
+assert.doesNotMatch(both, /song/);
+// Said in one line of yours, under a long reply that uses the same words: still found first.
+const buried = [chat("said", ago(3), "my violin teacher is Mr. Ocampo", filler), chat("talk", ago(2), "how do I hold a bow", `A violin teacher will show you. ${filler}${filler}`)];
+assert.match(recallPast("who is my violin teacher?", buried, "here", now)(240), /Ocampo/);
+
+// Something of yours you have since told otherwise is not read beside what holds now, unless you ask how it was.
+const homes = [chat("then", ago(90), "I live in Digos. What can I cook?", "Try adobo."), chat("since", ago(10), "I moved to Davao City", "Enjoy it.")];
+assert.doesNotMatch(recallPast("which city do I live in?", homes, "here", now)(533), /Digos/);
+assert.match(recallPast("where did I live before Davao?", homes, "here", now)(533), /Digos/);
+
+// Spoken or typed, at any length: every earlier turn is read whole or can be recalled. Talking aloud, up to four of the
+// latest were once neither.
+for (let n = 2; n <= 40; n += 2) {
+  const said = Array.from({ length: n }, (_, i) => ({ role: i % 2 ? ("assistant" as const) : ("user" as const), content: i % 2 ? `Noted. ${"and so on ".repeat(20)}The code is zebra${"abcdefghijklmnopqrtu"[i >> 1]}.` : `Remember item${"abcdefghijklmnopqrtu"[i >> 1]} for me` }));
+  for (let i = 0; i < n; i += 2) {
+    const item = `what was the code of item${"abcdefghijklmnopqrtu"[i >> 1]}?`;
+    const cut = recallOlder(item, said, { from: liveFrom(n), chars: LIVE_TURN });
+    const heard = liveTurns(said, item, [{ label: "Earlier", text: cut(533), cut, priority: 2 }]).turns.map((t) => t.content).join("\n");
+    assert.ok(heard.includes(`zebra${"abcdefghijklmnopqrtu"[i >> 1]}`), `${n} turns: ${item}`);
+  }
+}
+// What the window reads whole is not read twice.
+assert.equal(recallOlder("what is the code", [{ role: "user", content: "the code is 5" }, { role: "assistant", content: "Noted." }], { from: 0, chars: LIVE_TURN })(533), "");
 
 console.log("recall ok");

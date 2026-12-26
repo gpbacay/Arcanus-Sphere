@@ -31,8 +31,10 @@ function nodes(list: Inline[], key: string): ReactNode[] {
           {nodes(node.v, id)}
         </WikiLink>
       );
+    // In no words but its own site's, it says where what stands before it is from: a small mark, not a word of the text.
+    const mark = node.v.length === 1 && typeof node.v[0] === "string" && URL.canParse(node.a) && new URL(node.a).hostname.replace(/^www\./, "") === node.v[0].toLowerCase();
     return (
-      <a key={id} href={node.a} target="_blank" rel="noopener noreferrer">
+      <a key={id} href={node.a} target="_blank" rel="noopener noreferrer" className={mark ? "md-site" : undefined}>
         {nodes(node.v, id)}
       </a>
     );

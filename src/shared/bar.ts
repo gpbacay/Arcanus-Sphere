@@ -1,4 +1,4 @@
-// The one bar of an artifact that has a search field of its own (the search engine, the world map, the Graph Engine).
+// The one bar of an artifact that has a field of its own (the search engine, the world map, the Graph Engine, the Planner).
 // There the chat's message box is drawn in the place of that field and does the work of both: it finds what the artifact
 // holds as you type, and asks Arcanus, whose answer comes under it (chat/Answer.tsx). It is all of the chat that is there:
 // the conversation is in the chat's own tab. The artifact says where its field is and what it can find (offerBar); the chat
@@ -15,7 +15,8 @@ export type Finder = {
   /** What the letters typed may be, at once; `paused`: you stopped typing, so slower places can be asked too. */
   hits?: (text: string, paused: boolean) => BarHit[] | Promise<BarHit[]>;
   /** The row that looks for your own words, for an artifact that can. Without it only a hit can be gone to. */
-  own?: (text: string) => { detail: string; icon: BarIcon };
+  /** `first`: Enter takes it even for words that read as a request; only a question goes to Arcanus. */
+  own?: (text: string) => { detail: string; icon: BarIcon; first?: boolean } | null;
   /** The words so far, for an artifact that shows what it finds itself. */
   typed?: (text: string) => void;
   go: (text: string, hit?: BarHit) => void;
@@ -28,7 +29,8 @@ export type Rect = { x: number; y: number; width: number; height: number };
  *  when the anchor is the field. `text`: what the field shows at rest; `filled`: there is something for × to clear. */
 /** `column`: where the artifact's results start and how wide they are (same frame as `at`), so the answer lines up with them.
  *  `y` and `height`: the part of the page they scroll in, of one that has the answer scroll with them (pageScroll). */
-export type Bar = { finder: Finder; anchor: () => HTMLElement | null; at: Rect | null; text: string; filled: boolean; column?: { x: number; width: number; y?: number; height?: number } | null };
+/** `hint`: what the empty bar says, of one that isn't for searching. */
+export type Bar = { finder: Finder; anchor: () => HTMLElement | null; at: Rect | null; hint?: string; text: string; filled: boolean; column?: { x: number; width: number; y?: number; height?: number } | null };
 
 /** Each artifact's bar, by its id. Kept when the artifact goes, so the bar is in place at once when it comes back. */
 export const bars = new Store<Record<string, Bar | undefined>>({});

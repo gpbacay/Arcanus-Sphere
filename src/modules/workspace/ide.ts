@@ -6,7 +6,7 @@
 import { COMPOSER_ID } from "@/shared/bar";
 import { chatStrip } from "@/shared/chat-strip";
 import { closeDock, EDITOR, editorInArtifacts, moveChat, openArtifact, openDock, openPane, pane } from "@/shared/pane";
-import { mediaKind } from "@/shared/media-kind";
+import { fileKind } from "@/shared/file-kind";
 import { Store } from "@/shared/store";
 import { read, readBlob, remove, SOURCE, write } from "./fs";
 import { splitInto } from "./split";
@@ -15,7 +15,7 @@ import { joinedGraph, keptGraph, openedGraph, shiftTabs } from "./tabs";
 /** The editor groups side by side, VS Code's split: 0 on the left (always there), 1 on the right (while it has a tab). */
 export type Group = 0 | 1;
 /** An open file. One per path, shared by the groups it is open in (`in`), so an edit in one shows in the other. */
-export type Tab = { path: string; text: string; saved: string; in: Group[]; /** a markdown file shown as it reads, not as source */ preview?: boolean };
+export type Tab = { path: string; text: string; saved: string; in: Group[]; /** shown as it reads, not as source: markdown, SVG, a PDF's pages, a Word file */ preview?: boolean; /** shown as bytes: no text to edit */ bytes?: boolean; /** bumped when the file's bytes change under its view */ rev?: number };
 /** One line of a terminal: what was typed ("in", with the prompt it was typed at), or what came back ("out", or "err"). */
 export type Line = { kind: "in"; text: string; at: string } | { kind: "out" | "err"; text: string };
 /** A terminal: what was typed and answered, the line being typed, the folder it is in, and whether a command is running.
@@ -169,23 +169,62 @@ export function moveTab(g: Group, id: string, before: string | null) {
 
 const patch = (path: string, change: Partial<Tab>) => ide.set({ tabs: ide.state.tabs.map((t) => (t.path === path ? { ...t, ...change } : t)) });
 
+/** What a tab holds of a file: its text, or none for a file shown some other way. */
+async function load(path: string): Promise<{ text: string; bytes: boolean }> {
+  const kind = fileKind(path);
+  const there = async () => {
+    if (!(await readBlob(path))) throw new Error(`${path} isn't a file I can open.`);
+  };
+  if (kind === "picture" || kind === "video" || kind === "audio" || kind === "binary") {
+    await there();
+    return { text: "", bytes: kind === "binary" };
+  }
+  try {
+    const text = await read(path);
+    if (text === null) throw new Error(`${path} isn't a file I can open.`);
+    return { text, bytes: false };
+  } catch (err) {
+    await there();
+    // A file that is there but has no text to give: not text after all, too large, damaged or locked. A PDF's pages
+    // may still show; anything else shows its bytes.
+    console.warn(err);
+    return { text: "", bytes: kind !== "pdf" };
+  }
+}
+
 /**
  * Open a file in the editor, in the File System, in the group last used. A tab with unsaved edits keeps them;
  * otherwise it shows the file as it is now. `behind`: a file Arcanus made while it answers doesn't cover the answer.
  */
 export async function openFile(at: string, behind = false) {
   const path = tidy(at);
-  // A picture or a video has no text: its tab shows it (Picture.tsx), and holds none, so nothing can save over it.
-  const text = mediaKind(path) ? ((await readBlob(path)) ? "" : null) : await read(path);
-  if (text === null) throw new Error(`${path} isn't a file I can open.`);
+  const { text, bytes } = await load(path);
   const g = ide.state.focus;
   const open = ide.state.tabs.find((t) => t.path === path);
-  if (!open) ide.set({ tabs: [...ide.state.tabs, { path, text, saved: text, in: [g] }], graphAt: openedGraph(ide.state.tabs, g, ide.state.graphAt) });
-  else if (open.text === open.saved) patch(path, { text, saved: text });
+  const kind = fileKind(path);
+  if (!open) ide.set({ tabs: [...ide.state.tabs, { path, text, saved: text, bytes, preview: kind === "pdf" || (kind === "docx" && !!text.trim()), in: [g] }], graphAt: openedGraph(ide.state.tabs, g, ide.state.graphAt) });
+  else if (open.text === open.saved) patch(path, { text, saved: text, bytes });
   openIn(g, path, behind);
   ide.set({ dir: path.split("/").slice(0, -1).join("/") });
   openPane("files");
   showCenter();
+}
+
+/** The file's bytes changed under its view (a PDF's pages): read it again. */
+export async function refreshTab(path: string) {
+  const { text, bytes } = await load(path);
+  patch(path, { text, saved: text, bytes, rev: (ide.state.tabs.find((t) => t.path === path)?.rev ?? 0) + 1 });
+}
+
+/** Hand a copy of a file to the browser to save. */
+export async function download(path: string) {
+  const blob = await readBlob(path);
+  if (!blob) throw new Error(`${path} isn't a file I can download.`);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = path.split("/").pop() ?? "file";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 /** Select a file in the File System and open it. A missing file still shows its folder. */

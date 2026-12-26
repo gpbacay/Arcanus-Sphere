@@ -6,14 +6,13 @@ import { useOnline } from "@/modules/offline";
 import { offlineMode } from "@/shared/net";
 import { voice } from "@/modules/voice";
 import { bars } from "@/shared/bar";
-import { barFor, CHAT, chatBuiltIn, chatDocks, chatInTabs, chatShown, closePane, editorInArtifacts, openPane, pane, usePlace } from "@/shared/pane";
+import { barFor, CHAT, chatBuiltIn, chatDocks, chatInTabs, chatShown, closePane, openPane, pane, usePlace } from "@/shared/pane";
 import { power } from "@/shared/power";
 import { useStore } from "@/shared/store";
-import { AtRight } from "@/shared/ui/panel-icons";
 import { Answer, useKeepRead } from "./Answer";
 import { attachMedia, bringsFiles } from "./attach";
 import { useBarPlace } from "./Bar";
-import { ChatTabs, Recent, toTheRight } from "./ChatTabs";
+import { ChatTabs, Recent } from "./ChatTabs";
 import { Composer } from "./Composer";
 import { useBusyHere } from "./conversation";
 import { startNew, UndoBar, useFresh } from "./Conversations";
@@ -46,6 +45,7 @@ export function ChatPanel() {
   const tab = whole || among; // with a whole pane to itself
   const builtIn = useStore(pane, (s) => chatBuiltIn(s.artifact, s.narrow));
   const docked = useStore(pane, (s) => !s.narrow && chatDocks(s.artifact) && !chatInTabs(s));
+  const wideOwn = useStore(pane, (s) => !s.narrow && s.artifact === CHAT); // its own tab, with room for the conversations' tabs
   const folded = collapsed && !tab && !docked;
   const fresh = useFresh() && (tab || docked); // over the sphere the field stays at the foot, clear of it
   // On an artifact with a search field (the AR Engine, the map, the search engine, the Graph Engine) the message box is drawn in that field's
@@ -53,7 +53,6 @@ export function ChatPanel() {
   // it until the field's place is known.
   const over = useStore(pane, barFor);
   const bar = useStore(bars, (s) => s[over]) ?? null;
-  const beside = useStore(pane, (s) => s.artifact === CHAT && !s.narrow && editorInArtifacts(s)); // there is a code editor to put it beside
   const panel = useRef<HTMLElement>(null);
   const short = useBarPlace(panel, bar);
   const { at, wide, front } = bar ? under : own;
@@ -66,7 +65,7 @@ export function ChatPanel() {
   // One tree for all of it, so the composer (and what you were typing) stays mounted.
   return (
     <aside ref={panel} className="panel" id="chat-panel" data-bar={bar ? "" : undefined} data-min={folded || undefined} data-new={(fresh && tab) || undefined} data-fresh={(fresh && docked) || undefined} data-at={at ?? undefined} data-wide={wide || undefined} data-front={front || undefined} data-dropping={dropping || undefined} hidden={!at} aria-label="Arcanus chat">
-      {over ? null : docked || among ? <ChatTabs strip={docked} /> : <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} onClose={tab || builtIn ? undefined : () => closePane(CHAT)} onSide={beside ? toTheRight : undefined} />}
+      {over ? null : docked || among || wideOwn ? <ChatTabs strip={!among} /> : <Header mood={mood} collapsed={folded} onToggle={tab ? undefined : () => setCollapsed((v) => !v)} onClose={tab || builtIn ? undefined : () => closePane(CHAT)} />}
       {over || folded ? null : !fresh ? <Thread /> : tab ? <Hello /> : null}
       <Composer bar={bar} short={short} docked={docked && !bar} hint={!docked && !among ? undefined : fresh ? "Plan, build, / for commands, @ for context" : "Add a follow-up"}>
         {bar ? <Answer over={over} box={<Composer follow hint="Ask a follow-up" />} /> : over || folded ? null : <UndoBar />}
@@ -142,27 +141,24 @@ function useStatus(mood: Mood) {
   return { text: text + note, live: mood === "thinking" || mood === "speaking" || (mood === "ready" && model === "ready") };
 }
 
-/** `onToggle` and `onClose` missing: the chat's own tab, where there is nothing behind it to minimize it or close it for.
- *  `onClose` alone: the AR Engine, which it is part of. `onSide`: that tab's, to put the chat beside the code. */
-function Header({ mood, collapsed = false, onToggle, onClose, onSide }: { mood: Mood; collapsed?: boolean; onToggle?: () => void; onClose?: () => void; onSide?: () => void }) {
+/** A phone's: the conversation's name, with the others behind the clock. A wide window has them as tabs (ChatTabs), and says
+ *  what Arcanus is doing in its status bar, which a phone hasn't. `onToggle`
+ *  and `onClose` missing: there is nothing behind the chat to minimize it or close it for. `onClose` alone: the AR Engine,
+ *  which it is part of. */
+function Header({ mood, collapsed = false, onToggle, onClose }: { mood: Mood; collapsed?: boolean; onToggle?: () => void; onClose?: () => void }) {
   const current = useStore(chatStore, selectCurrent);
   const status = useStatus(mood);
   return (
     <header className="panel-head">
       <div className="panel-title">
-        <h2 className="panel-name truncate">{current ? chatName(current) : "Arcanus"}</h2>
         {/* Green while Arcanus can answer, grey while it is off, loading or offline; the words are its label. */}
         <span className="status-dot" data-live={status.live || undefined} role="img" aria-label={status.text} title={status.text} />
+        <h2 className="panel-name">{current ? chatName(current) : "Arcanus"}</h2>
       </div>
       <ConversationsMenu />
       <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => startNew(true)}>
         <Icon name="plus" />
       </button>
-      {onSide ? (
-        <button type="button" className="icon-btn" aria-label="Move the chat to the right of the code" title="Move the chat to the right of the code" onClick={onSide}>
-          <AtRight size={16} />
-        </button>
-      ) : null}
       {onToggle ? (
         <button type="button" className="icon-btn" aria-label={collapsed ? "Expand chat" : "Minimize chat"} title={collapsed ? "Expand chat" : "Minimize chat"} onClick={onToggle}>
           <Icon name={collapsed ? "down" : "up"} />

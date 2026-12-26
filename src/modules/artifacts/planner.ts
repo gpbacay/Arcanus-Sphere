@@ -4,7 +4,7 @@
 // What the artifact sends is checked here, field by field: its frame is sealed, and its file is yours to edit.
 import { AGENT_TOOLS } from "@/modules/harness";
 import { MAP, showPlace, trip } from "@/modules/location";
-import { AGENTS_FILE, agenda, automations, asBranches, asChange, dateOf, draftPlan, forgetLesson, freshIdeas, ideaOf, jobSlots, judged, keepDraft, lessonBook, LINES, linkTo, momentOf, moveAgent, nextAt, parseWhen, planner, plannerChat, plans, readAgent, readAutomations, removeAgent, repeats, runJob, saveAgent, sayLesson, sayRule, session, setSwarmAuto, swarmAuto, team, toldTo, validRule, writing, type JobKind } from "@/modules/planner";
+import { AGENTS_FILE, agenda, automations, asBranches, asChange, dateOf, draftPlan, forgetLesson, freshIdeas, ideaOf, jobSlots, judged, keepDraft, lessonBook, LINES, linkTo, momentOf, moveAgent, nextAt, parseWhen, planner, plannerChat, plans, readAgent, readAutomations, removeAgent, repeats, runJob, saveAgent, sayLesson, sayRule, session, setSwarmAuto, swarmAuto, taskKey, team, toldTo, validRule, writing, type JobKind } from "@/modules/planner";
 import { engine, runSearch } from "@/modules/search";
 import { browser, go, SEARCH } from "@/modules/web";
 import { ide, openFile, openNote, scripts, shortPath, workspace } from "@/modules/workspace";
@@ -52,10 +52,11 @@ export const teamTopic = () => {
 };
 export const teamStores = [team, workspace, power];
 
-/** What the agents are on, and were on. Those of before are read when the tab first asks. */
+/** What the agents are on, and were on. Those of before are read when the tab first asks. `key`: the same for the runs of one
+ *  task, which the tab shows as one. */
 export const automationsTopic = () => {
   if (!automations.state.ready) void readAutomations();
-  return automations.state;
+  return { ...automations.state, all: automations.state.all.map((a) => ({ ...a, key: taskKey(a.task) || a.id })) };
 };
 export const automationsStores = [automations, workspace]; // tried again once there is a workspace to read them from
 /** The session open in the tab, and what is being written in it. */
@@ -202,14 +203,14 @@ export const plannerCalls = (onGesture: <A extends unknown[], R>(fn: (...args: A
   "planner.job.remove": onGesture((id: string) => plans.removeJob(text(id)).then(() => undefined)),
   "planner.job.run": onGesture((id: string) => runJob(text(id))),
 
-  "planner.team.run": onGesture((task: string, chosen?: unknown) => {
+  "planner.team.run": onGesture((task: string, chosen?: unknown, anew?: boolean) => {
     const said = text(task, 1900);
     if (!said) throw new Error("Write what the agents should do first.");
     const names = (Array.isArray(chosen) ? chosen : []).filter((name) => workspace.state.agents.some((a) => a.name === name));
-    return plannerChat.runTeam(said, names.length ? names : undefined);
+    return plannerChat.runTeam(said, names.length ? names : undefined, anew === true);
   }),
   "planner.team.stop": onGesture((id: string) => plannerChat.stopTeam(text(id))),
-  "planner.team.remove": onGesture((id: string) => plannerChat.removeAutomation(text(id))),
+  "planner.team.remove": onGesture((id: string, runs?: boolean) => plannerChat.removeAutomation(text(id), runs === true)),
   "planner.session.start": onGesture((role: string) => {
     const known = workspace.state.agents.find((a) => a.name === role);
     if (!known) throw new Error("That agent isn't on the team any more.");

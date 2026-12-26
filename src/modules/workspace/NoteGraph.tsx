@@ -1,8 +1,8 @@
 "use client";
 
 // The Graph Engine: Arcanus's root folder as the core, and its thinking round it as a web. It holds still until you turn it. The root sits on the
-// center point and every folder and file branches outward. Flat and plain: a folder is a cuboctahedron, a file a small
-// ball, every edge a thin line (dashed for a link, dotted for a mention). A folder is named where it sits, a file once you
+// center point and every folder and file branches outward. It is made of light, as the orb is (glow.ts): a folder is a
+// cuboctahedron, a file a small ball, every edge a thin trace with pulses running along it (dashed for a link, dotted for a mention). A folder is named where it sits, a file once you
 // point at it or at what it joins (always, when Settings says so: notes.ts graphNames), and no name is written over another (names.ts). Click a node and the view comes in to it, the rest fades, and a card tied to it by a line says what it is and opens it (NodeCard.tsx); click an edge to light the two nodes it joins; the search finds one. When the files change, the picture moves
 // to the new shape instead of starting over: what is new grows out of its folder and shows bright for a moment.
 //
@@ -24,6 +24,7 @@ import { barFor, GRAPH, pane, showThoughts } from "@/shared/pane";
 import { errorText, useStore } from "@/shared/store";
 import { Info } from "@/shared/ui/info";
 import { workspace } from "./fs";
+import { light, node, trace } from "./glow";
 import { ide, openDir, openFile } from "./ide";
 import { arc, coreLayout, graphRoot, NET, neighbors, path, REASONINGS, threads, thoughtNet, thoughtTargets, thoughtWeb, type Edge, type Graph, type Kind, type Node, type Placed, type Point, type Web } from "./links";
 import { offset, placeNames, type Disc, type Name, type Side } from "./names";
@@ -187,18 +188,14 @@ function build(mount: HTMLElement, labels: Labels): Stage {
   controls.target.set(0, 0, 0);
   controls.minDistance = 0.45;
   controls.maxDistance = 8;
-  // A light that turns with the camera, so the faces of a folder or a thought read from any side, and nothing glows.
-  scene.add(new THREE.AmbientLight(0xffffff, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-  sun.position.set(0.4, 0.8, 1);
-  camera.add(sun);
-  scene.add(camera);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const disposables: { dispose: () => void }[] = [renderer, controls];
   const keep = <T extends { dispose: () => void }>(x: T) => (disposables.push(x), x);
+  const lit = light();
+  lit.uFlow.value = reduced ? 0 : 1;
   /** Lines whose geometry is replaced as things move. */
-  const lineSegments = (material: THREE.LineBasicMaterial) => {
+  const lineSegments = (material: THREE.ShaderMaterial) => {
     const segs = new THREE.LineSegments(new THREE.BufferGeometry(), keep(material));
     segs.frustumCulled = false;
     return segs;
@@ -208,28 +205,26 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     segs.geometry = new THREE.BufferGeometry();
     segs.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
     if (colors) segs.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    segs.computeLineDistances();
   };
 
   // ---- the files, the core
 
   const lines = DRAWN.map((style) => {
-    const segs = lineSegments(
-      style.dash
-        ? new THREE.LineDashedMaterial({ color: GOLD, transparent: true, opacity: style.opacity, dashSize: style.dash[0], gapSize: style.dash[1], depthWrite: false })
-        : new THREE.LineBasicMaterial({ color: GOLD, transparent: true, opacity: style.opacity, depthWrite: false }),
-    );
+    const segs = lineSegments(trace(lit, GOLD, style.opacity, { dash: style.dash }));
     scene.add(segs);
     return segs;
   });
-  const litLines = lineSegments(new THREE.LineBasicMaterial({ color: HOT, transparent: true, opacity: 1, depthWrite: false }));
+  const litLines = lineSegments(trace(lit, HOT, 1));
   litLines.renderOrder = 1;
   scene.add(litLines);
   const folderGeo = keep(cuboctahedron());
   const fileGeo = keep(new THREE.IcosahedronGeometry(1, 1));
-  const nodeMat = keep(new THREE.MeshLambertMaterial({ flatShading: true }));
+  const nodeMat = keep(node(lit));
   // What fades behind the node picked: seen through, and never hiding it.
-  const ghostMat = keep(new THREE.MeshLambertMaterial({ flatShading: true, transparent: true, depthWrite: false }));
-  const beadMat = keep(new THREE.MeshLambertMaterial({ flatShading: true, transparent: true }));
+  const ghostMat = keep(node(lit, true));
+  ghostMat.depthWrite = false;
+  const beadMat = keep(node(lit, true));
   const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, 0.6, 0)); // a folder shows a corner, not a flat face
   const straight = new THREE.Quaternion();
 
@@ -266,10 +261,11 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     DRAWN.forEach((style, i) => {
       lines[i].geometry.dispose();
       lines[i].geometry = segments(graph.edges.filter(([, , kind]) => kind === style.kind), here);
-      if (style.dash) lines[i].computeLineDistances();
+      lines[i].computeLineDistances();
     });
     litLines.geometry.dispose();
     litLines.geometry = segments(litEdges, here);
+    litLines.computeLineDistances();
   };
   const color = () => {
     const dimmed = near.size > 0;
@@ -288,16 +284,17 @@ function build(mount: HTMLElement, labels: Labels): Stage {
 
   // ---- the thinking, the web round the core
 
-  const webLines = lineSegments(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false }));
-  const afterLines = lineSegments(new THREE.LineDashedMaterial({ color: COOL, transparent: true, opacity: 0.35, dashSize: 0.04, gapSize: 0.03, depthWrite: false }));
+  const white = new THREE.Color("#ffffff"); // for the lines that carry their own colours
+  const webLines = lineSegments(trace(lit, white, 0.8, { vertexColors: true }));
+  const afterLines = lineSegments(trace(lit, COOL, 0.35, { dash: [0.04, 0.03] }));
   scene.add(webLines, afterLines);
-  const tieLines = lineSegments(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
+  const tieLines = lineSegments(trace(lit, white, 0.9, { vertexColors: true }));
   scene.add(tieLines);
   /** How much of everything but the lit is left, as the haze comes and goes. */
   const tint = () => {
     const left = THREE.MathUtils.lerp(1, GHOST, haze);
-    ghostMat.opacity = beadMat.opacity = left;
-    const fade = (segs: THREE.LineSegments, opacity: number) => ((segs.material as THREE.LineBasicMaterial).opacity = opacity);
+    ghostMat.uniforms.uOpacity.value = beadMat.uniforms.uOpacity.value = left;
+    const fade = (segs: THREE.LineSegments, opacity: number) => ((segs.material as THREE.ShaderMaterial).uniforms.uOpacity.value = opacity);
     DRAWN.forEach((style, i) => fade(lines[i], style.opacity * THREE.MathUtils.lerp(near.size && !picked ? 0.3 : 1, GHOST, haze)));
     fade(webLines, 0.8 * left);
     fade(afterLines, 0.35 * left);
@@ -341,7 +338,6 @@ function build(mount: HTMLElement, labels: Labels): Stage {
       const line = overShell(spot.get(a)!, spot.get(b)!);
       return line.slice(1).flatMap((p, i) => [line[i].x, line[i].y, line[i].z, p.x, p.y, p.z]);
     }));
-    afterLines.computeLineDistances();
   };
   /** A thought's radius: a little smaller in an older reasoning, bigger while it is lit. */
   const beadSize = (p: Placed) => (p.root ? 0.036 : 0.026) * (p.id === litThought ? 1.4 : p.group ? 0.8 : 1);
@@ -611,6 +607,7 @@ function build(mount: HTMLElement, labels: Labels): Stage {
     }
     controls.update();
     reach(Date.now());
+    if (!reduced) lit.uTime.value += Math.min(since, 100) / 1000;
     render();
   };
   raf = requestAnimationFrame(loop);

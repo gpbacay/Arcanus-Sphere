@@ -1,13 +1,13 @@
 "use client";
 
-import { EllipsisVertical, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { EllipsisVertical, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { COMPOSER_ID } from "@/shared/bar";
 import { CHAT, chatShown, openPane, pane, pickArtifact } from "@/shared/pane";
 import { useStore } from "@/shared/store";
 import { PopMenu } from "@/shared/ui/pop-menu";
 import { discard, live, releaseHeld } from "./conversation";
-import { chatStore, listed, newChat, rename, select, selectCurrent, togglePin, undo, type Chat } from "./store";
+import { NAME_MAX, chatStore, listed, newChat, rename, select, selectCurrent, togglePin, undo, type Chat } from "./store";
 
 /** Start a conversation, ready to type in: in the chat's own tab, where the message field starts in the middle, or
  *  `here`, where the chat is already open (over the sphere, the map or the graph). */
@@ -39,7 +39,7 @@ export function RenameField({ chat, done }: { chat: Chat; done: () => void }) {
       <input
         className="field"
         value={value}
-        maxLength={40}
+        maxLength={NAME_MAX}
         aria-label="Conversation name"
         autoFocus
         onFocus={(e) => e.target.select()}
@@ -70,7 +70,7 @@ export function UndoBar() {
   );
 }
 
-/** Your conversations for the sidebar: the pinned ones, then the newest. Each has its menu behind ⋮. */
+/** Your conversations for the sidebar, under a heading with the button that starts one: the pinned ones, then the newest. Each has its menu behind ⋮. */
 export function Conversations() {
   const chats = useStore(chatStore, (s) => s.chats);
   const current = useStore(chatStore, (s) => s.currentId);
@@ -80,7 +80,12 @@ export function Conversations() {
   const rows = useMemo(() => listed(chats), [chats]);
   return (
     <section className="side-chats" aria-labelledby="side-chats-title" data-chat-open={chatOpen || undefined}>
-      <h2 id="side-chats-title">Conversations</h2>
+      <header className="side-chats-head">
+        <h2 id="side-chats-title">Conversations</h2>
+        <button type="button" className="icon-btn" aria-label="New conversation" title="New conversation" onClick={() => startNew()}>
+          <Plus size={18} aria-hidden />
+        </button>
+      </header>
       {rows.length ? (
         <ul>
           {rows.map((chat) =>

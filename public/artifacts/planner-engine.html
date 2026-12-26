@@ -32,15 +32,17 @@
                                            trial, why }] }], agents: [{ id, role, auto?, title, said, at, working }] }
                                            agents: their sessions, auto: the automation one is part of; learned: what an agent is
                                            told because of how its earlier work went
-    arcanus.on("automations", (a) => …)  a: { ready, all: [{ id, task, from, to, own?, picked?, at, ended?, state, doing?, parts: [{ id,
-                                           role, what, stage, by?, chat?, state, now?, note?, ms? }] }] }   newest first. from: the
-                                           session or conversation its reply is in, own: a session; parts of one stage work at
-                                           once; by: the part whose agent called on this one
+    arcanus.on("automations", (a) => …)  a: { ready, all: [{ id, key, task, from, to, own?, picked?, at, ended?, state, doing?, parts: [{ id,
+                                           role, what, stage, by?, chat?, state, now?, note?, ms? }] }] }   newest first. key: the same
+                                           for the runs of one task; from: the session or conversation its reply is in, own: a
+                                           session; parts of one stage work at once; by: the part whose agent called on this one
     arcanus.on("session", (s) => …)   s: { id, open: { id, title, role?, auto?, chat?, busy, messages: [{ id, role, text, at, brief?, ms?,
-                                           trace?, sources? }], waiting: [{ id, text }] } | null }   the one asked for with show
-    arcanus.on("writing", (w) => …)   w: { now: { id, text, trace, begun } | null }   what is being written in it
-    planner.team.run(task, agents?)   start an automation, with the agents you name or those it needs; its id. Any number at once
-    planner.team.stop(id) | remove(id), planner.team.auto(on)   on: the chat uses them by itself
+                                           trace?, head?, sources? }], waiting: [{ id, text }] } | null }   the one asked for with show
+    arcanus.on("writing", (w) => …)   w: { now: { id, text, trace, doing, begun } | null }   what is being written in it.
+                                           trace: its Chain of Thought; head: { verb, time, summary } and doing: the words over it
+    planner.team.run(task, agents?, anew?)   start an automation, with the agents you name or those it needs; its id. Any number
+                                      at once. A task that is being done or was done isn't done over: it is that one's id, unless anew
+    planner.team.stop(id) | remove(id, runs?), planner.team.auto(on)   runs: all of the same task; on: the chat uses them by itself
     planner.session.start(role)       a new session with an agent; its id
     planner.session.show(id, to?), planner.session.send(id, text) | unsend(messageId) | stop(id) | remove(id)
     planner.agent.read(name) | save(name or null, { name, description, instructions, beside, uses }) | remove(name) | move(name, by) |
@@ -443,6 +445,29 @@
     display: none;
   }
   /* With no room beside the field, its buttons go under it. */
+  /* The chat's bar stands where a tab's own field is (arcanus.on("bar")): the field keeps its place, unseen, and the
+     buttons that only sent it go. A tab with no field has a place for the bar, which is there only with it. */
+  .ask-only {
+    display: none !important;
+  }
+  .barred .ask-only {
+    display: flex !important;
+  }
+  .barred .asked {
+    visibility: hidden;
+    height: 44px;
+    min-height: 44px;
+  }
+  .ask-slot {
+    flex: 1;
+    height: 44px;
+  }
+  .barred :is(#task-go, #draft-go, #event-go, #team-go) {
+    display: none;
+  }
+  .barred .toolbar .quick {
+    flex-basis: 360px;
+  }
   .toolbar .quick {
     display: flex;
     flex: 1 1 280px;
@@ -1341,68 +1366,225 @@
     gap: 8px;
     min-width: 0;
   }
-  .fold > summary {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    width: fit-content;
-    min-height: 28px;
-    padding: 0 10px 0 6px;
-    margin-left: -6px;
-    border-radius: var(--shape-sm);
-    font: var(--label-medium);
-    color: var(--on-surface-variant);
-    list-style: none;
-    cursor: pointer;
+  /* The Chain of Thought, as in the chat (src/shared/ui/chain-of-thought.tsx). Its rail, dots, turns, card text and motion
+     are the app's own .cot rules, which seal.ts hands in; here is only what the app draws with Tailwind. Keep it in step. */
+  .msg > .cot {
+    width: 100%;
+    max-width: 34rem;
   }
-  .fold > summary::-webkit-details-marker {
+  .cot-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    height: 28px;
+    margin: 0;
+    border-radius: 6px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--cot-quiet);
+    transition: color 150ms;
+  }
+  button.cot-head:is(:hover, [aria-expanded="true"]) {
+    color: var(--cot-text);
+  }
+  .cot-head svg,
+  .cot-row > svg {
+    flex: none;
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .cot :is(.cot-head, .cot-row)[aria-expanded="true"] > svg {
+    transform: rotate(180deg);
+  }
+  .cot-words,
+  .cot-label,
+  .cot-about {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cot-sum,
+  .cot-about,
+  .cot-holds,
+  .cot-time,
+  .cot-row > svg {
+    color: var(--cot-faint);
+  }
+  .cot-time {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cot-fold {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 150ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .cot-fold[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition-duration: 180ms;
+  }
+  .cot-fold > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* Room for a focus ring and the ring of the dot at work, which the fold would cut off. */
+  .cot-all {
+    margin: 0 -4px;
+    padding: 0 4px;
+  }
+  .cot-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .cot-all > .cot-list {
+    padding: 12px 0 4px;
+  }
+  .cot-all > .cot-card {
+    margin: 12px 0 4px;
+  }
+  .cot-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    border-radius: 6px;
+  }
+  .cot-label {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--cot-quiet);
+  }
+  .cot-step[data-status="pending"] > .cot-row > .cot-label {
+    color: var(--cot-faint);
+  }
+  .cot-step[data-status="active"] > .cot-row > .cot-label,
+  button.cot-row:hover > .cot-label {
+    color: var(--cot-text);
+  }
+  .cot-about {
+    flex: 1 1 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .cot-end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .cot-end:empty,
+  .cot-time:empty {
     display: none;
   }
-  .fold > summary:hover {
-    background: var(--fill-1);
-    color: var(--on-surface);
+  .cot-bad {
+    padding: 0 6px;
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--cot-error) 15%, transparent);
+    color: var(--cot-error);
   }
-  .fold > summary svg {
-    transition: transform var(--t-short) var(--ease);
-  }
-  .fold[open] > summary svg {
-    transform: rotate(90deg);
-  }
-  .handed {
-    max-height: 320px;
-    margin-top: 6px;
-    padding: 12px 14px;
-    border-radius: var(--shape-md);
-    background: var(--surface-container-low);
-    font: var(--body-small);
-    color: var(--on-surface-variant);
-    white-space: pre-wrap;
-    overflow: auto;
-  }
-  .steps {
+  .cot-in {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-top: 6px;
+    min-width: 0;
+    padding-top: 4px;
   }
-  .steps .steps {
-    padding-top: 8px;
+  .cot-in[data-full] {
+    padding-bottom: 4px;
   }
-  .steps li {
+  .cot-said {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--cot-faint);
+    overflow-wrap: break-word;
+  }
+  .cot-said[data-bad] {
+    color: var(--cot-error);
+  }
+  .cot-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cot-chips > span {
+    max-width: 100%;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--cot-rail);
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 22px;
+    color: var(--cot-quiet);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cot-card {
+    min-width: 0;
+    border: 1px solid var(--cot-rail);
+    border-radius: 12px;
+    background: var(--cot-card);
+    overflow: hidden;
+  }
+  .cot-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .cot-card-head > svg {
+    flex: none;
+    color: var(--cot-quiet);
+  }
+  .cot-card-head > .cot-label {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--cot-text);
+  }
+  .cot-card > .cot-output {
+    margin: 0 12px 8px;
+  }
+  .cot-card > .cot-output:first-child {
+    margin-top: 8px;
+  }
+  .cot-more {
+    height: 24px;
+    margin: 0 12px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--cot-primary);
+  }
+  .cot-more:hover {
+    text-decoration: underline;
+  }
+  .cot-fail {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    font: var(--body-small);
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--cot-rail);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--cot-error);
   }
-  .steps .pip {
+  .cot-fail > svg {
+    flex: none;
     margin-top: 1px;
-  }
-  .steps li > .pip:has(+ [data-plain]) {
-    width: 6px;
-    height: 6px;
-    margin: 6px;
-    background: var(--outline-variant);
-    box-shadow: none;
   }
   .now {
     font: var(--body-medium);
@@ -1453,6 +1635,74 @@
   }
   .page a {
     color: var(--primary);
+  }
+  /* The site a line is from, after it, and an answer first: as in the chat (.md-site and .md[data-overview] in globals.css). */
+  .page a.site-mark {
+    display: inline-block;
+    max-width: 16em;
+    height: 18px;
+    margin: 0 1px;
+    padding: 0 7px;
+    border-radius: 9px;
+    background: var(--surface-container-high);
+    color: var(--on-surface-variant);
+    font: var(--label-small);
+    line-height: 18px;
+    text-decoration: none;
+    vertical-align: -4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .page a.site-mark:hover {
+    background: var(--surface-container-highest);
+    color: var(--on-surface);
+  }
+  .page[data-overview] > p:first-child:not(:only-child, .item) {
+    font-size: 1.1em;
+  }
+  .source-cards {
+    display: flex;
+    gap: 8px;
+    margin: 4px 0;
+    padding: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    list-style: none;
+  }
+  .source-cards > li {
+    flex: 1 0 168px;
+    max-width: 260px;
+  }
+  .source-card {
+    display: block;
+    height: 100%;
+    padding: 10px 12px;
+    border-radius: var(--shape-md);
+    background: var(--surface-container-low);
+    color: var(--on-surface);
+    font: var(--label-medium);
+    text-decoration: none;
+  }
+  .source-card:hover {
+    background: var(--surface-container-high);
+  }
+  .source-card:focus-visible {
+    outline-offset: -2px;
+  }
+  .source-card .site {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font: var(--label-small);
+    color: var(--on-surface-variant);
+  }
+  .source-card .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
   .page code {
     padding: 1px 5px;
@@ -2231,6 +2481,10 @@
 
   <section class="view" id="view-calendar" role="tabpanel" aria-labelledby="tab-calendar" hidden>
     <div class="toolbar">
+      <div class="quick">
+        <div class="smart"><input class="field" id="event-add" aria-label="A new appointment" placeholder="Opening your calendar…" autocomplete="off" /></div>
+        <button type="button" class="btn btn-primary" id="event-go">Add</button>
+      </div>
       <button type="button" class="btn" id="cal-today">Today</button>
       <span style="display: flex">
         <button type="button" class="icon-btn" id="cal-back" aria-label="Earlier" title="Earlier" data-icon="left"></button>
@@ -2241,18 +2495,14 @@
         <button type="button" data-mode="month">Month</button>
         <button type="button" data-mode="week">Week</button>
       </div>
-      <div class="quick">
-        <div class="smart"><input class="field" id="event-add" aria-label="A new appointment" placeholder="Opening your calendar…" autocomplete="off" /></div>
-        <button type="button" class="btn btn-primary" id="event-go">Add</button>
-      </div>
     </div>
     <div id="cal" style="display: contents"></div>
   </section>
 
   <section class="view" id="view-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden>
     <div class="toolbar">
-      <p class="grow hint">What I do by myself, while I'm open in a tab. A job I missed runs once when you open me.</p>
-      <button type="button" class="btn btn-primary" id="job-new">New job</button>
+      <div class="quick ask-only"><div class="ask-slot" id="job-ask"></div></div>
+      <button type="button" class="btn btn-primary" id="job-new" style="margin-left: auto">New job</button>
     </div>
     <div class="list" id="jobs"></div>
   </section>
@@ -2317,6 +2567,7 @@
         <button type="button" class="icon-btn" id="map-new" aria-label="New mind map" title="New mind map" data-icon="plus"></button>
         <button type="button" class="icon-btn" id="map-menu" aria-label="Mind map options" title="Mind map options" data-icon="more"></button>
       </div>
+      <div class="quick ask-only"><div class="ask-slot" id="map-ask"></div></div>
       <span class="grow"></span>
       <span style="display: flex" id="map-tools">
         <button type="button" class="icon-btn" data-do="child" aria-label="Add a branch (Tab)" title="Add a branch (Tab)" data-icon="child"></button>
@@ -2384,10 +2635,14 @@
     again: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
     beside: '<path d="M8 6v12"/><path d="M16 6v12"/>',
+    think: '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4"/><path d="M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294"/><path d="M17.996 5.125a4 4 0 012.526 5.77"/><path d="M18 18a4 4 0 002-7.465"/><path d="M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517"/><path d="M6 18a4 4 0 01-2-7.465"/><path d="M6.004 5.125a4 4 0 00-2.526 5.77"/>',
+    read: '<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/>',
+    tool: '<path d="M12 19h8"/><path d="m4 17 6-6-6-6"/>',
+    write: '<path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
     sibling: '<path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>',
   };
-  const icon = (name, size = 16) =>
-    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+  const icon = (name, size = 16, stroke = 2) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
   const $ = (id) => document.getElementById(id);
   const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -2461,6 +2716,36 @@
     for (const name of unfolded) el.querySelector(`details[data-key="${CSS.escape(name)}"]`)?.setAttribute("open", "");
     for (const [name, top, left] of at) el.querySelector(`[data-scroll="${CSS.escape(name)}"]`)?.scrollTo(left, top);
     if (key) el.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  /** Draw `html` in `el` by changing only what differs in it, so what is open stays open and what moves goes on moving. */
+  function patch(el, html) {
+    if (el.drawn === html) return;
+    el.drawn = html;
+    const next = document.createElement("template");
+    next.innerHTML = html;
+    merge(el, next.content);
+  }
+  /** Children are matched by their place, and one with another `data-mark` is another one. `going`: a list of steps that was
+   *  in sight before this too, in which a step that comes has no others to wait for (--i). */
+  function merge(from, to, going = false) {
+    const next = [...to.childNodes];
+    next.forEach((b, i) => {
+      const a = from.childNodes[i];
+      if (!a) {
+        from.append(b);
+        if (going) b.style.setProperty("--i", 0);
+      } else if (a.nodeName !== b.nodeName || a.dataset?.mark !== b.dataset?.mark) a.replaceWith(b);
+      else if (a.nodeType !== Node.ELEMENT_NODE) a.data === b.data || (a.data = b.data);
+      else {
+        const was = a.dataset.status, shown = "shown" in a.dataset && "shown" in b.dataset;
+        for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== "data-settled" && name !== "data-clipped") a.removeAttribute(name);
+        for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value && !(going && name === "style")) a.setAttribute(name, value);
+        // The dot of a step that was at work goes out with a last ring.
+        if (a.classList.contains("cot-dot") && was !== a.dataset.status) a.toggleAttribute("data-settled", was === "active");
+        merge(a, b, shown);
+      }
+    });
+    while (from.childNodes.length > next.length) from.lastChild.remove();
   }
   const say = (text) => ($("live").textContent = text);
 
@@ -2628,6 +2913,7 @@
     if (sought) (seek = false), bring(sought);
     drawPanel();
     keep();
+    moved();
   }
 
   // What the clock just said: finish it, or be told again in ten minutes.
@@ -2748,6 +3034,65 @@
     const f = found(id);
     if (f) say(`Added ${f.task.title}${f.task.due ? `, ${sayDue(f.task.due)}` : ""}`);
   }
+  // —— The chat's bar, in the place of the tab's own field ——
+  // Each tab's field, what the bar says when empty, what Enter does there besides asking me, and a second thing it can do.
+  const BAR = {
+    board: { field: "task-add", hint: "Add a task, or ask Arcanus", does: "Add this task", also: "Plan it: break it into steps" },
+    calendar: { field: "event-add", hint: "Add an event, or ask Arcanus", does: "Add this appointment" },
+    schedule: { field: "job-ask", hint: "Schedule something: ask Arcanus" },
+    automations: { field: "team-task", hint: "Give the agents a task, or ask", does: "Give this to the agents", first: true },
+    notes: { field: "note-find", hint: "Find a note, or ask Arcanus", does: "Find it in my notes" },
+    map: { field: "map-ask", hint: "Ask Arcanus about your mind map" },
+  };
+  /** What the bar covers: the field's box, where it has one. */
+  const boxOf = (id) => ($(id).parentElement.classList.contains("smart") ? $(id).parentElement : $(id));
+  let barred = false;
+  let told = "";
+  let done = null; // the last thing the bar asked that has been done
+  function tellBar() {
+    const at = BAR[ui.view];
+    const box = at && s?.ready ? boxOf(at.field) : null;
+    // A card's or a job's panel covers a phone's whole page, the field with it.
+    const rect = box && !(panel && narrow.matches) ? box.getBoundingClientRect() : null;
+    const text = box ? ($(at.field).value ?? "") : "";
+    const field = rect?.width ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height, hint: at.hint, does: at.does, first: at.first, also: at.also, text, filled: !!text.trim() } : null;
+    if (JSON.stringify(field) === told) return;
+    told = JSON.stringify(field);
+    arcanus.call("bar.place", field).catch(() => {});
+  }
+  const moved = () => requestAnimationFrame(tellBar);
+  const sizes = new ResizeObserver(moved);
+  for (const { field } of Object.values(BAR)) (sizes.observe(boxOf(field)), boxOf(field).classList.add("asked"));
+  for (const id of ["notice", "error"]) sizes.observe($(id));
+  sizes.observe(document.body);
+  /** The words given to the bar, done as the tab's own field does them. */
+  async function fromBar({ kind, text, hit }) {
+    const at = BAR[ui.view];
+    const field = at && $(at.field);
+    if (!at?.does || !field) return;
+    if (kind === "type" && ui.view !== "notes") return;
+    field.value = kind === "clear" ? "" : text;
+    if (ui.view === "notes" || kind === "clear") draw();
+    else if (hit === "also") $("draft-go").click();
+    else if (ui.view === "board") await addTask();
+    else if (ui.view === "calendar") await addEvent();
+    else {
+      drawTeam();
+      if ($("team-go").disabled) toast("The agents can't take a task just now.", {});
+      else await runTeam();
+    }
+    told = ""; // the bar shows what was typed: tell it what the field holds now
+    tellBar();
+  }
+  arcanus.on("bar", ({ on, ask }) => {
+    barred = on;
+    document.body.classList.toggle("barred", on);
+    // The first word of it only says where things stand: what was asked before this page was here is not done again.
+    if (done !== null && ask && ask.n !== done) void fromBar(ask);
+    done = ask?.n ?? 0;
+    moved();
+  });
+
   const entered = (id, fn) => $(id).addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && fn());
   entered("task-add", addTask);
   $("task-go").addEventListener("click", addTask);
@@ -3004,7 +3349,11 @@
   const STATES = { done: "Done", working: "Working", waiting: "Waiting", failed: "Couldn't do it", stopped: "Stopped" };
   const nameOf = (role) => capital(role.replace(/-/g, " "));
   const oneLine = (text) => text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (letter) => letter.toUpperCase());
-  const sayMs = (ms) => (ms < 950 ? "under a second" : ms < 59_500 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+  /** "1s", "17s", "2m 5s", as the chat says it (src/shared/thought.ts). */
+  const span = (ms) => {
+    const total = Math.max(1, Math.round(ms / 1000));
+    return total < 60 ? `${total}s` : `${Math.floor(total / 60)}m ${total % 60}s`;
+  };
   const when = (at) => sayDue(momentOf(new Date(at)));
   const PIPS = { done: "check", failed: "x", stopped: "stop" };
   const pip = (state) => `<span class="pip" aria-hidden="true">${PIPS[state] ? icon(PIPS[state], state === "stopped" ? 10 : 12) : ""}</span>`;
@@ -3015,12 +3364,16 @@
   };
   const autoOf = (id) => autos.all.find((a) => a.id === id);
   const working = () => autos.all.filter((a) => a.state === "working");
+  /** The other runs of the same task, newest first. */
+  const otherRuns = (a) => autos.all.filter((x) => x.key === a.key && x.id !== a.id);
+  /** Each task once, by its newest run, and whatever is at work. A task done again is no second row: its runs are in the first. */
+  const tasksRun = () => autos.all.filter((a, i) => a.state === "working" || autos.all.findIndex((x) => x.key === a.key) === i);
   /** How far one is, in a line. */
   function progress(a) {
     const own = a.parts.filter((p) => !p.by), ended = own.filter((p) => p.state === "done" || p.state === "failed").length;
     if (a.state === "working") return a.doing === "splitting" || !own.length ? "Sharing the work out" : a.doing === "joining" || ended === own.length ? "Writing the reply from their work" : `${ended} of ${own.length} done`;
     const agents = a.parts.filter((p) => p.state === "done").length;
-    return [STATES[a.state], agents ? plural(agents, "agent") : "", a.ended ? sayMs(a.ended - a.at) : ""].filter(Boolean).join(" · ");
+    return [STATES[a.state], agents ? plural(agents, "agent") : "", a.ended ? span(a.ended - a.at) : ""].filter(Boolean).join(" · ");
   }
   const doing = (p) => (p.state === "working" ? (p.now ?? "Starting") : (p.note ?? STATES[p.state]));
 
@@ -3044,8 +3397,8 @@
     $("team-who-words").textContent = !ui.who.length ? "The agents it needs" : ui.who.length < 3 ? ui.who.map(nameOf).join(", ") : plural(ui.who.length, "agent");
     $("team-auto").setAttribute("aria-checked", team.auto);
     $("team-count").textContent = roles.length || "";
-    const live = working(), over = autos.all.filter((a) => a.state !== "working");
-    $("autos-count").textContent = live.length ? `${live.length} at work` : autos.all.length || "";
+    const live = working(), once = tasksRun(), over = once.filter((a) => a.state !== "working");
+    $("autos-count").textContent = live.length ? `${live.length} at work` : once.length || "";
     const chip = (a, p) => {
       const inside = `${pip(p.state)}<span class="grow"><span class="name truncate">${esc(nameOf(p.role))}</span><span class="state truncate" style="display:block">${esc(p.by && p.state === "done" ? p.what : doing(p))}</span></span>`;
       const about = ` title="${esc([p.by ? `Called on for: ${p.what}` : p.what, p.note].filter(Boolean).join("\n"))}" data-state="${p.state}"${p.by ? " data-deep" : ""}`;
@@ -3053,9 +3406,9 @@
     };
     const track = (a) => `<div class="track" data-scroll="track-${esc(a.id)}">${[...new Set(a.parts.map((p) => p.stage))].map((stage) => `<div>${a.parts.filter((p) => p.stage === stage).map((p) => chip(a, p)).join("")}</div>`).join(icon("right"))}</div>`;
     const row = (a) => {
-      const on = a.state === "working", title = oneLine(a.task);
+      const on = a.state === "working", title = oneLine(a.task), runs = otherRuns(a).length + 1;
       return (
-        `<li class="auto"${on ? " data-live" : ""}><div class="auto-row"><button type="button" class="auto-main" data-state="${a.state}" data-act="auto" data-id="${esc(a.id)}" data-key="auto-${esc(a.id)}" title="${esc(a.task)}">${pip(a.state)}<span class="grow"><span class="name truncate">${esc(title)}</span><span class="state truncate">${esc(on ? progress(a) : `${progress(a)} · ${when(a.at)}`)}</span></span></button>` +
+        `<li class="auto"${on ? " data-live" : ""}><div class="auto-row"><button type="button" class="auto-main" data-state="${a.state}" data-act="auto" data-id="${esc(a.id)}" data-key="auto-${esc(a.id)}" title="${esc(a.task)}">${pip(a.state)}<span class="grow"><span class="name truncate">${esc(title)}</span><span class="state truncate">${esc(on ? progress(a) : `${progress(a)} · ${when(a.at)}${runs > 1 ? ` · ${runs} runs` : ""}`)}</span></span></button>` +
         (on ? `<button type="button" class="btn btn-text" data-act="autoStop" data-id="${esc(a.id)}" data-key="stop-${esc(a.id)}" aria-label="Stop: ${esc(title)}">Stop</button>` : `<button type="button" class="icon-btn" data-act="autoMenu" data-id="${esc(a.id)}" data-key="menu-${esc(a.id)}" aria-label="Options for ${esc(title)}" title="Options">${icon("more")}</button>`) +
         `</div>${on && a.parts.length ? track(a) : ""}</li>`
       );
@@ -3068,6 +3421,9 @@
         (autos.ready ? `<li class="empty">Nothing yet. Give the agents a task above, or ask for something heavy in the chat. As many as you like can be at work at once.</li>` : `<li class="skeleton" style="height:52px"></li>`),
     );
     const its = live.flatMap((a) => a.parts);
+    // What an agent wrote in a run that was done again is with that run, not beside what it wrote in the newest.
+    const before = new Set(autos.all.filter((a) => !once.includes(a)).map((a) => a.id));
+    const shown = agents.filter((a) => a.working || !before.has(a.auto));
     const card = (a) =>
       `<li class="card"${a.working ? " data-working" : ""}><div class="card-main" role="button" tabindex="0" data-act="session" data-id="${esc(a.id)}" data-key="agent-${esc(a.id)}"><span class="title">${esc(aboutTask(a))}</span>${a.said ? `<span class="said">${esc(a.said)}</span>` : ""}<span class="state">${a.working ? "Writing…" : a.at ? esc(when(a.at)) : "Nothing said yet"}</span></div></li>`;
     const cards = (all, key) => {
@@ -3078,7 +3434,7 @@
       // It can have several parts, of one task and of others: at work while any of them is.
       const states = its.filter((p) => p.role === role.name).map((p) => p.state), busy = states.filter((x) => x === "working").length;
       const state = ["working", "failed", "waiting", "done"].find((x) => states.includes(x)) ?? "";
-      const said = agents.filter((a) => a.role === role.name);
+      const said = shown.filter((a) => a.role === role.name);
       const name = nameOf(role.name), tools = USES.filter(([tool]) => role.uses.includes(tool));
       return (
         `<section class="column" aria-label="${esc(name)}"${state ? ` data-state="${state}"` : ""}><div class="column-head"><span class="step" aria-hidden="true">${state === "done" ? icon("check", 12) : i + 1}</span><h3 class="truncate">${esc(name)}</h3><span class="count grow">${state ? "" : said.length || ""}</span>${state ? `<span class="state">${busy > 1 ? `${busy} at work` : STATES[state]}</span>` : ""}<button type="button" class="icon-btn" data-act="agent" data-role="${esc(role.name)}" data-key="edit-${esc(role.name)}" aria-label="Edit the ${esc(name)}" title="Edit">${icon("pencil")}</button><button type="button" class="icon-btn" data-act="sessionNew" data-role="${esc(role.name)}" data-key="new-${esc(role.name)}" aria-label="New session with the ${esc(name)}" title="New session">${icon("plus")}</button></div>` +
@@ -3087,7 +3443,7 @@
       );
     };
     const hand = (role) => `<span class="hand" title="${role.beside ? "At the same time" : "Then"}" aria-hidden="true">${icon(role.beside ? "beside" : "right")}</span>`;
-    const left = agents.filter((a) => !roles.some((r) => r.name === a.role));
+    const left = shown.filter((a) => !roles.some((r) => r.name === a.role));
     put(
       $("team"),
       roles.length || left.length
@@ -3114,9 +3470,16 @@
   async function runTeam() {
     const field = $("team-task"), task = field.value.trim();
     if (!task || $("team-go").disabled) return;
+    const had = new Set(autos.all.map((a) => a.id));
     const id = await call("planner.team.run", task, ui.who);
     if (id === false) return;
     field.value = "";
+    if (had.has(id)) {
+      // Not done over: here is the one there is. Run again, over what came of it, does it anew.
+      const { state } = autoOf(id);
+      openAuto(id);
+      return toast(state === "working" ? "The agents are on that already." : "The agents did that already. This is what came of it.");
+    }
     draw();
     $("autos").scrollTop = 0; // where the newest one is
     say("Started. You can start another.");
@@ -3190,10 +3553,10 @@
     };
     const back = `<button type="button" class="btn btn-text" data-act="leave" data-key="leave">${icon("back")}Automations</button>`;
     if (a) {
-      const stages = [...new Set(a.parts.map((p) => p.stage))];
+      const stages = [...new Set(a.parts.map((p) => p.stage))], others = otherRuns(a);
       const of = (p) => {
         const deep = p.id.split(".").length - 1, open = p.chat && team.agents.some((x) => x.id === p.chat);
-        return item(p.state, p.chat === chat, nameOf(p.role), p.state === "done" ? (p.note ?? (p.what !== a.task ? p.what : p.ms ? sayMs(p.ms) : STATES.done)) : doing(p), open && `data-act="talk" data-id="${esc(p.chat)}" data-key="tree-${esc(p.chat)}"`, ` title="${esc(deep ? `Called on for: ${p.what}` : p.what)}"${deep ? ` data-deep style="--deep:${Math.min(deep, 2)}"` : ""}`);
+        return item(p.state, p.chat === chat, nameOf(p.role), p.state === "done" ? (p.note ?? (p.what !== a.task ? p.what : p.ms ? span(p.ms) : STATES.done)) : doing(p), open && `data-act="talk" data-id="${esc(p.chat)}" data-key="tree-${esc(p.chat)}"`, ` title="${esc(deep ? `Called on for: ${p.what}` : p.what)}"${deep ? ` data-deep style="--deep:${Math.min(deep, 2)}"` : ""}`);
       };
       put(
         $("tree"),
@@ -3203,6 +3566,7 @@
             const those = a.parts.filter((p) => p.stage === stage), own = those.filter((p) => !p.by).length;
             return `<h3>Step ${i + 1}${own > 1 ? ", at the same time" : ""}</h3>${those.map(of).join("")}`;
           }).join("") +
+          (others.length ? `<h3>Other runs</h3>${others.map((x) => item(x.state, false, when(x.at), progress(x), `data-act="auto" data-id="${esc(x.id)}" data-key="tree-run-${esc(x.id)}"`)).join("")}` : "") +
           "</div>",
       );
     } else {
@@ -3227,8 +3591,9 @@
         (a?.state === "working" ? "" : tool("talkMenu", "more", "Options")),
     );
     // What was said. A word being written is drawn apart, as it changes with every one.
-    put($("log-said"), s === undefined ? `<div class="skeleton" style="height:64px"></div>` : s === null ? `<p class="now">This session was deleted.</p>` : (s.messages.map((m, i) => message(m, i, s)).join("") || (busy ? "" : `<p class="now">${s.chat ? "The conversation this was asked in no longer has it." : `Say what you'd like from the ${esc(title.toLowerCase())}. It answers here, and what it says stays here.`}</p>`)));
+    patch($("log-said"), s === undefined ? `<div class="skeleton" style="height:64px"></div>` : s === null ? `<p class="now">This session was deleted.</p>` : (s.messages.map((m, i) => message(m, i, s)).join("") || (busy ? "" : `<p class="now">${s.chat ? "The conversation this was asked in no longer has it." : `Say what you'd like from the ${esc(title.toLowerCase())}. It answers here, and what it says stays here.`}</p>`)));
     drawWords(busy, part);
+    clip();
     const toChat = !!s?.chat, field = $("talk-text");
     $("talk-chat").hidden = !toChat;
     field.hidden = $("talk-send").hidden = toChat;
@@ -3244,34 +3609,96 @@
   }
   /** One thing said. What Arcanus handed to its agent is folded away: it is long, and not what you came to read. */
   function message(m, i, s) {
-    if (m.role === "user" && m.brief) return `<details class="fold" data-key="brief-${esc(m.id)}"><summary>${icon("right", 14)}${i ? "What it was handed next" : "What it was handed"}</summary><div class="handed">${esc(m.text)}</div></details>`;
-    if (m.role === "user") return `<div class="msg" data-from="you">${esc(m.text)}</div>`;
+    const mark = ` data-mark="${esc(m.id)}"`, key = `brief-${m.id}`;
+    if (m.role === "user" && m.brief) return `<div class="msg" data-from="agent"${mark}>${folded(key, i ? "What it was handed next" : "What it was handed", cardOf(key, { output: m.text }))}</div>`;
+    if (m.role === "user") return `<div class="msg" data-from="you"${mark}>${esc(m.text)}</div>`;
     const sources = (m.sources ?? []).filter((x) => /^https?:/i.test(x.url));
+    // What the agents made together, and not what one of them wrote: laid out as in the chat, the answer first and its sites as cards.
+    const overview = s.chat || autos.all.some((a) => a.own && a.from === s.id);
+    const site = (x) => `${icon("globe")}<span class="truncate">${esc(siteOf(x.url))}</span>`;
     return (
-      `<div class="msg" data-from="agent">${m.trace?.length ? folded(m.trace, `trace-${m.id}`, m.ms ? `Worked for ${sayMs(m.ms)}` : "How it was done") : ""}<div class="page">${blocks(m.text)}</div>` +
-      (sources.length ? `<div class="chips">${sources.map((x) => `<a class="chip" href="${esc(x.url)}" title="${esc(x.title || x.url)}">${icon("globe")}<span class="truncate">${esc(siteOf(x.url))}</span></a>`).join("")}</div>` : "") +
+      `<div class="msg" data-from="agent"${mark}>${m.trace?.length ? thoughts(m.trace, traceOf(s.messages, i), headOf(m.head)) : ""}<div class="page"${overview ? " data-overview" : ""}>${blocks(m.text)}</div>` +
+      (!sources.length ? "" : overview
+        ? `<ul class="source-cards" aria-label="Sources">${sources.map((x) => `<li><a class="source-card" href="${esc(x.url)}" title="${esc(x.title || x.url)}"><span class="site">${site(x)}</span><span class="title">${esc(x.title || x.url)}</span></a></li>`).join("")}</ul>`
+        : `<div class="chips">${sources.map((x) => `<a class="chip" href="${esc(x.url)}" title="${esc(x.title || x.url)}">${site(x)}</a>`).join("")}</div>`) +
       `<span class="hint">${esc(when(m.at))}</span></div>`
     );
   }
   const siteOf = (url) => url.replace(/^https?:\/\/(?:www\.)?/i, "").split(/[/?#]/)[0];
-  const folded = (trace, key, words) => `<details class="fold" data-key="${esc(key)}"><summary>${icon("right", 14)}${esc(words)}</summary>${steps(trace)}</details>`;
-  /** The steps of a reply, each with its own: an agent's with what it did, and those it called on. */
-  const steps = (list) =>
-    `<ul class="steps">${list.map((x) => { const state = x.status === "active" ? "working" : x.status === "pending" ? "waiting" : x.status === "failed" ? "failed" : "done"; return `<li data-state="${state}">${pip(state)}<div class="grow"${x.steps?.length || state !== "done" ? "" : " data-plain"}><span>${esc(x.label)}</span>${x.description ? `<span class="hint" style="display:block">${esc(x.description.slice(0, 260))}</span>` : ""}${x.steps?.length ? steps(x.steps) : ""}</div></li>`; }).join("")}</ul>`;
-  /** The step it is at: the innermost of those under way. */
-  const atNow = (list) => {
-    const at = list?.findLast((x) => x.status === "active");
-    return at && (atNow(at.steps) ?? at);
+
+  // —— The Chain of Thought of a reply: the chat's own (src/shared/ui/chain-of-thought.tsx), the same in markup and rules ——
+  const unfolded = new Map(); // what you opened or closed, by its key: a trace, or a step by its place in one
+  const whole = new Set(); // the cards you asked to see all of
+  const followed = new Set(); // traces that were open while their reply was written: they stay as they were when it is done
+  const TURN = { fork: "M.5 0A10 10 0 0 0 10.5 10A10 10 0 0 1 20.5 20", merge: "M20.5 0A10 10 0 0 1 10.5 10A10 10 0 0 0 .5 20" };
+  const wire = (to) => `<span class="cot-wire" data-to="${to}" data-mark="${to}" aria-hidden="true"><svg viewBox="0 0 21 20"><path d="${TURN[to]}"/>${to === "fork" ? `<path class="cot-light" d="${TURN.fork}" pathLength="100"/>` : ""}</svg></span>`;
+  const fold = (key, open, kind, inside) => `<div class="cot-fold" id="${esc(key)}-in"${open ? " data-open" : " inert"}><div class="${kind}">${inside}</div></div>`;
+  const presses = (key, open) => ` data-act="cot" data-key="${esc(key)}" aria-expanded="${open}" aria-controls="${esc(key)}-in"`;
+  /** A reply is known by the message it answers, so its trace is the same one while it is written and after. */
+  const traceOf = (messages, i) => `trace-${(messages[i - 1]?.role === "user" ? messages[i - 1] : messages[i])?.id ?? "live"}`;
+  const headOf = ({ verb = "", time = "", summary = "" } = {}) => {
+    const quiet = [time, summary].filter(Boolean).join(" · ");
+    return quiet ? `${time ? esc(verb) : "Worked"}<span class="cot-sum"> ${time ? "" : "· "}${esc(quiet)}</span>` : "Thought";
   };
+  /** A line that opens `inside`, in the words given. */
+  const folded = (key, words, inside, { kind = "cot-all", more = "", still = false } = {}) => {
+    const open = unfolded.get(key) ?? false;
+    return `<div class="cot"${still ? " data-still" : ""}><button type="button" class="cot-head"${presses(key, open)}>${words.startsWith("<span") ? words : `<span class="cot-words">${words}</span>`}${more}${icon("down", 14)}</button>${fold(key, open, kind, inside)}</div>`;
+  };
+  const running = (words) => `<span class="cot-words cot-now" data-mark="${esc(words)}">${esc(words)}</span>`;
+  const clock = (since) => `<span class="cot-time" data-since="${since}">${Date.now() - since < 2000 ? "" : span(Date.now() - since)}</span>`;
+  const thoughts = (trace, key, words, more = "") => folded(key, words, steps(trace, key, { shown: unfolded.get(key) ?? false }), { more, still: !more && followed.has(key) });
+  /** Steps on one rail. A list that `merges` goes back to the rail its lane forked off; `shown`: it is in sight. */
+  const steps = (list, key, { merges = false, shown }) => `<ol class="cot-list"${shown ? " data-shown" : ""}>${list.map((x, i) => step(x, `${key}.${i}`, { i, last: i === list.length - 1, merges, shown })).join("")}</ol>`;
+  const failures = (x) => (x.steps ?? []).reduce((sum, y) => sum + (y.status === "failed" ? 1 : failures(y)), 0);
+  function step(x, key, { i, last, merges, shown }) {
+    const status = x.status ?? "complete", bad = status === "failed", { description = "", output = "", results = [], steps: its = [] } = x;
+    const opens = !!(description || output || results.length || its.length), open = opens && (unfolded.get(key) ?? bad);
+    const wrong = bad ? "Failed" : !open && failures(x) ? `${failures(x)} failed` : "";
+    const words =
+      `<span class="cot-label${status === "active" ? " cot-shimmer" : ""}">${esc(x.label)}</span><span class="${description && !open ? "cot-about" : "grow"}">${open ? "" : esc(description)}</span><span class="sr">${status === "active" ? "Running" : ""}</span>` +
+      `<span class="cot-end">${its.length && !open ? `<span class="cot-holds">${plural(its.length, "step")}</span>` : ""}${wrong ? `<span class="cot-bad">${wrong}</span>` : ""}${x.ms >= 1000 ? `<span class="cot-time">${span(x.ms)}</span>` : ""}</span>`;
+    return (
+      `<li class="cot-step" data-status="${status}" style="--i:${i}">${!last ? '<span class="cot-run" data-mark="run" aria-hidden="true"></span>' : merges ? wire("merge") : '<span data-mark="end" hidden></span>'}<span class="cot-dot" data-status="${status}" aria-hidden="true"></span>` +
+      (opens ? `<button type="button" class="cot-row"${presses(key, open)}>${words}${icon("down", 12)}</button>` : `<div class="cot-row">${words}</div>`) +
+      (opens
+        ? fold(key, open, "cot-reach",
+            `<div class="cot-in${its.length && last && !merges ? " cot-stem" : ""}"${description || results.length || output ? " data-full" : ""}>${description && !output ? `<p class="cot-said"${bad ? " data-bad" : ""}>${esc(description)}</p>` : ""}` +
+              (results.length ? `<div class="cot-chips">${results.map((r) => `<span title="${esc(r)}">${esc(r)}</span>`).join("")}</div>` : "") +
+              (output ? cardOf(key, x) : "") +
+              "</div>" +
+              (its.length ? `<div class="cot-lane"${last && merges ? " data-tail" : ""}>${wire("fork")}${steps(its, key, { merges: !last || merges, shown: shown && open })}</div>` : ""),
+          )
+        : "") +
+      "</li>"
+    );
+  }
+  /** What a tool or a search brought back, cut off after a few lines: clip() sees whether it is, and shows what lifts the cut. */
+  const cardOf = (key, { label = "", description = "", kind = "tool", output, status }) =>
+    `<div class="cot-card">${label ? `<div class="cot-card-head">${icon(kind, 14, 1.75)}<span class="cot-label">${esc(label)}</span>${description && status !== "failed" ? `<span class="cot-about">${esc(description)}</span>` : ""}</div>` : ""}<pre class="cot-output" data-all="${whole.has(key)}">${esc(output)}</pre>` +
+    `<button type="button" class="cot-more" data-act="cotAll" data-id="${esc(key)}">${whole.has(key) ? "Show less" : "Show all"}</button>${status === "failed" ? `<div class="cot-fail">${icon("x", 14)}<span class="grow">${esc(description || "Failed")}</span></div>` : ""}</div>`;
+  function clip() {
+    for (const el of $("log").querySelectorAll(".cot-output")) {
+      const all = el.dataset.all === "true", cut = !all && el.scrollHeight > el.clientHeight + 1;
+      el.dataset.clipped = cut;
+      el.nextElementSibling.hidden = !cut && !all;
+    }
+  }
+  new ResizeObserver(clip).observe($("log"));
+  setInterval(() => {
+    for (const el of $("log-live").querySelectorAll("[data-since]")) el.textContent = Date.now() - el.dataset.since < 2000 ? "" : span(Date.now() - el.dataset.since);
+  }, 1000);
+
   function drawWords(busy, part) {
     const log = $("log"), near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    const now = words?.id === ui.open?.chat ? words : null, at = now && atNow(now.trace);
-    const line = at ? [at.label, at.description].filter(Boolean).join(" · ") : (part?.now ?? "Waiting its turn");
-    const waiting = talk.id === ui.open?.chat ? (talk.open?.waiting ?? []) : [];
-    put(
+    const now = words?.id === ui.open?.chat ? words : null, open = talk.id === ui.open?.chat ? talk.open : null, waiting = open?.waiting ?? [];
+    const said = open?.messages ?? [], key = traceOf(said, said.length);
+    if (now?.trace.length && unfolded.get(key)) followed.add(key);
+    const line = now?.trace.length ? thoughts(now.trace, key, running(now.doing), clock(now.begun ?? Date.now())) : `<div class="cot"><p class="cot-head">${running(part?.now ?? "Waiting its turn")}</p></div>`;
+    patch(
       $("log-live"),
-      (busy ? `<div class="msg" data-from="agent"><p class="now writing">${esc(line.slice(0, 200))}</p>${now?.trace.length ? folded(now.trace, "trace-live", "What it did so far") : ""}${now?.text ? `<div class="page">${blocks(now.text)}</div>` : ""}</div>` : "") +
-        waiting.map((w) => `<div class="msg" data-from="you" data-waiting><span class="grow">${esc(w.text)}</span><button type="button" class="icon-btn" data-act="unsend" data-id="${esc(w.id)}" aria-label="Take it back" title="Take it back">${icon("x")}</button></div>`).join(""),
+      (busy ? `<div class="msg" data-from="agent" data-mark="live">${line}${now?.text ? `<div class="page">${blocks(now.text)}</div>` : ""}</div>` : "") +
+        waiting.map((w) => `<div class="msg" data-from="you" data-waiting data-mark="${esc(w.id)}"><span class="grow">${esc(w.text)}</span><button type="button" class="icon-btn" data-act="unsend" data-id="${esc(w.id)}" aria-label="Take it back" title="Take it back">${icon("x")}</button></div>`).join(""),
     );
     if (near && (busy || waiting.length)) log.scrollTop = log.scrollHeight;
   }
@@ -3299,7 +3726,7 @@
     for (let m = rest.match(INLINE); m; m = rest.match(INLINE)) {
       html += esc(rest.slice(0, m.index));
       if (m[1] != null) html += `<code>${esc(m[1])}</code>`;
-      else if (m[3]) html += `<a href="${esc(m[3])}">${inline(m[2])}</a>`;
+      else if (m[3]) html += `<a href="${esc(m[3])}"${m[2].toLowerCase() === siteOf(m[3]).toLowerCase() ? ' class="site-mark"' : ""}>${inline(m[2])}</a>`;
       else if (m[4] ?? m[5]) html += `<strong>${inline(m[4] ?? m[5])}</strong>`;
       else html += `<em>${inline(m[6])}</em>`;
       rest = rest.slice(m.index + m[0].length);
@@ -3369,7 +3796,7 @@
   });
   arcanus.on("writing", ({ now }) => {
     words = now;
-    if (!held && s && ui.view === "automations" && ui.open && !$("work").hidden) drawWords(!!now || !!talk.open?.busy, autoOf(ui.open.auto)?.parts.find((p) => p.chat === ui.open.chat));
+    if (!held && s && ui.view === "automations" && ui.open && !$("work").hidden) drawWords(!!now || !!talk.open?.busy, autoOf(ui.open.auto)?.parts.find((p) => p.chat === ui.open.chat)), clip();
   });
 
   // An agent, as you fill it in. It is written to AGENTS.md when you save it.
@@ -3868,24 +4295,35 @@
     ]),
   );
 
-  /** The same task again, with the agents you chose for it. It is one of its own: what came of this one stays. */
+  /** The same task again, with the agents you chose for it. It is one of its own: what came of this one stays, among its runs. */
   async function again(a) {
-    const id = await call("planner.team.run", a.task, a.picked ?? []);
+    const id = await call("planner.team.run", a.task, a.picked ?? [], true);
     if (id) (wanted = id), follow();
   }
   const autoMenu = (el, a) =>
     menu(el, [
       ["Run again", "again", () => again(a)],
       ...(a.own ? [] : [["Open in the chat", "chat", () => open("chat", a.from)]]),
-      ["Delete automation", "trash", () => {
+      // From the list it is the task that goes, with all of its runs; from inside one, that run.
+      [!otherRuns(a).length ? "Delete automation" : ui.open ? "Delete this run" : `Delete its ${otherRuns(a).length + 1} runs`, "trash", () => {
+        const runs = !ui.open;
         if (ui.open) leave();
-        call("planner.team.remove", a.id);
+        call("planner.team.remove", a.id, runs);
       }, true],
     ]);
 
   // —— Every other press ——
   const task = () => found(panel.id).task;
   const ACTS = {
+    cot: ({ dataset: { key }, ariaExpanded }) => {
+      unfolded.set(key, ariaExpanded !== "true");
+      followed.delete(key); // opened by hand, it draws itself in
+      drawWork();
+    },
+    cotAll: ({ dataset: { id } }) => {
+      if (!whole.delete(id)) whole.add(id);
+      drawWork();
+    },
     task: (el) => show({ kind: "task", id: el.dataset.id }),
     tick: (el) => finish(el.dataset.id),
     job: (el) => show({ kind: "job", id: el.dataset.id }),

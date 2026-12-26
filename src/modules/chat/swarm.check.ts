@@ -2,7 +2,7 @@
 // Run: node src/modules/chat/swarm.check.ts
 import assert from "node:assert/strict";
 import { contractOf } from "./contract.ts";
-import { addTurns, andList, asksToLook, buildsOn, callsIn, deliverable, handed, joinTurns, linesOn, lookFor, lookForOne, mayCall, MOST, needsFacts, ownWork, pointsBack, readSplit, reportOf, splitTurns, stagesOf, stepsOf, swarmAsked, teamFor, type Agent } from "./swarm.ts";
+import { addTurns, andList, asksForCheck, asksToLook, buildsOn, callsIn, cites, deliverable, handed, joinTurns, linesOn, linked, lookFor, lookForOne, mayCall, MOST, needsFacts, onceMore, ownWork, pointsBack, readSplit, saysAgain, splitTurns, stagesOf, stepsOf, swarmAsked, teamFor, unlinked, type Agent } from "./swarm.ts";
 
 // ---- asked for, in words
 for (const [said, task] of [
@@ -103,7 +103,7 @@ const END = "Write only the finished work, whole and ready to use. Say nothing o
 assert.equal(handed({ ...by, task: "build it", does: "Writes the text.", what: "build it", before: [], room: 2000 }), `Task: build it\n\nYou are the writer. Your part: Writes the text.\n${END}`, "what to do is said last");
 assert.equal(handed({ ...by, task: "build it", what: "", before: [], room: 2000, said: "I said: a kite" }), `Task: build it\n\nSaid before it:\nI said: a kite\n\nYou are the writer.\n${END}`);
 const two = contractOf("compare Notion and Obsidian");
-assert.equal(handed({ ...by, task: "compare Notion and Obsidian", what: "", before: [], room: 2000, needs: two, notes: ["Nobody found Obsidian."] }), `Task: compare Notion and Obsidian\n\nYou are the writer.\nThe finished work must cover Notion; Obsidian.\nNobody found Obsidian.\n${END}`);
+assert.equal(handed({ ...by, task: "compare Notion and Obsidian", what: "", before: [], room: 2000, needs: two, notes: ["Nobody found Obsidian."] }), `Task: compare Notion and Obsidian\n\nYou are the writer.\nThe finished work must cover Notion; Obsidian.\nNobody found Obsidian.\n${END.replace("Say nothing", "Open with the answer in one or two sentences, then the details. Say nothing")}`, "what is asked to be known is answered first");
 const long = (c: string) => c.repeat(5000);
 const text = handed({ ...by, task: "build it", what: "the page", before: [{ role: "planner", what: "", text: long("p") }, { role: "coder", what: "", text: long("c") }], found: "- a.com: yes", room: 2000 });
 assert.ok(text.length <= 2000, String(text.length));
@@ -126,7 +126,19 @@ assert.equal(lookFor("research how to store dates in a table"), "how to store da
 assert.equal(lookForOne("Obsidian", "compare Notion and Obsidian in a short report", ["Notion", "Obsidian"]), "Obsidian vs Notion", "the name alone finds the rock");
 assert.equal(lookForOne("Rome", "research Paris and Rome", ["Paris", "Rome"]), "Rome", "but only what is compared is looked up against the other");
 
-assert.equal(reportOf([{ role: "planner", what: "", text: "a" }, { role: "coder", what: "", text: "b" }, { role: "coder", what: "", text: "c" }, { role: "x", what: "", text: " " }]), "### Planner\n\na\n\n### Coder 1\n\nb\n\n### Coder 2\n\nc");
+// ---- the review is for Arcanus: only a task that asks for one shows it
+for (const yes of ["review this contract", "Please check my essay for mistakes", "proofread the letter", "can you review my pull request?"]) assert.ok(asksForCheck(yes), yes);
+for (const no of ["Compare Notion and Obsidian, then write a report on them, and review it for mistakes", "review the market and write a report on it", "check my code and fix it", "build a snake game and test it"]) assert.ok(!asksForCheck(no), no);
+const asksJoin = (task: string) => joinTurns(task, [{ role: "reviewer", what: "w", text: "x" }])[0].content;
+assert.ok(asksJoin("write a report on kites, and review it").includes("Never mention a review") && asksJoin("write a report on kites").includes("Open with the answer itself"));
+assert.ok(!asksJoin("review this contract").includes("Never mention a review") && !asksJoin("build a todo app").includes("Open with the answer"));
+assert.ok(cites("write a report on kites") && !cites("write an email about the new prices") && !asksJoin("write an email about the new prices").includes("[site.com]"));
+// ---- a site beside what it says is a link to its page, and only its name when a model reads it again
+const pages = new Map([["notion.so", "https://www.notion.so/pricing_(new)"], ["obsidian.md", "https://obsidian.md/sync"]]);
+const marked = "Notion is $10 [notion.so, obsidian.md]. [who.int]\n```js\na[obsidian.md]\n```\n[obsidian.md](https://x.com)";
+const shown = "Notion is $10 [notion.so](https://www.notion.so/pricing_%28new%29) [obsidian.md](https://obsidian.md/sync). [who.int]\n```js\na[obsidian.md]\n```\n[obsidian.md](https://x.com)";
+assert.equal(linked(marked, pages), shown);
+assert.equal(unlinked("It is $10 [notion.so](https://www.notion.so/a) [obsidian.md](https://obsidian.md/sync). [their page](https://notion.so/a) [a.com](https://a.com.evil.net/x)"), "It is $10 [notion.so] [obsidian.md]. [their page](https://notion.so/a) [a.com](https://a.com.evil.net/x)");
 assert.ok(joinTurns("t", [{ role: "coder", what: "w", text: long("x") }], { room: 100 })[1].content.length < 200);
 assert.ok(joinTurns("t", [{ role: "coder", what: "w", text: "x" }], { needs: two, notes: ["They differ."] })[1].content.includes("must cover Notion; Obsidian.\nThey differ."));
 assert.ok(addTurns("a reply", ["Obsidian"], ["obsidian.md: free"])[1].content.includes("It leaves out: Obsidian."));
@@ -168,4 +180,8 @@ for (const text of ["Notion costs $10.\n@researcher: check this", "@coder: write
 assert.ok(mayCall("writer", crew).includes("planner (Breaks a task into steps); researcher (Looks things up).") && !mayCall("writer", crew).includes("writer ("));
 for (const [task, facts] of [["write a report on electric bikes", true], ["Compare Notion and Obsidian", true], ["write a poem comparing love to rain", false], ["write a function that summarizes a list", false], ["say hello in French", false]] as const) assert.equal(needsFacts(task), facts, task);
 for (const [said, look] of [["what does Notion cost?", true], ["look up Obsidian Sync", true], ["research the market", true], ["thanks", false], ["make it shorter", false]] as const) assert.equal(asksToLook(said), look, said);
+// Asked for once more: the task without that word, or the whole message.
+for (const [said, task] of [["compare Notion and Obsidian again", "compare Notion and Obsidian"], ["Compare Notion and Obsidian, once more please.", "Compare Notion and Obsidian"], ["redo: compare Notion and Obsidian", "compare Notion and Obsidian"], ["/agents compare Notion and Obsidian all over again", "/agents compare Notion and Obsidian"], ["compare Notion and Obsidian", null], ["again", null], ["write about the time he left again and again and why", null]] as const) assert.equal(onceMore(said), task, said);
+for (const said of ["do it again", "Again!", "run that again please", "please redo it", "rerun", "ok, do it once more", "start over", "give me a fresh one", "Can you do that again?".replace("?", "")]) assert.ok(saysAgain(said), said);
+for (const said of ["do it", "say hello again", "compare them again", "that again is wrong", "it", ""]) assert.ok(!saysAgain(said), said);
 console.log("swarm ok");

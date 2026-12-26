@@ -45,7 +45,7 @@ import { mapTile, online, watchNet } from "@/shared/net";
 import { AR_ENGINE, cover, creditMap, pane, pin, showAr, type Credit } from "@/shared/pane";
 import { setPower } from "@/shared/power";
 import { errorText } from "@/shared/store";
-import { barAsk, FINDERS } from "./finders";
+import { barAsk, FINDERS, plannerField } from "./finders";
 import { linkModules } from "./modules";
 import { studioCalls, studioStores, studioTopic } from "./studio";
 import { automationsStores, automationsTopic, plannerCalls, planStores, planTopic, sessionStores, sessionTopic, teamStores, teamTopic, writingStores, writingTopic } from "./planner";
@@ -280,14 +280,16 @@ function barCalls(artifact: string): typeof CALLS {
   if (!finder) return {};
   const anchor = () => document.querySelector<HTMLElement>(`.art-frame[data-artifact="${artifact}"]`); // looked up: the frame is a new one each time its tab is chosen
   return {
-    "bar.place": (field: { x: number; y: number; width: number; height: number; text?: string; filled?: boolean; column?: { x: number; width: number; y?: number; height?: number } | null } | null) => {
+    "bar.place": (field: { x: number; y: number; width: number; height: number; text?: string; filled?: boolean; hint?: string; does?: string; first?: boolean; also?: string; column?: { x: number; width: number; y?: number; height?: number } | null } | null) => {
       const [x, y, width, height] = [field?.x, field?.y, field?.width, field?.height].map(Number);
       if (![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1) return dropBar(artifact);
       // The page's results column, where its answer lines up: both numbers, or none.
       const [cx, cw] = [field?.column?.x, field?.column?.width].map(Number);
       const [cy, ch] = [field?.column?.y, field?.column?.height].map(Number);
       const column = [cx, cw].every(Number.isFinite) && cw >= 1 ? { x: cx, width: cw, ...([cy, ch].every(Number.isFinite) && ch >= 1 ? { y: cy, height: ch } : {}) } : null;
-      offerBar(artifact, { finder, anchor, at: { x, y, width, height }, text: String(field?.text ?? "").slice(0, 200), filled: field?.filled === true, column });
+      const short = (value: unknown) => String(value ?? "").slice(0, 80);
+      if (artifact === PLANNER) Object.assign(plannerField, { does: short(field?.does), first: field?.first === true, also: short(field?.also) });
+      offerBar(artifact, { finder, anchor, at: { x, y, width, height }, hint: short(field?.hint) || undefined, text: String(field?.text ?? "").slice(0, 200), filled: field?.filled === true, column });
     },
     "bar.focus": () => standsIn(artifact) && focusBar(),
     "bar.scroll": (top: unknown, max: unknown) => {

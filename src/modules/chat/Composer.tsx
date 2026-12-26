@@ -132,7 +132,8 @@ export function Composer({ children, bar = null, short = false, docked = false, 
   const still = useRef(false);
   const plain = !!bar && !/^\//.test(draft) && !choosingFile;
   const found = useHits(finder, draft, plain && focused && touched, still);
-  const rows = plain ? rowsFor(draft, found, { own: !!finder?.own, said: files.length > 0 || !!replyTo || answers }) : [];
+  const own = plain ? finder?.own?.(draft.trim()) : null;
+  const rows = plain ? rowsFor(draft, found, { own: !!own, first: own?.first, said: files.length > 0 || !!replyTo || answers }) : [];
   const rowPick = Math.min(active, Math.max(rows.length - 1, 0));
   const listing = rows.length > 0 && focused && touched;
   const shows = bar && !focused && !talking ? draft || bar.text : draft;
@@ -397,8 +398,8 @@ export function Composer({ children, bar = null, short = false, docked = false, 
           maxLength={MAX}
           rows={1}
           spellCheck={bar ? false : undefined} // names of places and files
-          placeholder={heard || (bar ? (short ? SHORT_HINT : HINT) : !on ? "Arcanus is off · type /run to start it" : hint)}
-          aria-label={`${bar ? HINT : follow ? hint : "Message Arcanus"}, attach a file with @, or type a command`}
+          placeholder={heard || (bar ? (short ? SHORT_HINT : (bar.hint ?? HINT)) : !on ? "Arcanus is off · type /run to start it" : hint)}
+          aria-label={`${bar ? (bar.hint ?? HINT) : follow ? hint : "Message Arcanus"}, attach a file with @, or type a command`}
           {...(bar ? { role: "combobox", "aria-autocomplete": "list", "aria-expanded": listing, "aria-controls": BAR_LIST, "aria-activedescendant": listing ? rowId(rowPick) : undefined } : {})}
           onFocus={(e) => enter(e.currentTarget)}
           onChange={(e) => {

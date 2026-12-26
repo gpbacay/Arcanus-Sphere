@@ -5,7 +5,7 @@ import { scopedKey } from "@/modules/account";
 import { movedAgent, parseAgents, slug, withAgent, withoutAgent, type AgentDraft } from "@/modules/harness";
 import { HOME, readFile, writeFile } from "@/modules/workspace";
 import { errorText, Store } from "@/shared/store";
-import type { ThoughtStep } from "@/shared/ui/chain-of-thought";
+import type { heading, ThoughtStep } from "@/shared/thought";
 import type { Result } from "@/shared/html";
 import { asAutomations, withAuto, type Automation } from "./automations";
 import { asBook, forgotten, learned, noBook, renamedIn, type Book, type Lesson, type RunNote } from "./lessons";
@@ -21,13 +21,13 @@ export const team = new Store<{ agents: TeamAgent[]; /** What it learned from it
 
 // ------------------------------------------------------------------ the session on screen
 
-export type SessionMsg = { id: string; role: "user" | "assistant"; text: string; at: number; /** Written by Arcanus to its agent, not by you. */ brief?: true; ms?: number; trace?: ThoughtStep[]; sources?: Result[] };
+export type SessionMsg = { id: string; role: "user" | "assistant"; text: string; at: number; /** Written by Arcanus to its agent, not by you. */ brief?: true; ms?: number; trace?: ThoughtStep[]; /** The words over the trace. */ head?: ReturnType<typeof heading>; sources?: Result[] };
 /** A session as the tab shows it. `chat`: a conversation of the chat's, of which only the task and its reply are shown. `busy`:
  *  something is being done in it. `waiting`: what you sent meanwhile. */
 export type Session = { id: string; title: string; role?: string; auto?: string; chat?: true; messages: SessionMsg[]; busy: boolean; waiting: { id: string; text: string }[] };
 /** The one that is open, null when it was deleted. What is being written in it is apart: it changes with every word. */
 export const session = new Store<{ id: string; open: Session | null }>({ id: "", open: null });
-export const writing = new Store<{ now: { id: string; text: string; trace: ThoughtStep[]; begun?: number } | null }>({ now: null });
+export const writing = new Store<{ now: { id: string; text: string; trace: ThoughtStep[]; /** The words over the trace. */ doing: string; begun?: number } | null }>({ now: null });
 
 // ------------------------------------------------------------------ the automations
 

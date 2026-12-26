@@ -3,6 +3,7 @@
 // The search engine's file side: every file in Arcanus's file system, by name and by line (find.ts matches). The
 // browser's folders are walked and read here; the source is searched where it lives, by git grep on the server, which
 // is far faster than reading each file across the network.
+import { readable } from "@/shared/file-kind";
 import { Store } from "@/shared/store";
 import { HOME, SOURCE, list, read, workspace } from "./fs";
 import { admits, fileHit, matcher, ranked, type FileHit, type FindOptions, type LineHit } from "./find";
@@ -10,8 +11,6 @@ import { searchSource, source, sourceFiles } from "./source";
 
 export type FileResults = { files: FileHit[]; matches: number; more: boolean; error?: string };
 
-// What is read as text. Anything else can still match by its name.
-const TEXT = /\.(?:md|markdown|txt|json|jsonl|csv|tsv|ya?ml|toml|ini|log|html?|css|svg|xml|[cm]?[jt]sx?|py|sh|ps1|sql)$|^[^.]+$/i;
 // ponytail: a walk stops at 3,000 files, which a browser folder never nears; an opened project folder might.
 const MAX_FILES = 3000;
 const SKIP = /^(?:node_modules|\.git|\.next|dist|build)$/;
@@ -80,7 +79,7 @@ export async function searchFiles(query: string, o: FindOptions = {}, onLocal?: 
   const local: FileHit[] = [];
   for (const path of paths) {
     if (!admits(path, o)) continue;
-    const text = TEXT.test(path.split("/").pop() ?? "") ? await read(path).catch(() => null) : null;
+    const text = readable(path) ? await read(path).catch(() => null) : null; // anything else can still match by its name
     const hit = fileHit(path, text, re);
     if (hit) local.push(hit);
   }
@@ -97,12 +96,12 @@ export const shortPath = (path: string) => (path.startsWith(`${SOURCE}/`) ? `sou
 // Names for the composer's @ menu. The file itself is read later, when the reply is built.
 // Arcanus's own files are published as soon as they are listed; the source joins them when the server answers.
 // ponytail: kept 30s. A file deleted in that window can still be offered.
-const textName = (path: string) => TEXT.test(path.split("/").pop() ?? "");
+const textName = (path: string) => readable(path);
 export const fileCatalog = new Store({ paths: [] as string[], ready: false });
 let catalog: { key: string; at: number; pending: boolean; list: Promise<string[]> } | null = null;
 const namesKey = () => `${workspace.state.kind}:${source.state.available ? 1 : 0}`;
 
-/** Every text file in Arcanus's file system, by path. A walk already going is reused. */
+/** Every file with words in Arcanus's file system, by path. A walk already going is reused. */
 export function fileNames(): Promise<string[]> {
   const key = namesKey();
   if (catalog && catalog.key === key && (catalog.pending || Date.now() - catalog.at < 30_000)) return catalog.list;

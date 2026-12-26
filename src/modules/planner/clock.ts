@@ -27,8 +27,9 @@ export const chat: {
   /** What you wrote since a time, oldest first within its conversation. */
   said(since: number): { text: string; at: number; chat: string }[];
   /** Start an automation: put agents on a task, those you name or those it needs. It has a session of its own, and as many as
-   *  you like are at work at once. Returns its id. */
-  runTeam(task: string, agents?: string[]): string;
+   *  you like are at work at once. Returns its id, or that of the one that is on the same task or did it, unless it is to be
+   *  done `anew`. */
+  runTeam(task: string, agents?: string[], anew?: boolean): string;
   /** Stop an automation, or what is being written in one session. */
   stopTeam(auto: string): void;
   stopIn(session: string): void;
@@ -40,9 +41,9 @@ export const chat: {
   unsend(id: string): void;
   /** Keep the `session` store on this one ("": none). `to`: only the task with that id, and its reply. */
   watch(session: string, to?: string): void;
-  /** Delete a session, or an automation with its sessions. Undo brings them back. */
+  /** Delete a session, or an automation with its sessions: with `runs`, every one of the same task. Undo brings them back. */
   removeSession(id: string): void;
-  removeAutomation(id: string): void;
+  removeAutomation(id: string, runs?: boolean): void;
 } = {
   tell: () => undefined,
   ask: () => Promise.reject(new Error("The chat isn't open yet.")),

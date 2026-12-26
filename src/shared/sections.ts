@@ -27,6 +27,7 @@ export const SETTINGS = "settings";
 export const EDITOR = "editor";
 const MAP = "world-map.html";
 const SEARCH = "search-engine.html";
+const PLANNER = "planner-engine.html";
 /** The code editor has the chat while it is open, as in Cursor: as a column of its own at its right, or as one of its tabs. */
 export const chatDocks = (artifact: string) => artifact === EDITOR;
 /** The code editor has the chat as one of its tabs, among the files. */
@@ -38,7 +39,7 @@ export const chatBuiltIn = (artifact: string, narrow: boolean) => narrow && ["",
 export const hasChat = (artifact: string, narrow = false) => chatBuiltIn(artifact, narrow) || (!narrow && chatDocks(artifact));
 /** The ones with a search field of their own. Of the chat they have only its message box, in that field's place, with the
  *  answer under it (shared/bar.ts); the conversation is in the chat's own tab. */
-export const hasBar = (artifact: string) => ["", AR_ENGINE, SEARCH, MAP, GRAPH].includes(artifact);
+export const hasBar = (artifact: string) => ["", AR_ENGINE, SEARCH, MAP, GRAPH, PLANNER].includes(artifact);
 
 /** The section a page is in, or null when it is closed. The chat's is the Artifacts'. */
 export function sectionOf(s: View, page: Page): Section | null {

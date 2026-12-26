@@ -4,22 +4,22 @@
 // Code's once a file is opened to the right. An artifact of its own (EDITOR_PAGE), with the terminal under it and the chat
 // beside it, or among its tabs once you drag it there; or the File System draws it, when that has the room (expanded, or in
 // the window's center).
-import { ChevronRight, Code, CodeXml, Columns2, EllipsisVertical, Eye, FolderTree, Globe, MessageSquareText, Play, Save, SquareTerminal, Trash2, X } from "lucide-react";
+import { ChevronRight, Code, CodeXml, Columns2, Download, EllipsisVertical, Eye, FolderTree, Globe, MessageSquareText, Play, Save, SquareTerminal, Trash2, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COMPOSER_ID } from "@/shared/bar";
 import { chatInHand, chatStrip, isChat, placeChat } from "@/shared/chat-strip";
 import { chatInTabs, EDITOR, openPane, pane, pin, shownAt } from "@/shared/pane";
-import { mediaKind } from "@/shared/media-kind";
+import { fileKind } from "@/shared/file-kind";
 import { errorText, useStore } from "@/shared/store";
 import { arranged, movedTo } from "@/shared/tab-order";
 import { Markdown, WikiLinks } from "@/shared/ui/markdown";
 import { PopMenu, type PopItem } from "@/shared/ui/pop-menu";
 import { TabDrop, tabId, TabStrip, type StripTab, type Take } from "@/shared/ui/tab-strip";
 import { SOURCE } from "./fs";
-import { chatTo, closeFile, discard, editTab, ide, moveTab, openDir, openIn, saveTab, show, showTerminal, togglePreview, type Group } from "./ide";
+import { chatTo, closeFile, discard, download, editTab, ide, moveTab, openDir, openIn, saveTab, show, showTerminal, togglePreview, type Group, type Tab } from "./ide";
 import { openNote } from "./notes";
-import { Picture } from "./Picture";
+import { Picture, useFileUrl } from "./Picture";
 import { RUNNERS } from "./command";
 import { runFile } from "./run";
 import { source } from "./source";
@@ -27,6 +27,10 @@ import { iconOf } from "./Tree";
 
 // The editor is a chunk of its own, fetched when a file is first opened.
 const Editor = dynamic(() => import("./Editor"), { ssr: false, loading: () => <p className="pane-note">Opening the editor…</p> });
+
+const PdfView = dynamic(() => import("./Viewers").then((m) => m.PdfView), { ssr: false, loading: () => <p className="pane-note">Opening the PDF…</p> });
+const DocView = dynamic(() => import("./Viewers").then((m) => m.DocView), { ssr: false, loading: () => <p className="pane-note">Opening the document…</p> });
+const Bytes = dynamic(() => import("./Viewers").then((m) => m.Bytes), { ssr: false });
 
 const baseName = (path: string) => path.split("/").pop() ?? path;
 
@@ -82,6 +86,18 @@ const takeChat = (g: Group): Take => (tab) => {
   const id = chatInHand(tab);
   return id ? (before) => chatTo(g, id, before) : undefined;
 };
+
+/** An SVG as the picture it draws, edits and all. */
+function Drawing({ path }: { path: string }) {
+  const saved = useStore(ide, (s) => s.tabs.find((t) => t.path === path));
+  const url = useFileUrl(path, saved?.saved.length);
+  return (
+    <div className="fs-picture">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a file of yours, at an address only this page has */}
+      {url ? <img src={url} alt={`${baseName(path)}, as saved`} /> : null}
+    </div>
+  );
+}
 
 /** The center. With nothing open, `away` (the code editor's own tab) says how to start; the File System says it itself. The
  *  chat is a tab of the code editor's own tab only. */
@@ -207,6 +223,7 @@ function EditorGroup({ g, chat, take }: { g: Group; chat: boolean; take?: Take }
         { label: "Save", icon: Save, kbd: "Ctrl+S", disabled: tab.text === tab.saved, run: act(() => saveTab(tab.path)) },
         ...(files.length > 1 ? [{ label: "Close the others", icon: X, run: () => closing(files.filter((t) => t !== tab)) }] : []),
         { label: "Close all", icon: X, run: () => closing(files) },
+        { label: "Download", icon: Download, title: "Save a copy of the file", run: act(() => download(tab.path)) },
         { label: "Delete…", icon: Trash2, danger: true, run: act(() => discard(tab.path)) },
       ]
     : [];
@@ -225,7 +242,7 @@ function EditorGroup({ g, chat, take }: { g: Group; chat: boolean; take?: Take }
                   <Save size={15} />
                 </button>
               ) : null}
-              {/^(?:md|markdown)$/.test(ext) ? (
+              {!tab.bytes && (/^(?:md|markdown|svg)$/.test(ext) || fileKind(tab.path) === "pdf" || fileKind(tab.path) === "docx") ? (
                 <button type="button" className="icon-btn" aria-pressed={!!tab.preview} aria-label="Preview" title={tab.preview ? "Back to the text" : "Preview: see it as it reads"} onClick={() => togglePreview(tab.path)}>
                   {tab.preview ? <Code size={15} /> : <Eye size={15} />}
                 </button>
@@ -267,21 +284,30 @@ function EditorGroup({ g, chat, take }: { g: Group; chat: boolean; take?: Take }
       {talking ? <ChatRoom /> : null}
       {tab ? (
         <TabDrop className="editor" role="tabpanel" id={panel} aria-labelledby={tabId(name, tab.path)} take={take}>
-          {tab.preview ? (
-            <div className="md md-preview" tabIndex={0} aria-label={`Preview of ${baseName(tab.path)}`}>
-              <WikiLinks.Provider value={(target) => void act(() => openNote(target, tab.path))()}>
-                <Preview text={tab.text} />
-              </WikiLinks.Provider>
-            </div>
-          ) : mediaKind(tab.path) ? (
-            <Picture path={tab.path} />
-          ) : (
-            <Editor path={tab.path} text={tab.text} onChange={(text) => editTab(tab.path, text)} onSave={act(() => saveTab(tab.path))} />
-          )}
+          <Contents tab={tab} onSave={act(() => saveTab(tab.path))} onLink={(target) => void act(() => openNote(target, tab.path))()} />
         </TabDrop>
       ) : null}
     </section>
   );
+}
+
+/** What the open file holds, shown the way its kind is: text to edit, or a view of it. */
+function Contents({ tab, onSave, onLink }: { tab: Tab; onSave: () => void; onLink: (target: string) => void }) {
+  const kind = fileKind(tab.path);
+  if (tab.bytes) return <Bytes path={tab.path} rev={tab.rev ?? 0} />;
+  if (kind === "picture" || kind === "video" || kind === "audio") return <Picture key={tab.path} path={tab.path} />;
+  if (tab.preview && kind === "pdf") return <PdfView key={tab.path} path={tab.path} rev={tab.rev ?? 0} />;
+  if (tab.preview && kind === "docx") return <DocView key={`${tab.path}:${tab.saved}`} path={tab.path} stale={tab.text !== tab.saved} />;
+  if (tab.preview && /\.svg$/i.test(tab.path)) return <Drawing path={tab.path} />;
+  if (tab.preview)
+    return (
+      <div className="md md-preview" tabIndex={0} aria-label={`Preview of ${baseName(tab.path)}`}>
+        <WikiLinks.Provider value={onLink}>
+          <Preview text={tab.text} />
+        </WikiLinks.Provider>
+      </div>
+    );
+  return <Editor path={tab.path} text={tab.text} readOnly={kind === "pdf" || kind === "odt"} onChange={(text) => editTab(tab.path, text)} onSave={onSave} />;
 }
 
 /** The code editor as an artifact, while the File System isn't drawing it itself. */

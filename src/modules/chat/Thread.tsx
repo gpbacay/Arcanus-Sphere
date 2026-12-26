@@ -7,7 +7,7 @@ import { ChainOfThoughtTrace, type ThoughtStep } from "@/shared/ui/chain-of-thou
 import { Skeleton } from "@/shared/ui/skeleton";
 import { booting, discard, live, resend, retry, speak, useBusyHere } from "./conversation";
 import { FoundList } from "./FoundList";
-import { LinkCard, Sources } from "./Links";
+import { LinkCard, SourceCards, Sources } from "./Links";
 import { MapCard } from "./MapCard";
 import { linkMentions } from "./mention";
 import { PlanCard } from "./PlanCard";
@@ -150,13 +150,19 @@ function UserText({ text, files }: { text: string; files?: string[] }) {
 
 /** What a message says, with a card for what it used. `over`: the artifact it is read over, which is there: no card for that. */
 export function Said({ message, over = "" }: { message: Msg; over?: string }) {
+  // What my agents made together reads as an overview: the answer first and a little larger, then the details, each with its
+  // site beside it, and the sites as cards under it.
+  const overview = message.planner?.view === "automations";
   return (
     <>
       {message.text ? (
         message.role === "assistant" && message.kind !== "command" ? (
-          <div className="msg-bubble md">
-            <Markdown text={message.text} end={message.sources ? <Sources links={message.sources} /> : null} />
-          </div>
+          <>
+            <div className="msg-bubble md" data-overview={overview || undefined}>
+              <Markdown text={message.text} end={message.sources && !overview ? <Sources links={message.sources} /> : null} />
+            </div>
+            {message.sources && overview ? <SourceCards links={message.sources} /> : null}
+          </>
         ) : message.role === "user" ? (
           <>
             {message.files?.some((path) => mediaKind(path)) ? <Shots paths={message.files.filter((path) => mediaKind(path))} /> : null}
